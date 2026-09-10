@@ -1,0 +1,30 @@
+# This repository holds SOURCE. Compiled output is built from it and never committed
+# here - a release archive carries the binaries, the repository carries what produces
+# them.
+
+# Papyrus output. The compiler writes .pex wherever -o= points; if someone points it
+# inside this tree, it still does not get committed.
+*.pex
+
+# Native build
+build/
+out/
+*.dll
+*.pdb
+*.lib
+*.exp
+*.ilk
+vcpkg_installed/
+.vs/
+CMakeSettings.json
+*.user
+
+# Plugin data. Built or authored elsewhere, distributed in the release archive.
+*.esp
+*.esl
+*.esm
+*.bsa
+
+# Editor and tool leftovers
+*.bak
+*.bak[0-9]*
