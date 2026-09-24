@@ -1,0 +1,127 @@
+#include "Mapper/Dump.h"
+
+#include <format>
+#include <iterator>
+
+namespace Longwinter::Mapper
+{
+    using namespace Engine::Thermal;
+
+    const char* ToString(Stage stage)
+    {
+        switch (stage) {
+        case Stage::Morte: return "Morte";
+        case Stage::Hipotermia: return "Hipotermia";
+        case Stage::Congelando: return "Congelando";
+        case Stage::ComFrio: return "ComFrio";
+        case Stage::Fresco: return "Fresco";
+        case Stage::Morno: return "Morno";
+        case Stage::Quente: return "Quente";
+        case Stage::Superaquecido: return "Superaquecido";
+        case Stage::Exaustao: return "Exaustao";
+        case Stage::Desmaio: return "Desmaio";
+        }
+        return "?";
+    }
+
+    const char* ToString(ActorForm form)
+    {
+        switch (form) {
+        case ActorForm::None: return "None";
+        case ActorForm::Lobisomem: return "Lobisomem";
+        case ActorForm::VampiroComum: return "VampiroComum";
+        case ActorForm::VampireLord: return "VampireLord";
+        }
+        return "?";
+    }
+
+    const char* ToString(PlayableRace race)
+    {
+        switch (race) {
+        case PlayableRace::None: return "None";
+        case PlayableRace::Nord: return "Nord";
+        case PlayableRace::Imperial: return "Imperial";
+        case PlayableRace::Breton: return "Breton";
+        case PlayableRace::Redguard: return "Redguard";
+        case PlayableRace::Altmer: return "Altmer";
+        case PlayableRace::Bosmer: return "Bosmer";
+        case PlayableRace::Dunmer: return "Dunmer";
+        case PlayableRace::Orc: return "Orc";
+        case PlayableRace::Khajiit: return "Khajiit";
+        case PlayableRace::Argonian: return "Argonian";
+        }
+        return "?";
+    }
+
+    const char* ToString(Difficulty difficulty)
+    {
+        switch (difficulty) {
+        case Difficulty::Basico: return "Basico";
+        case Difficulty::Intermediario: return "Intermediario";
+        case Difficulty::Realista: return "Realista";
+        }
+        return "?";
+    }
+
+    namespace
+    {
+        const char* Direction(StageDirection direction)
+        {
+            switch (direction) {
+            case StageDirection::Nenhuma: return "Nenhuma";
+            case StageDirection::Esfriando: return "Esfriando";
+            case StageDirection::Aquecendo: return "Aquecendo";
+            }
+            return "?";
+        }
+    }
+
+    std::string FormatTickDump(const Harvest& harvest, const Assembled& assembled, const ThermalOutput& output)
+    {
+        const ThermalInput& in = assembled.input;
+        std::string line = "TICK";
+        auto out = std::back_inserter(line);
+
+        // --- De onde saiu (o que so o jogo confirma: T002, T003, T010) ---
+        std::format_to(out, " cell={:08X} interior={:d} source={} derived_ambient={:.2f}",
+            harvest.cell.cell_id, harvest.cell.interior, ToString(assembled.cell.source), assembled.cell.ambient_temp);
+        // Fracoes de neve lidas (T012); -1 quando a fonte nao existe.
+        std::format_to(out, " region_share={:.3f} climate_share={:.3f}",
+            harvest.cell.has_region_weather ? harvest.cell.region_snow_share : -1.0f,
+            harvest.cell.has_climate_weather ? harvest.cell.climate_snow_share : -1.0f);
+        std::format_to(out, " w_snow={:d} w_rain={:d} w_pleasant={:d} w_wind={:.3f} hour={:.2f}",
+            harvest.cell.weather_snow, harvest.cell.weather_rain, harvest.cell.weather_pleasant,
+            harvest.cell.weather_wind_speed, harvest.cell.game_hour);
+        std::format_to(out, " pieces={} by_material={} by_class={} neutral={}",
+            harvest.clothing.size(), assembled.clothing.pieces_by_material,
+            assembled.clothing.pieces_by_class, assembled.clothing.pieces_neutral);
+
+        // --- ThermalInput, todo campo ---
+        std::format_to(out, " ambient_temp={:.2f} wind_raw={:.2f}", in.ambient_temp, in.wind_raw);
+        std::format_to(out, " clothing_insulation={:.2f} clothing_sealing={:.3f} clothing_volume={:.2f}",
+            in.clothing_insulation, in.clothing_sealing, in.clothing_volume);
+        // A ancora da escada (D015): o lugar mais o vento que passa a vedacao.
+        const float effective_wind = in.wind_raw * (1.0f - in.clothing_sealing);
+        std::format_to(out, " vento_efetivo={:.2f} lugar_mais_vento={:.2f}", effective_wind, in.ambient_temp + effective_wind);
+        std::format_to(out, " wetness={:.3f} heat_sources={}", in.wetness, in.heat_sources.size());
+        for (const auto& source : in.heat_sources) {
+            std::format_to(out, " heat={:.1f}@{:.2f}m", source.output, source.distance);
+        }
+        std::format_to(out, " hot_food_bonus={:.2f} hot_drink_bonus={:.2f} magic_bonus={:.2f}",
+            in.hot_food_bonus, in.hot_drink_bonus, in.magic_bonus);
+        std::format_to(out, " race={} activity={:.2f} actor_form={} difficulty={}",
+            ToString(in.race), in.activity, ToString(in.actor_form), ToString(in.difficulty));
+        std::format_to(out, " prev_body_temp={:.3f} prev_exposure_debt={:.3f} prev_frostbite_marker={:d} delta_seconds={:.3f}",
+            in.prev_body_temp, in.prev_exposure_debt, in.prev_frostbite_marker, in.delta_seconds);
+
+        // --- ThermalOutput, todo campo ---
+        std::format_to(out, " body_temp={:.3f} stage={} stage_changed={:d} stage_direction={}",
+            output.body_temp, ToString(output.stage), output.stage_changed, Direction(output.stage_direction));
+        std::format_to(out, " exposure_debt={:.3f} frostbite_marker={:d}", output.exposure_debt, output.frostbite_marker);
+        std::format_to(out, " vp_movimento={:.3f} vp_ataque={:.3f} vp_arco={:.3f}",
+            output.volume_penalty.movimento, output.volume_penalty.velocidade_ataque_corpo_a_corpo,
+            output.volume_penalty.tempo_de_puxar_arco);
+
+        return line;
+    }
+}

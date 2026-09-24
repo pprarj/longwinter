@@ -22,12 +22,19 @@ namespace
         input.delta_seconds = 3.0f * 500.0f; // tempo de sobra para chegar no extremo
         return Tick(input, params);
     }
+
+    // D014: a inercia converge para o ALVO, sem ultrapassar. Para o fim da
+    // escala ser alcancavel no Basico (severidade 0.6), o ambiente tem que
+    // ser extremo de verdade: alvo = ambiente * 0.6 <= -90 pede ambiente
+    // <= -150. Ate a D014 estes testes usavam +-100 e so passavam porque a
+    // forma linear ULTRAPASSAVA o alvo - o que se media era o defeito.
+    constexpr float kExtremeAmbient = 200.0f;
 }
 
 LW_TEST(Extreme_Cold_ReachesMorte_OnAllThreeDifficulties)
 {
     for (const Difficulty difficulty : { Difficulty::Basico, Difficulty::Intermediario, Difficulty::Realista }) {
-        const ThermalOutput out = RunToExtreme(-100.0f, difficulty);
+        const ThermalOutput out = RunToExtreme(-kExtremeAmbient, difficulty);
         LW_CHECK(out.stage == Stage::Morte);
     }
 }
@@ -35,7 +42,7 @@ LW_TEST(Extreme_Cold_ReachesMorte_OnAllThreeDifficulties)
 LW_TEST(Extreme_Heat_ReachesDesmaio_OnAllThreeDifficulties)
 {
     for (const Difficulty difficulty : { Difficulty::Basico, Difficulty::Intermediario, Difficulty::Realista }) {
-        const ThermalOutput out = RunToExtreme(100.0f, difficulty);
+        const ThermalOutput out = RunToExtreme(kExtremeAmbient, difficulty);
         LW_CHECK(out.stage == Stage::Desmaio);
     }
 }

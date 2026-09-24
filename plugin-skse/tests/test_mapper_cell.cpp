@@ -1,0 +1,314 @@
+// test_mapper_cell.cpp
+// Fase 2, Etapa A - a temperatura do lugar, derivada da celula. Os quatro
+// casos da cadeia de fallback (M8), e a escala que precisa alcancar -150.
+
+#include "TestFramework.h"
+
+#include "Engine/Thermal/DifficultyTable.h"
+#include "Engine/Thermal/StageTable.h"
+#include "Engine/Thermal/ThermalModel.h"
+#include "Mapper/CellClimate.h"
+#include "Mapper/Clothing.h"
+#include "Mapper/HeatSeed.h"
+
+#include <cmath>
+#include <limits>
+
+using namespace Longwinter::Mapper;
+using namespace Longwinter::Engine::Thermal;
+
+// Caso 1: interior com Location tipada.
+LW_TEST(Mapper_Cell_Interior_ByLocation)
+{
+    MapperParams params;
+    CellSnapshot cell;
+    cell.interior = true;
+    cell.location_chain = { { "LocTypeInn", "LocTypeHabitation" } };
+    cell.has_lighting_template = true; // presente, mas a Location vence
+    cell.ambient_b = 255;
+
+    const auto out = DeriveCellClimate(cell, params);
+    LW_CHECK(out.source == CellSource::InteriorLocation);
+    LW_CHECK_NEAR(out.ambient_temp, params.interior_habitado, 1e-4);
+    LW_CHECK_NEAR(out.wind_raw, 0.0, 1e-6);
+}
+
+// A Location propria vence a mae; e dentro da mesma, frio vence habitado.
+LW_TEST(Mapper_Cell_Interior_OwnLocationBeatsParent_ColdBeatsWarm)
+{
+    MapperParams params;
+    CellSnapshot ratway;
+    ratway.interior = true;
+    ratway.location_chain = { { "LocTypeDungeon" }, { "LocTypeCity" } };
+    LW_CHECK_NEAR(DeriveCellClimate(ratway, params).ambient_temp, params.interior_frio, 1e-4);
+
+    CellSnapshot mixed;
+    mixed.interior = true;
+    mixed.location_chain = { { "LocTypeDwelling", "LocTypeDungeon" } };
+    LW_CHECK_NEAR(DeriveCellClimate(mixed, params).ambient_temp, params.interior_frio, 1e-4);
+
+    // Casa de cidade sem tipo proprio: a mae decide.
+    CellSnapshot house;
+    house.interior = true;
+    house.location_chain = { {}, { "LocTypeCity" } };
+    const auto out = DeriveCellClimate(house, params);
+    LW_CHECK(out.source == CellSource::InteriorLocation);
+    LW_CHECK_NEAR(out.ambient_temp, params.interior_habitado, 1e-4);
+}
+
+// Caso 2: interior sem Location casada, com lighting template. Luz fria
+// esfria, luz quente aquece.
+LW_TEST(Mapper_Cell_Interior_ByLightingTemplate)
+{
+    MapperParams params;
+    CellSnapshot cold;
+    cold.interior = true;
+    cold.location_chain = { { "LocTypeHoldMinor" } }; // existe, mas nao diz o que o lugar e
+    cold.has_lighting_template = true;
+    cold.ambient_r = 40;
+    cold.ambient_b = 200;
+
+    CellSnapshot warm = cold;
+    warm.ambient_r = 200;
+    warm.ambient_b = 40;
+
+    const auto out_cold = DeriveCellClimate(cold, params);
+    const auto out_warm = DeriveCellClimate(warm, params);
+    LW_CHECK(out_cold.source == CellSource::InteriorLighting);
+    LW_CHECK(out_cold.ambient_temp < params.interior_padrao);
+    LW_CHECK(out_warm.ambient_temp > params.interior_padrao);
+}
+
+// Sem nada: o padrao de pedra fechada.
+LW_TEST(Mapper_Cell_Interior_Default)
+{
+    MapperParams params;
+    CellSnapshot cell;
+    cell.interior = true;
+    const auto out = DeriveCellClimate(cell, params);
+    LW_CHECK(out.source == CellSource::InteriorDefault);
+    LW_CHECK_NEAR(out.ambient_temp, params.interior_padrao, 1e-4);
+}
+
+// Caso 3: exterior com regiao - a fracao de neve da regiao decide a base.
+LW_TEST(Mapper_Cell_Exterior_ByRegion)
+{
+    MapperParams params;
+    CellSnapshot tundra;
+    tundra.has_region_weather = true;
+    tundra.region_snow_share = 0.0f;
+    tundra.has_climate_weather = true;
+    tundra.climate_snow_share = 1.0f; // presente, mas a regiao vence
+
+    CellSnapshot winterhold = tundra;
+    winterhold.region_snow_share = 0.85f;
+
+    const auto a = DeriveCellClimate(tundra, params);
+    const auto b = DeriveCellClimate(winterhold, params);
+    LW_CHECK(a.source == CellSource::ExteriorRegion);
+    LW_CHECK_NEAR(a.ambient_temp, params.exterior_ameno, 1e-4);
+    LW_CHECK(b.ambient_temp < a.ambient_temp);
+}
+
+// Caso 4: exterior sem regiao - o clima; e sem clima, o tempo corrente.
+LW_TEST(Mapper_Cell_Exterior_NoRegion_FallsToClimateThenWeather)
+{
+    MapperParams params;
+    CellSnapshot by_climate;
+    by_climate.has_climate_weather = true;
+    by_climate.climate_snow_share = 0.5f;
+    const auto a = DeriveCellClimate(by_climate, params);
+    LW_CHECK(a.source == CellSource::ExteriorClimate);
+    LW_CHECK_NEAR(a.ambient_temp, params.exterior_ameno - 0.5f * params.exterior_amplitude_neve, 1e-3);
+
+    CellSnapshot by_weather;
+    by_weather.weather_snow = true;
+    const auto b = DeriveCellClimate(by_weather, params);
+    LW_CHECK(b.source == CellSource::ExteriorWeatherOnly);
+    LW_CHECK_NEAR(b.ambient_temp, params.exterior_ameno - params.exterior_amplitude_neve + params.tempo_neve, 1e-3);
+}
+
+// Noite e vento so no exterior; o vento sai negativo e proporcional.
+LW_TEST(Mapper_Cell_Exterior_NightAndWind)
+{
+    MapperParams params;
+    CellSnapshot day;
+    day.has_region_weather = true;
+    day.game_hour = 12.0f;
+    day.weather_wind_speed = 0.5f;
+
+    CellSnapshot night = day;
+    night.game_hour = 23.0f;
+
+    const auto d = DeriveCellClimate(day, params);
+    const auto n = DeriveCellClimate(night, params);
+    LW_CHECK_NEAR(n.ambient_temp - d.ambient_temp, params.noite, 1e-4);
+    LW_CHECK_NEAR(d.wind_raw, -0.5f * params.vento_max, 1e-4);
+
+    CellSnapshot inside = night;
+    inside.interior = true;
+    LW_CHECK_NEAR(DeriveCellClimate(inside, params).wind_raw, 0.0, 1e-6);
+}
+
+// A ESCADA do autor (2026-09-24, Docs\DECISIONS.md D015), os SEIS casos:
+// no pior lugar vanilla - regiao de neve (0.85), a nevasca SkyrimStormSnow
+// (windSpeed 0.698, o maior dos masters base), de noite -, pelado morre nos
+// tres niveis; com um conjunto de inverno completo e seco, o equipamento
+// basta no Basico, precisa de fogo no Intermediario, e mata no Realista.
+// Passa pelo mapeador inteiro (celula + roupa) e pelo nucleo, com o alvo
+// alcancado - e a escada que tem de valer, nao um numero.
+namespace
+{
+    CellSnapshot WorstVanillaBlizzard()
+    {
+        CellSnapshot blizzard;
+        blizzard.has_region_weather = true;
+        blizzard.region_snow_share = 0.85f;
+        blizzard.weather_snow = true;
+        blizzard.weather_wind_speed = 0.698f;
+        blizzard.game_hour = 2.0f;
+        return blizzard;
+    }
+
+    std::vector<ClothingPiece> WinterSet()
+    {
+        std::vector<ClothingPiece> set;
+        for (const std::uint32_t slots : { Slot::kBody, Slot::kHead | Slot::kHair, Slot::kHands, Slot::kFeet }) {
+            ClothingPiece piece;
+            piece.keyword_editor_ids = { "ArmorMaterialHide" };
+            piece.armor_class = ArmorClass::Light;
+            piece.slot_mask = slots;
+            set.push_back(piece);
+        }
+        return set;
+    }
+
+    Stage SettledStage(const CellClimate& cell, const ClothingTotals& clothing, Difficulty difficulty, float& body)
+    {
+        ThermalParams thermal;
+        ThermalInput input;
+        input.ambient_temp = cell.ambient_temp;
+        input.wind_raw = cell.wind_raw;
+        input.clothing_insulation = clothing.insulation;
+        input.clothing_sealing = clothing.sealing;
+        input.clothing_volume = clothing.volume;
+        input.difficulty = difficulty;
+        input.delta_seconds = 3.0f * 100000.0f; // o alvo, sem esperar
+        const auto out = Tick(input, thermal);
+        body = out.body_temp;
+        return out.stage;
+    }
+}
+
+LW_TEST(Mapper_Ladder_WorstVanillaCold_TheTwoAnchors)
+{
+    MapperParams params;
+    const auto cell = DeriveCellClimate(WorstVanillaBlizzard(), params);
+    const auto winter = MapClothing(WinterSet(), params);
+
+    // Ancora 1: T_lugar + Vento_efetivo = -170 para quem veste o conjunto.
+    const float effective = cell.ambient_temp + cell.wind_raw * (1.0f - winter.sealing);
+    LW_CHECK_NEAR(effective, -170.0, 1.0);
+    // Ancora 2: isolamento do conjunto completo e seco = +90.
+    LW_CHECK_NEAR(winter.insulation, 90.0, 0.5);
+    // Pelado o vento entra inteiro: mais frio que a ancora.
+    LW_CHECK(cell.ambient_temp + cell.wind_raw < effective);
+}
+
+LW_TEST(Mapper_Ladder_WorstVanillaCold_NakedDiesOnAllThree)
+{
+    MapperParams params;
+    const auto cell = DeriveCellClimate(WorstVanillaBlizzard(), params);
+    const ClothingTotals naked{};
+    for (const Difficulty difficulty : { Difficulty::Basico, Difficulty::Intermediario, Difficulty::Realista }) {
+        float body = 0.0f;
+        LW_CHECK(SettledStage(cell, naked, difficulty, body) == Stage::Morte);
+    }
+}
+
+LW_TEST(Mapper_Ladder_WorstVanillaCold_EquippedEnoughThenFireThenDeath)
+{
+    MapperParams params;
+    const auto cell = DeriveCellClimate(WorstVanillaBlizzard(), params);
+    const auto winter = MapClothing(WinterSet(), params);
+    float body = 0.0f;
+
+    // Basico: o equipamento resolve - desconforto, nao ameaca.
+    LW_CHECK(SettledStage(cell, winter, Difficulty::Basico, body) == Stage::Fresco);
+    // Intermediario: Hipotermia - precisa de fogo ou abrigo.
+    LW_CHECK(SettledStage(cell, winter, Difficulty::Intermediario, body) == Stage::Hipotermia);
+    // Realista: morre assim mesmo.
+    LW_CHECK(SettledStage(cell, winter, Difficulty::Realista, body) == Stage::Morte);
+}
+
+// E o "precisa de fogo" do Intermediario tem de ser verdade: uma fogueira
+// grande ao lado tira o equipado da Hipotermia.
+LW_TEST(Mapper_Ladder_Intermediario_FireRescuesTheEquipped)
+{
+    MapperParams params;
+    ThermalParams thermal;
+    const auto cell = DeriveCellClimate(WorstVanillaBlizzard(), params);
+    const auto winter = MapClothing(WinterSet(), params);
+    ThermalInput input;
+    input.ambient_temp = cell.ambient_temp;
+    input.wind_raw = cell.wind_raw;
+    input.clothing_insulation = winter.insulation;
+    input.clothing_sealing = winter.sealing;
+    input.difficulty = Difficulty::Intermediario;
+    input.heat_sources = BuildHeatSources({ { HeatTier::Large, 70.0f * 1.5f } }, params);
+    input.delta_seconds = 3.0f * 100000.0f;
+    const auto out = Tick(input, thermal);
+    LW_CHECK(static_cast<int>(out.stage) > static_cast<int>(Stage::Congelando));
+}
+
+// E a outra ponta: a tundra num dia claro fica em conforto sem roupa.
+LW_TEST(Mapper_Cell_MildDay_IsComfortable)
+{
+    MapperParams params;
+    CellSnapshot tundra;
+    tundra.has_region_weather = true;
+    tundra.region_snow_share = 0.05f;
+    tundra.weather_pleasant = true;
+    tundra.weather_wind_speed = 0.1f;
+    tundra.game_hour = 13.0f;
+    const auto cell = DeriveCellClimate(tundra, params);
+    const float felt = cell.ambient_temp + cell.wind_raw;
+    LW_CHECK(felt > -25.0f);
+    LW_CHECK(felt < 25.0f);
+}
+
+// Degenerado: NaN em qualquer campo de numero nao produz NaN.
+LW_TEST(Mapper_Cell_NaNInputs_StayFinite)
+{
+    MapperParams params;
+    const float nan_v = std::numeric_limits<float>::quiet_NaN();
+    CellSnapshot cell;
+    cell.has_region_weather = true;
+    cell.region_snow_share = nan_v;
+    cell.weather_wind_speed = nan_v;
+    cell.game_hour = nan_v;
+    const auto out = DeriveCellClimate(cell, params);
+    LW_CHECK(std::isfinite(out.ambient_temp));
+    LW_CHECK(std::isfinite(out.wind_raw));
+}
+
+// Estado por celula: instantaneo por padrao; com relaxamento, anda em
+// direcao a derivada sem ultrapassar, e cada celula e independente.
+LW_TEST(Mapper_CellState_InstantByDefault_RelaxesWhenConfigured)
+{
+    MapperParams params;
+    CellTemperatureState state;
+    LW_CHECK_NEAR(state.Update(1, 10.0f, 3.0f, params), 10.0, 1e-6);
+    LW_CHECK_NEAR(state.Update(1, -20.0f, 3.0f, params), -20.0, 1e-6);
+
+    params.celula_relaxamento_por_segundo = 0.1f;
+    CellTemperatureState slow;
+    slow.Update(7, 0.0f, 3.0f, params);
+    const float step = slow.Update(7, 30.0f, 3.0f, params);
+    LW_CHECK(step > 0.0f);
+    LW_CHECK(step < 30.0f);
+    const float later = slow.Update(7, 30.0f, 1000.0f, params);
+    LW_CHECK_NEAR(later, 30.0, 1e-3);
+    LW_CHECK_NEAR(slow.Update(8, -5.0f, 3.0f, params), -5.0, 1e-6); // celula nova parte da derivada
+    LW_CHECK_EQ(slow.Size(), static_cast<std::size_t>(2));
+}

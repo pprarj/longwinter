@@ -1,11 +1,14 @@
 // plugin.cpp
 // Longwinter
 //
-// Fase 0 ships this as a bare loader: log init and a single "loaded
-// successfully" line, nothing else. There is no mechanic yet (CLAUDE.md
-// nao-escopo desta fase) - Fase 2 is what wires an adaptation layer (clima,
-// celula, armadura) on top of LongwinterEngine and grows this file.
+// Fase 2: the harvest layer. The player's thermal tick runs from a
+// PlayerCharacter::Update hook (Runtime/Tick), reads the game through
+// Runtime/Reader, maps through the pure Mapper and runs the Engine. No
+// consequence is applied yet (Fase 4) - this phase only measures and logs.
 
+#include "Runtime/Config.h"
+#include "Runtime/Reader.h"
+#include "Runtime/Tick.h"
 #include "Version.h"
 
 #include <spdlog/sinks/basic_file_sink.h>
@@ -39,6 +42,27 @@ namespace
 
         return true;
     }
+
+    void OnMessage(SKSE::MessagingInterface::Message* a_message)
+    {
+        switch (a_message->type) {
+        case SKSE::MessagingInterface::kDataLoaded:
+            Longwinter::Runtime::Config::Get().ReloadIfChanged();
+            Longwinter::Runtime::Reader::Get().ResolveHeatSeed();
+            break;
+        case SKSE::MessagingInterface::kPreLoadGame:
+            Longwinter::Runtime::Tick::Disarm();
+            break;
+        case SKSE::MessagingInterface::kPostLoadGame:
+            Longwinter::Runtime::Tick::Reset("post load game");
+            break;
+        case SKSE::MessagingInterface::kNewGame:
+            Longwinter::Runtime::Tick::Reset("new game");
+            break;
+        default:
+            break;
+        }
+    }
 }
 
 // SKSEPluginLoad is the modern CommonLibSSE-NG entry point. The version
@@ -57,6 +81,13 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
     SKSE::Init(a_skse, false);
 
     spdlog::info("{} v{} loaded successfully.", Longwinter::Version::kProjectName, Longwinter::Version::kString);
+
+    auto* messaging = SKSE::GetMessagingInterface();
+    if (!messaging || !messaging->RegisterListener(OnMessage)) {
+        spdlog::error("Could not register the SKSE message listener - the thermal tick stays disarmed.");
+        return true;
+    }
+    Longwinter::Runtime::Tick::Install();
 
     return true;
 }

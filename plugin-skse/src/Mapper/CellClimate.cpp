@@ -1,0 +1,220 @@
+#include "Mapper/CellClimate.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <string_view>
+
+namespace Longwinter::Mapper
+{
+    namespace
+    {
+        float Finite(float value, float fallback)
+        {
+            return std::isfinite(value) ? value : fallback;
+        }
+
+        enum class InteriorKind
+        {
+            None,
+            Habitado,
+            Brando,
+            Frio
+        };
+
+        struct LocRule
+        {
+            std::string_view keyword; // EditorID exato da keyword LocType*
+            InteriorKind kind;
+        };
+
+        // As keywords de tipo de Location do jogo base - conferidas contra as
+        // 46 LocType* dos cinco masters (houseCARL, 2026-09-24); ficaram de
+        // fora so as de Hold* e LocTypeClearable, que nao dizem o que o lugar
+        // e por dentro. O que decide e o que
+        // o lugar E - morado, fortificado ou buraco na pedra -, e isso a
+        // Location ja diz. Frio vence habitado dentro da mesma Location
+        // (a Ratway e LocTypeDungeon com mae LocTypeCity).
+        constexpr std::array kLocRules{
+            LocRule{ "LocTypeDwelling", InteriorKind::Habitado },
+            LocRule{ "LocTypeHouse", InteriorKind::Habitado },
+            LocRule{ "LocTypePlayerHouse", InteriorKind::Habitado },
+            LocRule{ "LocTypeInn", InteriorKind::Habitado },
+            LocRule{ "LocTypeStore", InteriorKind::Habitado },
+            LocRule{ "LocTypeCastle", InteriorKind::Habitado },
+            LocRule{ "LocTypeTemple", InteriorKind::Habitado },
+            LocRule{ "LocTypeJail", InteriorKind::Brando },
+            LocRule{ "LocTypeBarracks", InteriorKind::Habitado },
+            LocRule{ "LocTypeGuild", InteriorKind::Habitado },
+            LocRule{ "LocTypeFarm", InteriorKind::Habitado },
+            LocRule{ "LocTypeLumberMill", InteriorKind::Habitado },
+            LocRule{ "LocTypeOrcStronghold", InteriorKind::Habitado },
+            LocRule{ "LocTypeStewardsDwelling", InteriorKind::Habitado },
+            // Nivel de mae: casa de cidade cuja Location propria nao tem tipo.
+            LocRule{ "LocTypeCity", InteriorKind::Habitado },
+            LocRule{ "LocTypeTown", InteriorKind::Habitado },
+            LocRule{ "LocTypeSettlement", InteriorKind::Habitado },
+            LocRule{ "LocTypeHabitation", InteriorKind::Habitado },
+            LocRule{ "LocTypeHabitationHasInn", InteriorKind::Habitado },
+            LocRule{ "LocTypeMilitaryCamp", InteriorKind::Brando },
+            LocRule{ "LocTypeMilitaryFort", InteriorKind::Brando },
+            LocRule{ "LocTypeDwarvenAutomatons", InteriorKind::Brando },
+            LocRule{ "LocTypeShip", InteriorKind::Brando },
+            LocRule{ "LocTypeDungeon", InteriorKind::Frio },
+            LocRule{ "LocTypeMine", InteriorKind::Frio },
+            LocRule{ "LocTypeDraugrCrypt", InteriorKind::Frio },
+            LocRule{ "LocTypeFalmerHive", InteriorKind::Frio },
+            LocRule{ "LocTypeAnimalDen", InteriorKind::Frio },
+            LocRule{ "LocTypeBanditCamp", InteriorKind::Frio },
+            LocRule{ "LocTypeWarlockLair", InteriorKind::Frio },
+            LocRule{ "LocTypeVampireLair", InteriorKind::Frio },
+            LocRule{ "LocTypeHagravenNest", InteriorKind::Frio },
+            LocRule{ "LocTypeForswornCamp", InteriorKind::Frio },
+            LocRule{ "LocTypeSprigganGrove", InteriorKind::Frio },
+            LocRule{ "LocTypeDragonPriestLair", InteriorKind::Frio },
+            LocRule{ "LocTypeShipwreck", InteriorKind::Frio },
+            LocRule{ "LocTypeGiantCamp", InteriorKind::Frio },
+            LocRule{ "LocTypeDragonLair", InteriorKind::Frio },
+            LocRule{ "LocTypeWerewolfLair", InteriorKind::Frio },
+            LocRule{ "LocTypeWerebearLair", InteriorKind::Frio },
+            LocRule{ "LocTypeCemetery", InteriorKind::Frio },
+        };
+
+        InteriorKind ClassifyLocation(const std::vector<std::string>& keywords)
+        {
+            InteriorKind found = InteriorKind::None;
+            for (const auto& keyword : keywords) {
+                for (const auto& rule : kLocRules) {
+                    if (rule.keyword != keyword) {
+                        continue;
+                    }
+                    // Frio > Brando > Habitado: o buraco na pedra vence.
+                    if (static_cast<int>(rule.kind) > static_cast<int>(found)) {
+                        found = rule.kind;
+                    }
+                }
+            }
+            return found;
+        }
+
+        float InteriorValue(InteriorKind kind, const MapperParams& params)
+        {
+            switch (kind) {
+            case InteriorKind::Habitado:
+                return params.interior_habitado;
+            case InteriorKind::Brando:
+                return params.interior_brando;
+            case InteriorKind::Frio:
+                return params.interior_frio;
+            case InteriorKind::None:
+                break;
+            }
+            return params.interior_padrao;
+        }
+
+        bool IsNight(float hour, const MapperParams& params)
+        {
+            const float h = Finite(hour, 12.0f);
+            if (params.hora_noite_inicio > params.hora_noite_fim) {
+                return h >= params.hora_noite_inicio || h < params.hora_noite_fim;
+            }
+            return h >= params.hora_noite_inicio && h < params.hora_noite_fim;
+        }
+    }
+
+    CellClimate DeriveCellClimate(const CellSnapshot& cell, const MapperParams& params)
+    {
+        CellClimate out;
+
+        if (cell.interior) {
+            // Interior: sem vento, sem tempo, sem noite. A primeira Location
+            // da cadeia que casar alguma regra decide.
+            for (const auto& keywords : cell.location_chain) {
+                const InteriorKind kind = ClassifyLocation(keywords);
+                if (kind != InteriorKind::None) {
+                    out.ambient_temp = InteriorValue(kind, params);
+                    out.source = CellSource::InteriorLocation;
+                    return out;
+                }
+            }
+            if (cell.has_lighting_template) {
+                // Luz quente (vermelha) = lugar aquecido; luz fria (azul) =
+                // gelo e pedra. M8: 95.3% dos interiores tem template.
+                const float warmth = (static_cast<float>(cell.ambient_r) - static_cast<float>(cell.ambient_b)) / 255.0f;
+                out.ambient_temp = params.interior_padrao + warmth * params.luz_amplitude;
+                out.source = CellSource::InteriorLighting;
+                return out;
+            }
+            out.ambient_temp = params.interior_padrao;
+            out.source = CellSource::InteriorDefault;
+            return out;
+        }
+
+        // Exterior: a base sai da fracao de neve na lista de tempos - o que
+        // a regiao/o clima ESPERA -, e o tempo corrente soma por cima.
+        float snow_share = 0.0f;
+        if (cell.has_region_weather) {
+            snow_share = cell.region_snow_share;
+            out.source = CellSource::ExteriorRegion;
+        } else if (cell.has_climate_weather) {
+            snow_share = cell.climate_snow_share;
+            out.source = CellSource::ExteriorClimate;
+        } else {
+            // Sem lista nenhuma: o proprio tempo corrente estima a fracao.
+            snow_share = cell.weather_snow ? 1.0f : 0.0f;
+            out.source = CellSource::ExteriorWeatherOnly;
+        }
+        snow_share = std::clamp(Finite(snow_share, 0.0f), 0.0f, 1.0f);
+
+        float ambient = params.exterior_ameno - params.exterior_amplitude_neve * snow_share;
+        if (cell.weather_snow) {
+            ambient += params.tempo_neve;
+        } else if (cell.weather_rain) {
+            ambient += params.tempo_chuva;
+        } else if (cell.weather_pleasant) {
+            ambient += params.tempo_agradavel;
+        }
+        if (IsNight(cell.game_hour, params)) {
+            ambient += params.noite;
+        }
+
+        const float wind = std::clamp(Finite(cell.weather_wind_speed, 0.0f), 0.0f, 1.0f);
+        out.ambient_temp = ambient;
+        out.wind_raw = -wind * params.vento_max;
+        return out;
+    }
+
+    float CellTemperatureState::Update(std::uint32_t cell_id, float derived, float delta_seconds, const MapperParams& params)
+    {
+        const float target = Finite(derived, 0.0f);
+        const auto it = _current.find(cell_id);
+        if (it == _current.end() || params.celula_relaxamento_por_segundo <= 0.0f) {
+            _current[cell_id] = target;
+            return target;
+        }
+        const float dt = std::max(0.0f, Finite(delta_seconds, 0.0f));
+        // Mesma forma composta da D014: estavel para qualquer dt.
+        const float keep = std::pow(std::clamp(1.0f - params.celula_relaxamento_por_segundo, 0.0f, 1.0f), dt);
+        it->second = target + (it->second - target) * keep;
+        return it->second;
+    }
+
+    const char* ToString(CellSource source)
+    {
+        switch (source) {
+        case CellSource::InteriorLocation:
+            return "interior-location";
+        case CellSource::InteriorLighting:
+            return "interior-lighting";
+        case CellSource::InteriorDefault:
+            return "interior-default";
+        case CellSource::ExteriorRegion:
+            return "exterior-region";
+        case CellSource::ExteriorClimate:
+            return "exterior-climate";
+        case CellSource::ExteriorWeatherOnly:
+            return "exterior-weather";
+        }
+        return "?";
+    }
+}

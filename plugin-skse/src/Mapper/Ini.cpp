@@ -1,0 +1,272 @@
+#include "Mapper/Ini.h"
+
+#include "Mapper/Clothing.h"
+
+#include <algorithm>
+#include <cctype>
+#include <charconv>
+#include <cmath>
+
+namespace Longwinter::Mapper
+{
+    namespace
+    {
+        std::string_view Trim(std::string_view text)
+        {
+            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front()))) {
+                text.remove_prefix(1);
+            }
+            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back()))) {
+                text.remove_suffix(1);
+            }
+            return text;
+        }
+
+        std::string Lower(std::string_view text)
+        {
+            std::string out(text);
+            std::transform(out.begin(), out.end(), out.begin(),
+                [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return out;
+        }
+
+        std::string Key(std::string_view section, std::string_view key)
+        {
+            return Lower(section) + "." + Lower(key);
+        }
+
+        std::optional<float> ParseFloat(std::string_view text)
+        {
+            text = Trim(text);
+            float value = 0.0f;
+            const auto* begin = text.data();
+            const auto* end = text.data() + text.size();
+            const auto [ptr, ec] = std::from_chars(begin, end, value);
+            if (ec != std::errc{} || ptr != end || !std::isfinite(value)) {
+                return std::nullopt;
+            }
+            return value;
+        }
+
+        // Tabela declarativa: secao, chave, e onde o valor cai. Acrescentar
+        // um parametro ao .ini e acrescentar uma linha aqui.
+        struct FloatBinding
+        {
+            std::string_view section;
+            std::string_view key;
+            float MapperParams::* mapper = nullptr;
+            float Engine::Thermal::ThermalParams::* thermal = nullptr;
+        };
+
+        using MP = MapperParams;
+        using TP = Engine::Thermal::ThermalParams;
+
+        const FloatBinding kFloats[] = {
+            { "Roupa", "fPesoCorpo", &MP::peso_corpo },
+            { "Roupa", "fPesoCabeca", &MP::peso_cabeca },
+            { "Roupa", "fPesoMaos", &MP::peso_maos },
+            { "Roupa", "fPesoPes", &MP::peso_pes },
+            { "Celula", "fInteriorHabitado", &MP::interior_habitado },
+            { "Celula", "fInteriorBrando", &MP::interior_brando },
+            { "Celula", "fInteriorFrio", &MP::interior_frio },
+            { "Celula", "fInteriorPadrao", &MP::interior_padrao },
+            { "Celula", "fLuzAmplitude", &MP::luz_amplitude },
+            { "Celula", "fExteriorAmeno", &MP::exterior_ameno },
+            { "Celula", "fExteriorAmplitudeNeve", &MP::exterior_amplitude_neve },
+            { "Celula", "fTempoNeve", &MP::tempo_neve },
+            { "Celula", "fTempoChuva", &MP::tempo_chuva },
+            { "Celula", "fTempoAgradavel", &MP::tempo_agradavel },
+            { "Celula", "fNoite", &MP::noite },
+            { "Celula", "fHoraNoiteInicio", &MP::hora_noite_inicio },
+            { "Celula", "fHoraNoiteFim", &MP::hora_noite_fim },
+            { "Celula", "fVentoMax", &MP::vento_max },
+            { "Celula", "fRelaxamentoPorSegundo", &MP::celula_relaxamento_por_segundo },
+            { "Umidade", "fMolharChuva", &MP::molhar_chuva },
+            { "Umidade", "fMolharNeve", &MP::molhar_neve },
+            { "Umidade", "fSecar", &MP::secar },
+            { "Umidade", "fSecarVedacaoFreio", &MP::secar_vedacao_freio },
+            { "Umidade", "fSecarPorCalor", &MP::secar_por_calor },
+            { "Atividade", "fAndar", &MP::atividade_andar },
+            { "Atividade", "fCorrer", &MP::atividade_correr },
+            { "Atividade", "fDisparar", &MP::atividade_disparar },
+            { "Atividade", "fCombate", &MP::atividade_combate },
+            { "Atividade", "fNadar", &MP::atividade_nadar },
+            { "Calor", "fGrande", &MP::calor_grande },
+            { "Calor", "fMedio", &MP::calor_medio },
+            { "Calor", "fPequeno", &MP::calor_pequeno },
+            { "Calor", "fOutro", &MP::calor_outro },
+            { "Calor", "fRaioBuscaMetros", &MP::raio_busca_metros },
+            { "Tique", "fSegundos", &MP::tique_segundos },
+            { "Tique", "fDeltaMaximo", &MP::tique_delta_maximo },
+            { "Modelo", "fTaxaEsfriar", nullptr, &TP::taxa_esfriar },
+            { "Modelo", "fTaxaAquecer", nullptr, &TP::taxa_aquecer },
+            { "Modelo", "fAgravoMolhado", nullptr, &TP::agravo_molhado },
+            { "Modelo", "fPerdaPorMolhado", nullptr, &TP::perda_por_molhado },
+            { "Modelo", "fVolumeLimiar", nullptr, &TP::volume_limiar },
+            { "Modelo", "fVolumeFator", nullptr, &TP::volume_fator },
+            { "Modelo", "fDividaAcumulo", nullptr, &TP::divida_acumulo_por_grau_segundo },
+            { "Modelo", "fDividaDecaimento", nullptr, &TP::divida_decaimento_por_segundo },
+            { "Modelo", "fCalorQuedaPorDistancia", nullptr, &TP::calor_queda_por_distancia },
+        };
+    }
+
+    Ini Ini::Parse(std::string_view text)
+    {
+        Ini ini;
+        std::string section;
+        while (!text.empty()) {
+            const auto eol = text.find('\n');
+            std::string_view line = text.substr(0, eol);
+            text = (eol == std::string_view::npos) ? std::string_view{} : text.substr(eol + 1);
+
+            if (const auto comment = line.find_first_of(";#"); comment != std::string_view::npos) {
+                line = line.substr(0, comment);
+            }
+            line = Trim(line);
+            if (line.empty()) {
+                continue;
+            }
+            if (line.front() == '[') {
+                if (line.back() != ']' || line.size() < 3) {
+                    ++ini._malformed;
+                    continue;
+                }
+                section = std::string(Trim(line.substr(1, line.size() - 2)));
+                continue;
+            }
+            const auto eq = line.find('=');
+            if (eq == std::string_view::npos || section.empty()) {
+                ++ini._malformed;
+                continue;
+            }
+            const auto key = Trim(line.substr(0, eq));
+            const auto value = Trim(line.substr(eq + 1));
+            if (key.empty()) {
+                ++ini._malformed;
+                continue;
+            }
+            ini._values[Key(section, key)] = std::string(value);
+            ini._ordered.push_back({ Lower(section), { std::string(key), std::string(value) } });
+        }
+        return ini;
+    }
+
+    std::optional<std::string> Ini::Get(std::string_view section, std::string_view key) const
+    {
+        if (const auto it = _values.find(Key(section, key)); it != _values.end()) {
+            return it->second;
+        }
+        return std::nullopt;
+    }
+
+    std::optional<float> Ini::GetFloat(std::string_view section, std::string_view key) const
+    {
+        const auto raw = Get(section, key);
+        return raw ? ParseFloat(*raw) : std::nullopt;
+    }
+
+    std::optional<bool> Ini::GetBool(std::string_view section, std::string_view key) const
+    {
+        const auto raw = Get(section, key);
+        if (!raw) {
+            return std::nullopt;
+        }
+        const std::string value = Lower(Trim(*raw));
+        if (value == "1" || value == "true" || value == "on") {
+            return true;
+        }
+        if (value == "0" || value == "false" || value == "off") {
+            return false;
+        }
+        return std::nullopt;
+    }
+
+    std::vector<std::pair<std::string, std::string>> Ini::Section(std::string_view section) const
+    {
+        std::vector<std::pair<std::string, std::string>> out;
+        const std::string wanted = Lower(section);
+        for (const auto& [sec, kv] : _ordered) {
+            if (sec == wanted) {
+                out.push_back(kv);
+            }
+        }
+        return out;
+    }
+
+    IniApplyResult ApplyIni(const Ini& ini, MapperParams& mapper, Engine::Thermal::ThermalParams& thermal, DebugFlags& debug)
+    {
+        IniApplyResult result;
+
+        for (const auto& binding : kFloats) {
+            if (!ini.Get(binding.section, binding.key)) {
+                continue;
+            }
+            const auto value = ini.GetFloat(binding.section, binding.key);
+            if (!value) {
+                ++result.rejected;
+                continue;
+            }
+            if (binding.mapper) {
+                mapper.*binding.mapper = *value;
+            } else {
+                thermal.*binding.thermal = *value;
+            }
+            ++result.applied;
+        }
+
+        const auto apply_bool = [&](std::string_view key, bool& target) {
+            if (!ini.Get("Debug", key)) {
+                return;
+            }
+            if (const auto value = ini.GetBool("Debug", key)) {
+                target = *value;
+                ++result.applied;
+            } else {
+                ++result.rejected;
+            }
+        };
+        apply_bool("bDumpTick", debug.dump_tick);
+        apply_bool("bScanNearby", debug.scan_nearby);
+        apply_bool("bLogCost", debug.log_cost);
+        if (ini.Get("Debug", "iCustoACadaTiques")) {
+            const auto value = ini.GetFloat("Debug", "iCustoACadaTiques");
+            if (value && *value >= 1.0f) {
+                debug.cost_every_ticks = static_cast<int>(*value);
+                ++result.applied;
+            } else {
+                ++result.rejected;
+            }
+        }
+
+        // [Material] Nome = isolamento, vedacao, volume
+        ClearMaterialOverrides();
+        for (const auto& [name, raw] : ini.Section("Material")) {
+            float parts[3]{};
+            int count = 0;
+            std::string_view rest = raw;
+            bool ok = true;
+            while (count < 3) {
+                const auto comma = rest.find(',');
+                const auto piece = rest.substr(0, comma);
+                const auto value = ParseFloat(piece);
+                if (!value) {
+                    ok = false;
+                    break;
+                }
+                parts[count++] = *value;
+                if (comma == std::string_view::npos) {
+                    break;
+                }
+                rest = rest.substr(comma + 1);
+            }
+            if (!ok || count != 3) {
+                ++result.rejected;
+                continue;
+            }
+            SetMaterialOverride(name, { parts[0], std::clamp(parts[1], 0.0f, 1.0f), parts[2] });
+            ++result.applied;
+        }
+
+        return result;
+    }
+}

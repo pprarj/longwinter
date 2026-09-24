@@ -109,7 +109,17 @@ namespace Longwinter::Engine::Thermal
             + input.magic_bonus
             + GetRacialThermalBonus(input.race);
 
-        const float t_alvo = t_ambiente + isolamento_efetivo + calor_recebido + input.activity;
+        float t_alvo = t_ambiente + isolamento_efetivo + calor_recebido + input.activity;
+
+        // --- A umidade agrava o ALVO frio, nao o acumulador (Q25) ---
+        // Aplicado ao T_corpo acumulado, o ganho se compunha a cada tique e
+        // divergia para -100 mesmo com alvo em conforto (Docs\DECISIONS.md
+        // D013). No alvo, que se recalcula das entradas e nunca realimenta,
+        // a inercia converge por construcao - a estabilidade e da forma, nao
+        // do valor de AgravoMolhado.
+        if (t_alvo < 0.0f) {
+            t_alvo *= (1.0f + input.wetness * params.agravo_molhado);
+        }
 
         // --- Passo 3: a inercia (Q28) - duas taxas, direcoes diferentes ---
         const bool esfriando = t_alvo < input.prev_body_temp;
@@ -119,12 +129,15 @@ namespace Longwinter::Engine::Thermal
         const float taxa = taxa_base / mult.inercia;
         const float fator_tempo = input.delta_seconds / params.tique_segundos;
 
-        float body_temp = input.prev_body_temp + (t_alvo - input.prev_body_temp) * taxa * fator_tempo;
+        // Forma composta, e nao linear: N tiques de `taxa` equivalem a um
+        // tique de fator N. A forma linear (taxa * fator_tempo) passava de 1
+        // com delta grande e fazia o corpo ULTRAPASSAR o alvo - oscilando e
+        // divergindo acima de 2 (Docs\DECISIONS.md D014). Com delta real
+        // vindo do jogo, um engasgo de carga bastava.
+        const float taxa_por_tique = Clamp(taxa, 0.0f, 1.0f);
+        const float fracao = 1.0f - std::pow(1.0f - taxa_por_tique, fator_tempo);
 
-        // --- A umidade multiplica, so no lado frio (Q25) ---
-        if (body_temp < 0.0f) {
-            body_temp *= (1.0f + input.wetness * params.agravo_molhado);
-        }
+        float body_temp = input.prev_body_temp + (t_alvo - input.prev_body_temp) * fracao;
 
         body_temp = Clamp(SanitizeFinite(body_temp, input.prev_body_temp), kBodyTempMin, kBodyTempMax);
 

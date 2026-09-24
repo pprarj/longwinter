@@ -1,0 +1,42 @@
+#pragma once
+
+// Config.h
+// Longwinter - Runtime (Fase 2)
+//
+// Le Data/SKSE/Plugins/Longwinter.ini e aplica sobre os padroes. O arquivo e
+// relido quando a data de modificacao muda - o harness liga o despejo de
+// tique sem reiniciar o jogo.
+
+#include "Engine/Thermal/ThermalParams.h"
+#include "Mapper/Ini.h"
+#include "Mapper/MapperParams.h"
+
+#include <filesystem>
+
+namespace Longwinter::Runtime
+{
+    class Config
+    {
+    public:
+        static Config& Get();
+
+        // true se (re)carregou nesta chamada.
+        bool ReloadIfChanged();
+
+        const Mapper::MapperParams& Mapper() const { return _mapper; }
+        const Engine::Thermal::ThermalParams& Thermal() const { return _thermal; }
+        const Mapper::DebugFlags& Debug() const { return _debug; }
+
+    private:
+        Config() = default;
+
+        std::filesystem::path _path{ "Data/SKSE/Plugins/Longwinter.ini" };
+        std::filesystem::file_time_type _stamp{};
+        bool _seen_file = false;
+        bool _logged_missing = false;
+
+        Mapper::MapperParams _mapper;
+        Engine::Thermal::ThermalParams _thermal;
+        Mapper::DebugFlags _debug;
+    };
+}

@@ -1,0 +1,255 @@
+// test_mapper_heat_ini.cpp
+// Fase 2, Etapa A - a semente de calor (origem, contagem, D-3), a conversao
+// de distancia (D016), o .ini, e o encanamento inteiro (Assemble).
+
+#include "TestFramework.h"
+
+#include "Engine/Thermal/ThermalModel.h"
+#include "Mapper/Assemble.h"
+#include "Mapper/Clothing.h"
+#include "Mapper/Dump.h"
+#include "Mapper/HeatSeed.h"
+#include "Mapper/Ini.h"
+
+#include <cmath>
+#include <cstring>
+#include <fstream>
+#include <type_traits>
+#include <set>
+#include <utility>
+
+using namespace Longwinter::Mapper;
+using namespace Longwinter::Engine::Thermal;
+
+// A semente conferida elemento a elemento contra as FormLists do Campfire
+// (houseCARL, 2026-09-24): 26 Large, 20 Medium, 4 Small, 10 Other.
+LW_TEST(Mapper_HeatSeed_CountsPerTier_MatchCampfireLists)
+{
+    int counts[4]{};
+    for (const auto& entry : HeatSeed()) {
+        ++counts[static_cast<int>(entry.tier)];
+    }
+    LW_CHECK_EQ(counts[static_cast<int>(HeatTier::Large)], 26);
+    LW_CHECK_EQ(counts[static_cast<int>(HeatTier::Medium)], 20);
+    LW_CHECK_EQ(counts[static_cast<int>(HeatTier::Small)], 4);
+    LW_CHECK_EQ(counts[static_cast<int>(HeatTier::Other)], 10);
+}
+
+// D-3: nenhuma entrada aponta para o Campfire, e nenhuma se repete.
+LW_TEST(Mapper_HeatSeed_NoCampfireDependency_NoDuplicates)
+{
+    std::set<std::pair<std::uint32_t, std::string_view>> seen;
+    for (const auto& entry : HeatSeed()) {
+        LW_CHECK(entry.plugin != "Campfire.esm");
+        LW_CHECK(entry.local_form_id <= 0xFFFFFF);
+        LW_CHECK(seen.insert({ entry.local_form_id, entry.plugin }).second);
+    }
+}
+
+// D016: 70 unidades = 1 metro; alem do raio, fora.
+LW_TEST(Mapper_Heat_UnitsToMeters_AndRadius)
+{
+    MapperParams params;
+    const auto sources = BuildHeatSources({
+                                              { HeatTier::Large, 70.0f * 2.0f },
+                                              { HeatTier::Small, 70.0f * (params.raio_busca_metros + 1.0f) },
+                                              { HeatTier::Medium, std::nanf("") },
+                                          },
+        params);
+    LW_CHECK_EQ(sources.size(), static_cast<std::size_t>(1));
+    LW_CHECK_NEAR(sources[0].distance, 2.0, 1e-4);
+    LW_CHECK_NEAR(sources[0].output, params.calor_grande, 1e-6);
+}
+
+// D011 em metros: a 10 m a fonte entrega metade.
+LW_TEST(Mapper_Heat_HalfAtTenMeters)
+{
+    MapperParams params;
+    ThermalParams thermal;
+    const auto near = BuildHeatSources({ { HeatTier::Medium, 0.0f } }, params);
+    const auto far = BuildHeatSources({ { HeatTier::Medium, 70.0f * 10.0f } }, params);
+    LW_CHECK_NEAR(SumHeatSources(far, thermal), SumHeatSources(near, thermal) * 0.5f, 1e-3);
+}
+
+LW_TEST(Mapper_Ini_ParsesSectionsCommentsAndTypes)
+{
+    const auto ini = Ini::Parse(
+        "; comentario\n"
+        "[Debug]\r\n"
+        "bDumpTick = 1 ; fim de linha\n"
+        "bScanNearby=false\n"
+        "[Celula]\n"
+        "fVentoMax = 40.5\n"
+        "fNoite = nao-e-numero\n"
+        "linha solta sem igual\n"
+        "[]\n");
+    LW_CHECK(ini.GetBool("debug", "BDUMPTICK").value());
+    LW_CHECK(!ini.GetBool("Debug", "bScanNearby").value());
+    LW_CHECK_NEAR(ini.GetFloat("Celula", "fVentoMax").value(), 40.5, 1e-6);
+    LW_CHECK(!ini.GetFloat("Celula", "fNoite").has_value());
+    LW_CHECK(!ini.Get("Celula", "ausente").has_value());
+    LW_CHECK_EQ(ini.MalformedLines(), 2);
+}
+
+LW_TEST(Mapper_Ini_Apply_SetsParams_RejectsGarbage_OverridesMaterial)
+{
+    MapperParams mapper;
+    ThermalParams thermal;
+    DebugFlags debug;
+    const auto ini = Ini::Parse(
+        "[Celula]\nfVentoMax = 40\nfNoite = x\n"
+        "[Modelo]\nfAgravoMolhado = 0.5\n"
+        "[Debug]\nbDumpTick = 1\niCustoACadaTiques = 5\n"
+        "[Material]\nHide = 50, 0.9, 20\nRuim = 1, 2\n");
+    const auto result = ApplyIni(ini, mapper, thermal, debug);
+    LW_CHECK_NEAR(mapper.vento_max, 40.0, 1e-6);
+    LW_CHECK_NEAR(mapper.noite, MapperParams{}.noite, 1e-6); // rejeitado: fica o padrao
+    LW_CHECK_NEAR(thermal.agravo_molhado, 0.5, 1e-6);
+    LW_CHECK(debug.dump_tick);
+    LW_CHECK_EQ(debug.cost_every_ticks, 5);
+    LW_CHECK_NEAR(LookupMaterial("Hide")->insulation, 50.0, 1e-6);
+    LW_CHECK_EQ(result.rejected, 2);
+    LW_CHECK_EQ(result.applied, 5);
+    ClearMaterialOverrides();
+}
+
+// O encanamento inteiro: todo campo de ThermalInput sai preenchido do que
+// foi colhido, e os de "so encanamento" saem no valor declarado.
+LW_TEST(Mapper_Assemble_FillsEveryField)
+{
+    MapperParams mapper;
+    ThermalParams thermal;
+    CellTemperatureState cells;
+
+    Harvest harvest;
+    harvest.cell.cell_id = 42;
+    harvest.cell.has_region_weather = true;
+    harvest.cell.region_snow_share = 0.5f;
+    harvest.cell.weather_snow = true;
+    harvest.cell.weather_wind_speed = 0.4f;
+    ClothingPiece body;
+    body.keyword_editor_ids = { "ArmorMaterialHide" };
+    body.armor_class = ArmorClass::Light;
+    body.slot_mask = Slot::kBody;
+    harvest.clothing = { body };
+    harvest.heat = { { HeatTier::Large, 140.0f } };
+    harvest.activity.running = true;
+    harvest.race_editor_id = "NordRace";
+
+    ActorThermalState state;
+    state.body_temp = -12.0f;
+    state.exposure_debt = 3.0f;
+    state.wetness = 0.2f;
+
+    const auto a = Assemble(harvest, state, cells, 3.0f, mapper, thermal);
+    const ThermalInput& in = a.input;
+    LW_CHECK(in.ambient_temp < 0.0f);
+    LW_CHECK(in.wind_raw < 0.0f);
+    LW_CHECK(in.clothing_insulation > 0.0f);
+    LW_CHECK(in.clothing_sealing > 0.0f);
+    LW_CHECK(in.clothing_volume > 0.0f);
+    LW_CHECK(in.wetness > 0.2f); // nevando no exterior, vedacao parcial
+    LW_CHECK_EQ(in.heat_sources.size(), static_cast<std::size_t>(1));
+    LW_CHECK_NEAR(in.activity, mapper.atividade_correr, 1e-6);
+    LW_CHECK(in.race == PlayableRace::Nord);
+    LW_CHECK(in.actor_form == ActorForm::None);
+    LW_CHECK(in.difficulty == Difficulty::Intermediario);
+    LW_CHECK_NEAR(in.hot_food_bonus, 0.0, 1e-6);
+    LW_CHECK_NEAR(in.hot_drink_bonus, 0.0, 1e-6);
+    LW_CHECK_NEAR(in.magic_bonus, 0.0, 1e-6);
+    LW_CHECK_NEAR(in.prev_body_temp, -12.0, 1e-6);
+    LW_CHECK_NEAR(in.prev_exposure_debt, 3.0, 1e-6);
+    LW_CHECK_NEAR(in.delta_seconds, 3.0, 1e-6);
+
+    const auto out = Tick(in, thermal);
+    const auto next = Advance(in, out);
+    LW_CHECK_NEAR(next.body_temp, out.body_temp, 1e-6);
+    LW_CHECK_NEAR(next.wetness, in.wetness, 1e-6);
+}
+
+// Um engasgo de 5 minutos entra como o delta maximo, nao como 5 minutos.
+LW_TEST(Mapper_Assemble_ClampsHugeDelta)
+{
+    MapperParams mapper;
+    ThermalParams thermal;
+    CellTemperatureState cells;
+    Harvest harvest;
+    const auto a = Assemble(harvest, {}, cells, 300.0f, mapper, thermal);
+    LW_CHECK_NEAR(a.input.delta_seconds, mapper.tique_delta_maximo, 1e-6);
+    const auto b = Assemble(harvest, {}, cells, std::nanf(""), mapper, thermal);
+    LW_CHECK_NEAR(b.input.delta_seconds, 0.0, 1e-6);
+}
+
+// O despejo e o instrumento da Etapa C: TODO campo de entrada e de saida
+// tem de aparecer, pelo nome, numa linha so. Campo que falta aqui e
+// pergunta que a rodada em jogo nao responde.
+LW_TEST(Mapper_Dump_CarriesEveryInputAndOutputField)
+{
+    MapperParams mapper;
+    ThermalParams thermal;
+    CellTemperatureState cells;
+    Harvest harvest;
+    harvest.heat = { { HeatTier::Medium, 70.0f } };
+    const auto a = Assemble(harvest, {}, cells, 3.0f, mapper, thermal);
+    const auto out = Tick(a.input, thermal);
+    const std::string line = FormatTickDump(harvest, a, out);
+
+    LW_CHECK(line.rfind("TICK ", 0) == 0);
+    LW_CHECK(line.find('\n') == std::string::npos);
+    for (const char* key : {
+             "ambient_temp=", "wind_raw=", "clothing_insulation=", "clothing_sealing=", "clothing_volume=",
+             "wetness=", "heat_sources=", "hot_food_bonus=", "hot_drink_bonus=", "magic_bonus=", "race=",
+             "activity=", "actor_form=", "difficulty=", "prev_body_temp=", "prev_exposure_debt=",
+             "prev_frostbite_marker=", "delta_seconds=",
+             "body_temp=", "stage=", "stage_changed=", "stage_direction=", "exposure_debt=",
+             "frostbite_marker=", "vp_movimento=", "vp_ataque=", "vp_arco=",
+             "source=", "cell=", "heat=", "region_share=", "climate_share=", "vento_efetivo=",
+             "lugar_mais_vento=" }) {
+        if (line.find(std::string(" ") + key) == std::string::npos) {
+            std::cerr << "  missing key: " << key << "\n";
+            LW_CHECK(false);
+        }
+    }
+}
+
+// O modelo de .ini que vai no pacote documenta chaves com ";" na frente. Com
+// todas descomentadas, nenhuma pode ser rejeitada - chave escrita errada no
+// modelo e chave que o jogador edita e nada acontece.
+LW_TEST(Mapper_Ini_ShippedTemplate_EveryKeyApplies)
+{
+    std::ifstream file(LW_INI_TEMPLATE);
+    LW_CHECK(file.good());
+    std::string text;
+    std::string raw;
+    int documented = 0;
+    while (std::getline(file, raw)) {
+        if (raw.size() > 2 && raw[0] == ';' && (raw[1] == 'f' || raw[1] == 'i' || raw[1] == 'b')
+            && raw.find('=') != std::string::npos) {
+            raw.erase(0, 1);
+            ++documented;
+        }
+        text += raw;
+        text += '\n';
+    }
+    const auto ini = Ini::Parse(text);
+    MapperParams mapper;
+    ThermalParams thermal;
+    DebugFlags debug;
+    const auto result = ApplyIni(ini, mapper, thermal, debug);
+    LW_CHECK_EQ(result.rejected, 0);
+    LW_CHECK_EQ(ini.MalformedLines(), 0);
+    LW_CHECK(documented > 40);
+    // 4 chaves de [Debug] ativas + todas as documentadas.
+    LW_CHECK_EQ(result.applied, documented + 4);
+
+    // E o valor documentado E o padrao do codigo: descomentar uma linha sem
+    // mudar o numero nao pode recalibrar o jogo. Os dois structs sao so
+    // float, entao a comparacao byte a byte e a comparacao campo a campo.
+    static_assert(std::is_trivially_copyable_v<MapperParams>);
+    static_assert(std::is_trivially_copyable_v<ThermalParams>);
+    const MapperParams mapper_default;
+    const ThermalParams thermal_default;
+    LW_CHECK(std::memcmp(&mapper, &mapper_default, sizeof(MapperParams)) == 0);
+    LW_CHECK(std::memcmp(&thermal, &thermal_default, sizeof(ThermalParams)) == 0);
+    ClearMaterialOverrides();
+}

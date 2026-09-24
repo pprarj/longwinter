@@ -75,3 +75,46 @@ LW_TEST(Tick_DoesNotJumpToTarget_SingleShortTick)
     LW_CHECK(out.body_temp < 0.0f);   // moveu na direcao certa
     LW_CHECK(out.body_temp > -80.0f); // mas nao chegou no alvo
 }
+
+// D014 - a inercia se COMPOE: N tiques nominais e um tique de delta N vezes
+// maior chegam ao mesmo lugar. A forma linear antiga falhava isto e, com
+// delta grande, fazia o corpo ULTRAPASSAR o alvo.
+LW_TEST(Tick_Inertia_ComposesAcrossTickLength)
+{
+    ThermalParams params;
+
+    ThermalInput input;
+    input.ambient_temp = -80.0f;
+    input.prev_body_temp = 0.0f;
+
+    ThermalInput stepped = input;
+    for (int i = 0; i < 10; ++i) {
+        stepped.prev_body_temp = Tick(stepped, params).body_temp;
+    }
+
+    ThermalInput single = input;
+    single.delta_seconds = params.tique_segundos * 10.0f;
+    const float one_long_tick = Tick(single, params).body_temp;
+
+    LW_CHECK_NEAR(one_long_tick, stepped.prev_body_temp, 0.01);
+}
+
+// Um delta enorme (engasgo de carga, jogo que volta de alt-tab) leva o corpo
+// ATE o alvo, e nao alem dele.
+LW_TEST(Tick_Inertia_HugeDelta_LandsOnTarget_NoOvershoot)
+{
+    ThermalParams params;
+
+    ThermalInput input;
+    input.ambient_temp = -30.0f;
+    input.prev_body_temp = 0.0f;
+    input.delta_seconds = 3.0f * 5000.0f;
+
+    const float at_huge = Tick(input, params).body_temp;
+    input.delta_seconds = 3.0f * 50000.0f;
+    const float at_huger = Tick(input, params).body_temp;
+
+    LW_CHECK(at_huge < 0.0f);
+    LW_CHECK_NEAR(at_huge, at_huger, 0.001); // chegou e parou: e o alvo
+    LW_CHECK(at_huge > -100.0f);             // nao foi empurrado ao limite
+}

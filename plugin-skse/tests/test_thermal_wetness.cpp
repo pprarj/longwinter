@@ -31,17 +31,16 @@ LW_TEST(Wetness_EatsClothingInsulation_InCold)
     LW_CHECK(out_soaked.body_temp < out_dry.body_temp);
 }
 
-// Efeito 2: molhado agrava o frio DEPOIS da inercia - so quando T_corpo
-// ja esta negativo. Isolado do efeito 1 zerando o isolamento da roupa,
-// para que a unica diferenca entre os dois casos seja o multiplicador do
-// passo final.
-LW_TEST(Wetness_AgravatesCold_OnlyWhenBodyTempIsNegative)
+// Efeito 2: molhado agrava o ALVO frio, antes da inercia (D013). Isolado
+// do efeito 1 zerando o isolamento da roupa, para que a unica diferenca
+// entre os dois casos seja o multiplicador sobre o alvo.
+LW_TEST(Wetness_AgravatesColdTarget_BeforeInertia)
 {
     ThermalParams params;
 
     ThermalInput dry;
     dry.ambient_temp = -60.0f;
-    dry.prev_body_temp = -10.0f; // ja negativo
+    dry.prev_body_temp = -10.0f;
     dry.clothing_insulation = 0.0f;
     dry.wetness = 0.0f;
 
@@ -53,8 +52,112 @@ LW_TEST(Wetness_AgravatesCold_OnlyWhenBodyTempIsNegative)
 
     LW_CHECK(out_soaked.body_temp < out_dry.body_temp);
 
-    const float expected_soaked = out_dry.body_temp * (1.0f + 1.0f * params.agravo_molhado);
+    // Um tique de duracao nominal: fracao = taxa. Recupera o alvo seco do
+    // proprio resultado e confere o molhado contra alvo * (1 + w * Agravo).
+    const float taxa = params.taxa_esfriar;
+    const float alvo_seco = dry.prev_body_temp + (out_dry.body_temp - dry.prev_body_temp) / taxa;
+    const float alvo_molhado = alvo_seco * (1.0f + 1.0f * params.agravo_molhado);
+    const float expected_soaked = dry.prev_body_temp + (alvo_molhado - dry.prev_body_temp) * taxa;
     LW_CHECK_NEAR(out_soaked.body_temp, expected_soaked, 0.01);
+}
+
+// Roda n tiques nominais realimentando o estado, como a Fase 2 faz.
+static ThermalOutput RunTicks(ThermalInput input, const ThermalParams& params, int n)
+{
+    ThermalOutput out{};
+    for (int i = 0; i < n; ++i) {
+        out = Tick(input, params);
+        input.prev_body_temp = out.body_temp;
+        input.prev_exposure_debt = out.exposure_debt;
+        input.prev_frostbite_marker = out.frostbite_marker;
+    }
+    return out;
+}
+
+// MUITOS TIQUES - um tique so nao distingue convergencia de divergencia.
+// O defeito da D013: encharcado com alvo em conforto, o agravo aplicado ao
+// acumulador empurrava o corpo de -5 a -100 em 12 tiques. O certo e o corpo
+// subir para o alvo e ficar la.
+LW_TEST(Wetness_ManyTicks_SoakedInComfort_ConvergesToTarget)
+{
+    ThermalParams params;
+
+    ThermalInput input;
+    input.ambient_temp = 0.0f;
+    input.prev_body_temp = -5.0f;
+    input.clothing_insulation = 0.0f;
+    input.wetness = 1.0f;
+
+    ThermalOutput out = RunTicks(input, params, 12);
+    LW_CHECK(out.body_temp > -5.0f); // o regresso do defeito: aqui ele estava em -100
+
+    out = RunTicks(input, params, 600);
+    LW_CHECK_NEAR(out.body_temp, 0.0f, 0.05);
+}
+
+// Encharcado no frio: o corpo ESTABILIZA em alvo * (1 + w * Agravo) - cerca
+// de um terco pior que seco, e nao mais que isso.
+LW_TEST(Wetness_ManyTicks_SoakedInCold_StabilizesAtAgravatedTarget)
+{
+    ThermalParams params;
+
+    ThermalInput dry;
+    dry.ambient_temp = -40.0f;
+    dry.prev_body_temp = 0.0f;
+    dry.clothing_insulation = 0.0f;
+    dry.wetness = 0.0f;
+
+    ThermalInput soaked = dry;
+    soaked.wetness = 1.0f;
+
+    const ThermalOutput settled_dry = RunTicks(dry, params, 3000);
+    const ThermalOutput settled_soaked = RunTicks(soaked, params, 3000);
+
+    LW_CHECK(settled_dry.body_temp < -1.0f);
+    LW_CHECK_NEAR(settled_soaked.body_temp,
+        settled_dry.body_temp * (1.0f + params.agravo_molhado), 0.1);
+
+    // E fica: mais mil tiques nao mudam o valor estabilizado.
+    ThermalInput again = soaked;
+    again.prev_body_temp = settled_soaked.body_temp;
+    const ThermalOutput later = RunTicks(again, params, 1000);
+    LW_CHECK_NEAR(later.body_temp, settled_soaked.body_temp, 0.01);
+}
+
+// Qualquer w em [0,1], alvo positivo ou negativo: nenhum tique leva o corpo
+// para alem do alvo, nem para longe dele. Varredura, nao amostra.
+LW_TEST(Wetness_ManyTicks_NeverOvershootsTarget_AnyWetness)
+{
+    ThermalParams params;
+
+    for (int wi = 0; wi <= 10; ++wi) {
+        for (float ambient : { -60.0f, -20.0f, 0.0f, 20.0f }) {
+            ThermalInput input;
+            input.ambient_temp = ambient;
+            input.prev_body_temp = -5.0f;
+            input.wetness = static_cast<float>(wi) / 10.0f;
+
+            // alvo efetivo: o valor para onde um delta enorme leva o corpo
+            ThermalInput probe = input;
+            probe.delta_seconds = 1.0e6f;
+            const float alvo = Tick(probe, params).body_temp;
+
+            float prev = input.prev_body_temp;
+            for (int i = 0; i < 500; ++i) {
+                const ThermalOutput out = Tick(input, params);
+                // monotono em direcao ao alvo, sem passar dele
+                if (prev <= alvo) {
+                    LW_CHECK(out.body_temp >= prev - 1.0e-4f);
+                    LW_CHECK(out.body_temp <= alvo + 1.0e-4f);
+                } else {
+                    LW_CHECK(out.body_temp <= prev + 1.0e-4f);
+                    LW_CHECK(out.body_temp >= alvo - 1.0e-4f);
+                }
+                prev = out.body_temp;
+                input.prev_body_temp = out.body_temp;
+            }
+        }
+    }
 }
 
 // "Morde so no lado frio": no calor (T_corpo positivo), estar molhado nao

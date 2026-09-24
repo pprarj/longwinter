@@ -1,0 +1,62 @@
+#pragma once
+
+// Ini.h
+// Longwinter - Mapper (Fase 2)
+//
+// Leitor de .ini puro: texto entra, valores saem. Sem arquivo, sem Windows -
+// quem le o arquivo do disco e o leitor; aqui so se interpreta, e por isso
+// roda no banco.
+//
+// Formato: [Secao], chave = valor, comentario com ; ou #. Chaves e secoes
+// sem distincao de caixa. Linha malformada e ignorada e contada.
+
+#include "Engine/Thermal/ThermalParams.h"
+#include "Mapper/MapperParams.h"
+
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace Longwinter::Mapper
+{
+    struct DebugFlags
+    {
+        bool dump_tick = false;       // uma linha por tique com TODO campo de entrada e saida
+        bool scan_nearby = false;     // lista o que ha no raio a cada troca de celula (T010)
+        bool log_cost = true;         // tempo do tique e numberHighActors, a cada N tiques
+        int cost_every_ticks = 20;    // ~1 min com o tique de 3 s
+    };
+
+    class Ini
+    {
+    public:
+        static Ini Parse(std::string_view text);
+
+        std::optional<std::string> Get(std::string_view section, std::string_view key) const;
+        std::optional<float> GetFloat(std::string_view section, std::string_view key) const;
+        std::optional<bool> GetBool(std::string_view section, std::string_view key) const;
+
+        // As chaves de uma secao, na ordem do arquivo.
+        std::vector<std::pair<std::string, std::string>> Section(std::string_view section) const;
+
+        int MalformedLines() const { return _malformed; }
+
+    private:
+        std::map<std::string, std::string, std::less<>> _values; // "secao.chave" em minusculas
+        std::vector<std::pair<std::string, std::pair<std::string, std::string>>> _ordered;
+        int _malformed = 0;
+    };
+
+    // Aplica o .ini sobre os padroes. Chave ausente = padrao; valor que nao
+    // e numero = padrao, e conta em `rejected`. [Material] Nome = i, v, vol
+    // sobrescreve um material da tabela. Devolve quantos valores foram lidos.
+    struct IniApplyResult
+    {
+        int applied = 0;
+        int rejected = 0;
+    };
+
+    IniApplyResult ApplyIni(const Ini& ini, MapperParams& mapper, Engine::Thermal::ThermalParams& thermal, DebugFlags& debug);
+}

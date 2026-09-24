@@ -1,0 +1,114 @@
+#pragma once
+
+// MapperTypes.h
+// Longwinter - Mapper (camada pura de traducao, Fase 2)
+//
+// O que o LEITOR colhe do jogo, ja achatado em dado simples. O leitor e a
+// unica camada que ve CommonLib; o mapeador recebe estes structs e devolve
+// os campos de ThermalInput. Nada aqui aponta para objeto do jogo, e por
+// isso o mapeador roda na suite de banco, junto do nucleo.
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace Longwinter::Mapper
+{
+    // O tipo de armadura que o proprio registro declara (light/heavy/
+    // clothing). Camada 2 do fallback de roupa.
+    enum class ArmorClass
+    {
+        Unknown,
+        Clothing,
+        Light,
+        Heavy
+    };
+
+    // Os slots que a roupa cobre, reduzidos aos quatro que pesam no frio.
+    // Os bits sao os mesmos do BipedObjectSlot do jogo (kHead=1, kHair=2,
+    // kBody=4, kHands=8, kFeet=128, kCirclet=4096), para o leitor so copiar
+    // a mascara.
+    namespace Slot
+    {
+        constexpr std::uint32_t kHead = 1u << 0;
+        constexpr std::uint32_t kHair = 1u << 1;
+        constexpr std::uint32_t kBody = 1u << 2;
+        constexpr std::uint32_t kHands = 1u << 3;
+        constexpr std::uint32_t kForearms = 1u << 4;
+        constexpr std::uint32_t kFeet = 1u << 7;
+        constexpr std::uint32_t kCalves = 1u << 8;
+        constexpr std::uint32_t kCirclet = 1u << 12;
+    }
+
+    // Uma peca vestida.
+    struct ClothingPiece
+    {
+        std::vector<std::string> keyword_editor_ids;
+        ArmorClass armor_class = ArmorClass::Unknown;
+        std::uint32_t slot_mask = 0;
+    };
+
+    // O que a celula e o ceu dizem, sem nenhuma curadoria por celula.
+    struct CellSnapshot
+    {
+        std::uint32_t cell_id = 0; // chave do estado por celula
+        bool interior = false;
+
+        // Interior: keywords da Location da celula, e depois de cada
+        // Location-mae, em ordem - [0] e a propria, [1] a mae, e assim por
+        // diante. A primeira que casar alguma regra decide.
+        std::vector<std::vector<std::string>> location_chain;
+
+        // Interior sem Location casada: cor ambiente do lighting template.
+        bool has_lighting_template = false;
+        std::uint8_t ambient_r = 0;
+        std::uint8_t ambient_g = 0;
+        std::uint8_t ambient_b = 0;
+
+        // Exterior: fracao de neve e de chuva nas listas de tempo, ponderada
+        // pela chance de cada tempo. has_* = a fonte existia e tinha peso.
+        bool has_region_weather = false;
+        float region_snow_share = 0.0f;
+        bool has_climate_weather = false;
+        float climate_snow_share = 0.0f;
+
+        // O tempo corrente (so exterior).
+        bool weather_snow = false;
+        bool weather_rain = false;
+        bool weather_pleasant = false;
+        float weather_wind_speed = 0.0f; // 0..1 (windSpeed / 255)
+
+        float game_hour = 12.0f; // 0..24
+    };
+
+    // De onde saiu a temperatura da celula - vai para o log, e e o que o
+    // T002 conta em jogo.
+    enum class CellSource
+    {
+        InteriorLocation,
+        InteriorLighting,
+        InteriorDefault,
+        ExteriorRegion,
+        ExteriorClimate,
+        ExteriorWeatherOnly
+    };
+
+    const char* ToString(CellSource source);
+
+    struct CellClimate
+    {
+        float ambient_temp = 0.0f;
+        float wind_raw = 0.0f;
+        CellSource source = CellSource::InteriorDefault;
+    };
+
+    struct ClothingTotals
+    {
+        float insulation = 0.0f;
+        float sealing = 0.0f;
+        float volume = 0.0f;
+        int pieces_by_material = 0; // camada 1
+        int pieces_by_class = 0;    // camada 2
+        int pieces_neutral = 0;     // camada 3
+    };
+}

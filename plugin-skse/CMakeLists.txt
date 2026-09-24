@@ -71,6 +71,26 @@ target_include_directories(LongwinterEngine PUBLIC
 )
 
 # ---------------------------------------------------------------------------
+# Mapper layer (Fase 2): the pure half of the harvest layer. It receives
+# plain structs the engine-facing reader filled (worn pieces as keyword
+# EditorIDs, a cell snapshot, nearby heat as tier + distance) and turns
+# them into ThermalInput. Same rule as the Engine: NO CommonLibSSE header
+# under src/Mapper/ - which is what lets the tests cover the whole mapping,
+# not just the model, on the bench.
+# ---------------------------------------------------------------------------
+add_library(LongwinterMapper STATIC
+    src/Mapper/Clothing.cpp
+    src/Mapper/CellClimate.cpp
+    src/Mapper/Body.cpp
+    src/Mapper/HeatSeed.cpp
+    src/Mapper/Ini.cpp
+    src/Mapper/Assemble.cpp
+    src/Mapper/Dump.cpp
+)
+target_compile_features(LongwinterMapper PUBLIC cxx_std_23)
+target_link_libraries(LongwinterMapper PUBLIC LongwinterEngine)
+
+# ---------------------------------------------------------------------------
 # Unit tests: standalone executable, no vcpkg/SKSE toolchain required to
 # build or run. Fase 1: the real thermal-model suite - entregavel 2 of the
 # phase document, as much the deliverable as the model itself.
@@ -87,8 +107,17 @@ add_executable(LongwinterTests
     tests/test_thermal_degenerate.cpp
     tests/test_thermal_transform.cpp
     tests/test_thermal_wetness.cpp
+    tests/test_mapper_clothing.cpp
+    tests/test_mapper_cell.cpp
+    tests/test_mapper_body.cpp
+    tests/test_mapper_heat_ini.cpp
 )
-target_link_libraries(LongwinterTests PRIVATE LongwinterEngine)
+target_link_libraries(LongwinterTests PRIVATE LongwinterMapper)
+# The shipped INI template, so a test can hold it and the binding table in
+# sync (every key it documents must apply without rejection).
+target_compile_definitions(LongwinterTests PRIVATE
+    LW_INI_TEMPLATE="${CMAKE_CURRENT_SOURCE_DIR}/../SKSE/Plugins/Longwinter.ini"
+)
 target_compile_features(LongwinterTests PRIVATE cxx_std_23)
 
 enable_testing()
@@ -120,12 +149,15 @@ add_commonlibsse_plugin(
     AUTHOR "Awrawra"
     SOURCES
         src/plugin.cpp
+        src/Runtime/Config.cpp
+        src/Runtime/Reader.cpp
+        src/Runtime/Tick.cpp
 )
 
 target_compile_features(${PROJECT_NAME} PRIVATE cxx_std_23)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
-    LongwinterEngine
+    LongwinterMapper
 )
 
 # Where the generated Version.h is found by #include "Version.h".

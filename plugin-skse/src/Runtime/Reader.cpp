@@ -1,0 +1,304 @@
+#include "Runtime/Reader.h"
+
+#include "Mapper/HeatSeed.h"
+
+#include <cmath>
+#include <string_view>
+#include <unordered_set>
+
+namespace Longwinter::Runtime
+{
+    namespace
+    {
+        std::vector<std::string> KeywordIds(const RE::BGSKeywordForm* form)
+        {
+            std::vector<std::string> ids;
+            if (!form || !form->keywords) {
+                return ids;
+            }
+            ids.reserve(form->numKeywords);
+            for (std::uint32_t i = 0; i < form->numKeywords; ++i) {
+                const RE::BGSKeyword* keyword = form->keywords[i];
+                if (!keyword) {
+                    continue;
+                }
+                const char* id = keyword->GetFormEditorID();
+                if (id && *id) {
+                    ids.emplace_back(id);
+                }
+            }
+            return ids;
+        }
+
+        // Fracao de neve de uma lista de tempos, ponderada pela chance.
+        // Devolve false se a lista esta vazia ou sem chance nenhuma. A lista
+        // entra por referencia NAO-const: o iterador const do BSSimpleList
+        // da v6.7.1 nao compila (BSSimpleList.h:301, C2440).
+        bool SnowShare(RE::BSSimpleList<RE::WeatherType*>& list, float& total_chance, float& snow_chance)
+        {
+            bool any = false;
+            for (RE::WeatherType* entry : list) {
+                if (!entry || !entry->weather) {
+                    continue;
+                }
+                const float chance = static_cast<float>(entry->chance);
+                total_chance += chance;
+                if (entry->weather->data.flags.any(RE::TESWeather::WeatherDataFlag::kSnow)) {
+                    snow_chance += chance;
+                }
+                any = true;
+            }
+            return any;
+        }
+
+        const char* FileOf(const RE::TESForm* form)
+        {
+            if (!form) {
+                return "?";
+            }
+            const RE::TESFile* file = form->GetFile(0);
+            return file ? file->GetFilename().data() : "(runtime)";
+        }
+    }
+
+    Reader& Reader::Get()
+    {
+        static Reader instance;
+        return instance;
+    }
+
+    void Reader::ResolveHeatSeed()
+    {
+        _seed.clear();
+        auto* handler = RE::TESDataHandler::GetSingleton();
+        if (!handler) {
+            spdlog::error("HeatSeed: TESDataHandler unavailable - no heat source will be seen.");
+            return;
+        }
+
+        int resolved = 0;
+        int missing = 0;
+        for (const auto& entry : Mapper::HeatSeed()) {
+            const RE::FormID id = handler->LookupFormID(entry.local_form_id, entry.plugin);
+            if (id == 0) {
+                ++missing;
+                spdlog::warn("HeatSeed: {:06X} {} ({}) not found in the load order.",
+                    entry.local_form_id, entry.plugin, entry.editor_id);
+                continue;
+            }
+            _seed[id] = entry.tier;
+            ++resolved;
+        }
+        spdlog::info("HeatSeed: {} resolved, {} missing, of {} seed entries.", resolved, missing, Mapper::HeatSeed().size());
+    }
+
+    Reader::Share Reader::RegionSnowShare(RE::TESObjectCELL* cell)
+    {
+        const RE::FormID key = cell->GetFormID();
+        if (const auto it = _region_share_cache.find(key); it != _region_share_cache.end()) {
+            return it->second;
+        }
+
+        Share share;
+        float total = 0.0f;
+        float snow = 0.0f;
+        if (RE::TESRegionList* regions = cell->GetRegionList(false)) {
+            for (RE::TESRegion* region : *regions) {
+                if (!region || !region->dataList) {
+                    continue;
+                }
+                for (RE::TESRegionData* data : region->dataList->regionDataList) {
+                    if (!data || data->GetType() != RE::TESRegionData::Type::kWeather) {
+                        continue;
+                    }
+                    auto* weather = static_cast<RE::TESRegionDataWeather*>(data);
+                    SnowShare(weather->weatherTypes, total, snow);
+                }
+            }
+        }
+        if (total > 0.0f) {
+            share.has = true;
+            share.snow = snow / total;
+        }
+        _region_share_cache[key] = share;
+        return share;
+    }
+
+    void Reader::ReadCell(RE::PlayerCharacter* player, Mapper::CellSnapshot& out)
+    {
+        RE::TESObjectCELL* cell = player->GetParentCell();
+        if (!cell) {
+            return; // degenerado: fica o snapshot neutro
+        }
+        out.cell_id = cell->GetFormID();
+        out.interior = cell->IsInteriorCell();
+
+        if (out.interior) {
+            // Cadeia de Location: a propria primeiro, depois as maes.
+            int guard = 0;
+            for (RE::BGSLocation* location = cell->GetLocation(); location && guard < 16; location = location->parentLoc, ++guard) {
+                out.location_chain.push_back(KeywordIds(location));
+            }
+            if (RE::BGSLightingTemplate* lighting = cell->GetRuntimeData().lightingTemplate) {
+                out.has_lighting_template = true;
+                out.ambient_r = lighting->data.ambient.red;
+                out.ambient_g = lighting->data.ambient.green;
+                out.ambient_b = lighting->data.ambient.blue;
+            }
+        } else {
+            const Share region = RegionSnowShare(cell);
+            out.has_region_weather = region.has;
+            out.region_snow_share = region.snow;
+        }
+
+        if (RE::Sky* sky = RE::Sky::GetSingleton()) {
+            if (sky->currentClimate) {
+                float total = 0.0f;
+                float snow = 0.0f;
+                SnowShare(sky->currentClimate->weatherList, total, snow);
+                if (total > 0.0f) {
+                    out.has_climate_weather = true;
+                    out.climate_snow_share = snow / total;
+                }
+            }
+            if (const RE::TESWeather* weather = sky->currentWeather) {
+                out.weather_snow = weather->data.flags.any(RE::TESWeather::WeatherDataFlag::kSnow);
+                out.weather_rain = weather->data.flags.any(RE::TESWeather::WeatherDataFlag::kRainy);
+                out.weather_pleasant = weather->data.flags.any(RE::TESWeather::WeatherDataFlag::kPleasant);
+                out.weather_wind_speed = static_cast<float>(weather->data.windSpeed) / 255.0f;
+            }
+        }
+
+        if (RE::Calendar* calendar = RE::Calendar::GetSingleton()) {
+            const float hour = calendar->GetHour();
+            out.game_hour = std::isfinite(hour) ? std::fmod(std::fmax(hour, 0.0f), 24.0f) : 12.0f;
+        }
+    }
+
+    void Reader::ReadClothing(RE::PlayerCharacter* player, std::vector<Mapper::ClothingPiece>& out)
+    {
+        // Uma peca que cobre varios slots volta uma vez por slot; guarda so
+        // a primeira aparicao.
+        std::unordered_set<const RE::TESObjectARMO*> seen;
+        for (std::uint32_t bit = 0; bit < 32; ++bit) {
+            const auto slot = static_cast<RE::BGSBipedObjectForm::BipedObjectSlot>(1u << bit);
+            const RE::TESObjectARMO* armor = player->GetWornArmor(slot);
+            if (!armor || !seen.insert(armor).second) {
+                continue;
+            }
+
+            const auto* biped = static_cast<const RE::BGSBipedObjectForm*>(armor);
+            Mapper::ClothingPiece piece;
+            piece.keyword_editor_ids = KeywordIds(static_cast<const RE::BGSKeywordForm*>(armor));
+            piece.slot_mask = static_cast<std::uint32_t>(biped->GetSlotMask().underlying());
+            switch (biped->GetArmorType()) {
+            case RE::BGSBipedObjectForm::ArmorType::kLightArmor:
+                piece.armor_class = Mapper::ArmorClass::Light;
+                break;
+            case RE::BGSBipedObjectForm::ArmorType::kHeavyArmor:
+                piece.armor_class = Mapper::ArmorClass::Heavy;
+                break;
+            case RE::BGSBipedObjectForm::ArmorType::kClothing:
+                piece.armor_class = Mapper::ArmorClass::Clothing;
+                break;
+            default:
+                piece.armor_class = Mapper::ArmorClass::Unknown;
+                break;
+            }
+            out.push_back(std::move(piece));
+        }
+    }
+
+    void Reader::ReadHeat(RE::PlayerCharacter* player, const Mapper::MapperParams& params, std::vector<Mapper::NearbyHeat>& out)
+    {
+        auto* tes = RE::TES::GetSingleton();
+        if (!tes || _seed.empty()) {
+            return;
+        }
+        const float radius = params.raio_busca_metros * Mapper::kUnitsPerMeter;
+        const RE::NiPoint3 origin = player->GetPosition();
+        tes->ForEachReferenceInRange(player, radius, [&](RE::TESObjectREFR* ref) {
+            if (!ref || ref->IsDisabled()) {
+                return RE::BSContainer::ForEachResult::kContinue;
+            }
+            const RE::TESBoundObject* base = ref->GetBaseObject();
+            if (!base) {
+                return RE::BSContainer::ForEachResult::kContinue;
+            }
+            const auto it = _seed.find(base->GetFormID());
+            if (it != _seed.end()) {
+                out.push_back({ it->second, origin.GetDistance(ref->GetPosition()) });
+            }
+            return RE::BSContainer::ForEachResult::kContinue;
+        });
+    }
+
+    void Reader::LogNearby(RE::PlayerCharacter* player, const Mapper::MapperParams& params)
+    {
+        auto* tes = RE::TES::GetSingleton();
+        RE::TESObjectCELL* cell = player->GetParentCell();
+        if (!tes || !cell) {
+            return;
+        }
+        const float radius = params.raio_busca_metros * Mapper::kUnitsPerMeter;
+        const RE::NiPoint3 origin = player->GetPosition();
+        spdlog::info("NEARBY begin cell={:08X} radius_m={:.1f}", cell->GetFormID(), params.raio_busca_metros);
+        int count = 0;
+        tes->ForEachReferenceInRange(player, radius, [&](RE::TESObjectREFR* ref) {
+            if (!ref) {
+                return RE::BSContainer::ForEachResult::kContinue;
+            }
+            const RE::TESBoundObject* base = ref->GetBaseObject();
+            if (!base) {
+                return RE::BSContainer::ForEachResult::kContinue;
+            }
+            const auto type = base->GetFormType();
+            // So o que pode ser fonte de calor: movable/static, luz, ativador,
+            // mobilia (forja, smelter) e o proprio Static.
+            if (type != RE::FormType::Static && type != RE::FormType::MovableStatic && type != RE::FormType::Light
+                && type != RE::FormType::Activator && type != RE::FormType::Furniture) {
+                return RE::BSContainer::ForEachResult::kContinue;
+            }
+            const auto it = _seed.find(base->GetFormID());
+            const char* editor_id = base->GetFormEditorID();
+            spdlog::info("NEARBY ref={:08X} base={:08X} type={:02X} file={} edid={} dist_m={:.2f} disabled={:d} seed={}",
+                ref->GetFormID(), base->GetFormID(), static_cast<std::uint32_t>(type), FileOf(base),
+                (editor_id && *editor_id) ? editor_id : "-",
+                origin.GetDistance(ref->GetPosition()) / Mapper::kUnitsPerMeter, ref->IsDisabled(),
+                it != _seed.end() ? Mapper::ToString(it->second) : "-");
+            ++count;
+            return RE::BSContainer::ForEachResult::kContinue;
+        });
+        spdlog::info("NEARBY end count={}", count);
+    }
+
+    Mapper::Harvest Reader::Harvest(RE::PlayerCharacter* player, const Mapper::MapperParams& params)
+    {
+        Mapper::Harvest harvest;
+        ReadCell(player, harvest.cell);
+        ReadClothing(player, harvest.clothing);
+        ReadHeat(player, params, harvest.heat);
+
+        if (RE::ActorState* state = player->AsActorState()) {
+            harvest.activity.sprinting = state->IsSprinting();
+            harvest.activity.running = state->IsRunning();
+            harvest.activity.swimming = state->IsSwimming();
+        }
+        harvest.activity.in_combat = player->IsInCombat();
+
+        if (const RE::TESRace* race = player->GetRace()) {
+            const char* id = race->GetFormEditorID();
+            harvest.race_editor_id = (id && *id) ? id : "";
+            // Vampirismo comum pela keyword "Vampire" da raca (M7). Lida
+            // pelo EditorID, sem Default Object: as racas vampiras vanilla
+            // carregam a keyword, e isto nao precisa de simbolo novo.
+            for (const std::string& keyword : KeywordIds(static_cast<const RE::BGSKeywordForm*>(race))) {
+                if (keyword == "Vampire") {
+                    harvest.has_vampire_keyword = true;
+                    break;
+                }
+            }
+        }
+        return harvest;
+    }
+}
