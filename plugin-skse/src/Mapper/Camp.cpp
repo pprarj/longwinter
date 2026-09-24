@@ -7,9 +7,6 @@ namespace Longwinter::Mapper
 {
     namespace
     {
-        // Tenda nao e casa: o lugar nunca vai inteiro a 0.
-        constexpr float kShelterFractionMax = 0.95f;
-
         float Finite(float value)
         {
             return std::isfinite(value) ? value : 0.0f;
@@ -20,47 +17,96 @@ namespace Longwinter::Mapper
     {
         switch (grade) {
         case ShelterGrade::None: return "None";
-        case ShelterGrade::Lona: return "Lona";
-        case ShelterGrade::Viagem: return "Viagem";
-        case ShelterGrade::Inverno: return "Inverno";
+        case ShelterGrade::Basica: return "Basica";
+        case ShelterGrade::Avancada: return "Avancada";
+        case ShelterGrade::Especial: return "Especial";
         }
         return "?";
     }
 
-    ShelterValues ShelterValuesOf(ShelterGrade grade, const MapperParams& params)
+    const char* ToString(ShelterMaterial material)
+    {
+        switch (material) {
+        case ShelterMaterial::Encerada: return "Encerada";
+        case ShelterMaterial::Forrada: return "Forrada";
+        }
+        return "?";
+    }
+
+    ShelterGradeValues GradeValuesOf(ShelterGrade grade, const MapperParams& params)
     {
         switch (grade) {
-        case ShelterGrade::Lona: return params.abrigo_lona;
-        case ShelterGrade::Viagem: return params.abrigo_viagem;
-        case ShelterGrade::Inverno: return params.abrigo_inverno;
+        case ShelterGrade::Basica: return params.abrigo_basica;
+        case ShelterGrade::Avancada: return params.abrigo_avancada;
+        case ShelterGrade::Especial: return params.abrigo_especial;
         case ShelterGrade::None: break;
         }
         return {};
     }
 
-    CellClimate ApplyShelter(const CellClimate& place, const ShelterValues& shelter)
+    ShelterMaterialValues MaterialValuesOf(ShelterMaterial material, const MapperParams& params)
     {
-        const float fraction = std::clamp(Finite(shelter.fracao), 0.0f, kShelterFractionMax);
-        const float cut = std::clamp(Finite(shelter.corte_vento), 0.0f, 1.0f);
+        switch (material) {
+        case ShelterMaterial::Encerada: return params.material_encerada;
+        case ShelterMaterial::Forrada: return params.material_forrada;
+        }
+        return {};
+    }
 
+    float ShelterFloor(const Shelter& shelter, const MapperParams& params)
+    {
+        if (shelter.grade == ShelterGrade::None) {
+            return 0.0f;
+        }
+        return GradeValuesOf(shelter.grade, params).piso + Finite(MaterialValuesOf(shelter.material, params).piso_desloca);
+    }
+
+    CellClimate ApplyShelter(const CellClimate& place, const Shelter& shelter, float severity, const MapperParams& params)
+    {
         CellClimate out = place;
-        out.ambient_temp = place.ambient_temp + (0.0f - place.ambient_temp) * fraction;
-        out.wind_raw = place.wind_raw * (1.0f - cut);
-        out.shelter_fraction = fraction;
-        out.shelter_wind_cut = cut;
+        if (shelter.grade == ShelterGrade::None) {
+            return out;
+        }
+
+        const float sev = (std::isfinite(severity) && severity > 0.0f) ? severity : 1.0f;
+        const float floor = ShelterFloor(shelter, params);
+        out.wind_raw = 0.0f;
+        if (std::isfinite(floor)) {
+            out.ambient_temp = (std::max)(place.ambient_temp, floor / sev);
+            out.shelter_floor = floor;
+        }
         return out;
     }
 
-    ShelterGrade ResolveShelter(const std::vector<NearbyShelter>& nearby, const MapperParams& params)
+    ShelterWetness ShelterWetnessOf(const Shelter& shelter, const MapperParams& params)
     {
-        ShelterGrade best = ShelterGrade::None;
-        for (const auto& shelter : nearby) {
-            if (shelter.grade == ShelterGrade::None || !std::isfinite(shelter.distance_units)) {
+        if (shelter.grade == ShelterGrade::None) {
+            return {};
+        }
+        const auto material = MaterialValuesOf(shelter.material, params);
+        ShelterWetness out;
+        out.rain_block = std::clamp(Finite(material.barra_chuva), 0.0f, 1.0f);
+        out.snow_block = 1.0f; // D034: neve nao entra em tenda nenhuma
+        out.dry = (std::max)(0.0f, Finite(material.secar));
+        return out;
+    }
+
+    Shelter ResolveShelter(const std::vector<NearbyShelter>& nearby, const MapperParams& params)
+    {
+        Shelter best;
+        float best_distance = 0.0f;
+        for (const auto& candidate : nearby) {
+            const ShelterGrade grade = candidate.shelter.grade;
+            if (grade == ShelterGrade::None || !std::isfinite(candidate.distance_units)) {
                 continue;
             }
-            const float radius_units = ShelterValuesOf(shelter.grade, params).raio_metros * kUnitsPerMeter;
-            if (std::abs(shelter.distance_units) <= radius_units) {
-                best = (std::max)(best, shelter.grade);
+            const float distance = std::abs(candidate.distance_units);
+            if (distance > GradeValuesOf(grade, params).raio_metros * kUnitsPerMeter) {
+                continue;
+            }
+            if (grade > best.grade || (grade == best.grade && distance < best_distance)) {
+                best = candidate.shelter;
+                best_distance = distance;
             }
         }
         return best;
@@ -76,9 +122,9 @@ namespace Longwinter::Mapper
         return false;
     }
 
-    ShelterGrade ShelterOf(const CampPiece& piece)
+    Shelter ShelterOf(const CampPiece& piece)
     {
-        return piece.kind == CampPieceKind::Tent ? piece.shelter : ShelterGrade::None;
+        return piece.kind == CampPieceKind::Tent ? piece.shelter : Shelter{};
     }
 
     float BundleWeight(const std::vector<CampPiece>& bundle)
@@ -90,11 +136,14 @@ namespace Longwinter::Mapper
         return total;
     }
 
-    ShelterGrade BestShelter(const std::vector<CampPiece>& mounted)
+    Shelter BestShelter(const std::vector<CampPiece>& mounted)
     {
-        ShelterGrade best = ShelterGrade::None;
+        Shelter best;
         for (const auto& piece : mounted) {
-            best = (std::max)(best, ShelterOf(piece));
+            const Shelter candidate = ShelterOf(piece);
+            if (candidate.grade > best.grade) {
+                best = candidate;
+            }
         }
         return best;
     }

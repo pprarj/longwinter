@@ -49,7 +49,7 @@ namespace Longwinter::Mapper
     {
         Engine::Thermal::ThermalInput input;
         CellClimate cell;          // a derivada, antes do estado por celula e do abrigo
-        ShelterGrade shelter = ShelterGrade::None; // o abrigo aplicado neste tique
+        Shelter shelter;           // o abrigo aplicado neste tique
         CellClimate sheltered;     // o lugar que o nucleo recebeu: estado + abrigo
         ClothingTotals clothing;
     };

@@ -27,11 +27,14 @@ namespace Longwinter::Mapper
             return 1.0f;
         }
 
+        const float rain_pass = 1.0f - std::clamp(Finite(env.rain_block, 0.0f), 0.0f, 1.0f);
+        const float snow_pass = 1.0f - std::clamp(Finite(env.snow_block, 0.0f), 0.0f, 1.0f);
+
         float rate = 0.0f;
         if (env.exposed_rain) {
-            rate = params.molhar_chuva * (1.0f - seal);
+            rate = params.molhar_chuva * (1.0f - seal) * rain_pass;
         } else if (env.exposed_snow) {
-            rate = params.molhar_neve * (1.0f - seal);
+            rate = params.molhar_neve * (1.0f - seal) * snow_pass;
         }
 
         if (rate > 0.0f) {
@@ -40,7 +43,8 @@ namespace Longwinter::Mapper
 
         const float heat = std::max(0.0f, Finite(env.heat_received, 0.0f));
         const float brake = std::clamp(1.0f - params.secar_vedacao_freio * seal, 0.0f, 1.0f);
-        const float dry = params.secar * brake * (1.0f + heat * params.secar_por_calor);
+        const float dry = params.secar * brake * (1.0f + heat * params.secar_por_calor)
+            + std::max(0.0f, Finite(env.shelter_dry, 0.0f));
         return std::clamp(prev - dry * dt, 0.0f, 1.0f);
     }
 

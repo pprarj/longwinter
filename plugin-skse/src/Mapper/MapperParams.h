@@ -27,15 +27,25 @@ namespace Longwinter::Mapper
         float volume = 0.0f;
     };
 
-    // Os dois numeros de um grau de abrigo (Fase 3a). O abrigo e termo do
-    // LUGAR, nao do corpo: `fracao` contrai o ambiente em direcao a 0, e
-    // `corte_vento` corta o vento antes de ele chegar a roupa. `raio_metros`
+    // O grau de abrigo (Fase 3a, D030): um PISO no ambiente, e nao uma
+    // fracao dele. `piso` e o valor na escala do ALVO, depois da severidade -
+    // o Mapper divide pela severidade antes de entregar (Camp.cpp). `raio_metros`
     // e o quanto o ator pode estar do centro da tenda e ainda estar dentro.
-    struct ShelterValues
+    struct ShelterGradeValues
     {
-        float fracao = 0.0f;
-        float corte_vento = 0.0f;
+        float piso = 0.0f;
         float raio_metros = 0.0f;
+    };
+
+    // O material do abrigo (D031): troca chuva por calor. `piso_desloca`
+    // soma no piso do grau (e nao pode atravessar a faixa do grau - D030);
+    // `barra_chuva` [0,1] e quanto da chuva ele segura; `secar` e a secagem
+    // que o abrigo da POR SI, por segundo, mesmo sem roupa.
+    struct ShelterMaterialValues
+    {
+        float piso_desloca = 0.0f;
+        float barra_chuva = 0.0f;
+        float secar = 0.0f;
     };
 
     struct MapperParams
@@ -113,17 +123,33 @@ namespace Longwinter::Mapper
         float calor_outro = 15.0f;  // vapor dwemer, fendas - a faixa "outro" da semente
         float raio_busca_metros = 15.0f;
 
-        // --- Abrigo (Fase 3a) - os tres graus da instrucao da fase ---
-        // Aritmetica contra a escada (D015/D023), Intermediario, conjunto de
-        // inverno vestido, pior frio vanilla: sem abrigo -79.6, lona -50.0,
-        // viagem -31.1, inverno -15.4. O fogo continua fechando a conta.
+        // --- Abrigo (Fase 3a) - o grau e um PISO (D030) ---
+        // ambiente_abrigado = max(ambiente, piso / severidade), vento 0 dentro.
+        // Pelado e seco o alvo e o piso mais o bonus racial (-2 a +3), e cada
+        // piso fica no MEIO de uma faixa do StageTable: basica -80 Hipotermia
+        // (-90, -70], avancada -60 Congelando (-70, -50], especial -37 ComFrio
+        // (-50, -25] - fora da faixa de conforto, de proposito: o fogo fecha
+        // a conta. Com o material (+-2) e a raca, a folga minima e 5.
         // O raio sai do ObjectBounds da arte vanilla de cada grau (houseCARL
         // -dev, Skyrim.esm, 2026-09-24), meia-largura media em metros:
         // NorTentSmall 135 u = 1.9 m; ImperialTentSmall 164 x 109 u = 2.3 x
         // 1.6 m; ImperialTentLarge 205 x 290 u = 2.9 x 4.1 m.
-        ShelterValues abrigo_lona{ 0.10f, 0.50f, 2.0f };
-        ShelterValues abrigo_viagem{ 0.18f, 0.75f, 2.0f };
-        ShelterValues abrigo_inverno{ 0.26f, 0.90f, 3.5f };
+        ShelterGradeValues abrigo_basica{ -80.0f, 2.0f };
+        ShelterGradeValues abrigo_avancada{ -60.0f, 2.0f };
+        ShelterGradeValues abrigo_especial{ -37.0f, 3.5f };
+
+        // --- Abrigo: o material (D031) ---
+        // Encerada: escorre a chuva, isola pior, seca mais rapido. Forrada:
+        // isola melhor, a chuva passa, seca mais devagar. NEVE nenhuma das
+        // duas deixa entrar - "nao protege da chuva" e literal (D034). O
+        // deslocamento de +-2 cabe dentro da faixa de todo grau com a raca
+        // somada. A secagem soma a da roupa: 0.004/s e a de quem esta pelado
+        // ao ar livre, entao a Encerada dobra a de um pelado e a Forrada da
+        // metade disso. Encharcado (1.0), a basica volta a segurar em ~90 s
+        // reais nas duas: a Encerada a 0.008/s ate w = 0.279 (piso -82), a
+        // Forrada a 0.006/s ate 0.440 (piso -78) - (90/|piso| - 1) / 0.35.
+        ShelterMaterialValues material_encerada{ -2.0f, 1.0f, 0.004f };
+        ShelterMaterialValues material_forrada{ 2.0f, 0.0f, 0.002f };
 
         // --- Acampamento: a varredura do grupo ao montar (Q21) ---
         // Seguidor recrutado alem disto nao doa material. 25 m cobre quem

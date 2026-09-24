@@ -1,5 +1,6 @@
 #include "Mapper/Assemble.h"
 
+#include "Engine/Thermal/DifficultyTable.h"
 #include "Engine/Thermal/ThermalModel.h"
 
 #include <algorithm>
@@ -21,6 +22,12 @@ namespace Longwinter::Mapper
 
         const float dt = std::clamp(std::isfinite(delta_seconds) ? delta_seconds : 0.0f, 0.0f, mapper.tique_delta_maximo);
 
+        // --- Nivel: o padrao (o harness o troca por [Debug] iNivel, D021).
+        // Vem primeiro porque o piso do abrigo e dividido pela severidade ---
+        in.difficulty = mapper.nivel <= 0 ? Difficulty::Basico
+            : mapper.nivel >= 2          ? Difficulty::Realista
+                                         : Difficulty::Intermediario;
+
         // --- Ambiente: derivado, depois pelo estado da celula, e por fim o
         // abrigo em que o ator esta (Fase 3a). O abrigo e do ator, nao da
         // celula: entra DEPOIS do estado por celula, para uma tenda montada
@@ -29,7 +36,8 @@ namespace Longwinter::Mapper
         CellClimate place = out.cell;
         place.ambient_temp = cells.Update(harvest.cell.cell_id, out.cell.ambient_temp, dt, mapper);
         out.shelter = ResolveShelter(harvest.shelters, mapper);
-        out.sheltered = ApplyShelter(place, ShelterValuesOf(out.shelter, mapper));
+        out.sheltered = ApplyShelter(place, out.shelter,
+            GetDifficultyMultipliers(in.difficulty).severidade_ambiente, mapper);
         in.ambient_temp = out.sheltered.ambient_temp;
         in.wind_raw = out.sheltered.wind_raw;
 
@@ -48,6 +56,10 @@ namespace Longwinter::Mapper
         env.exposed_rain = !harvest.cell.interior && harvest.cell.weather_rain;
         env.exposed_snow = !harvest.cell.interior && harvest.cell.weather_snow;
         env.heat_received = SumHeatSources(in.heat_sources, thermal);
+        const ShelterWetness shelter_wet = ShelterWetnessOf(out.shelter, mapper);
+        env.rain_block = shelter_wet.rain_block;
+        env.snow_block = shelter_wet.snow_block;
+        env.shelter_dry = shelter_wet.dry;
         in.wetness = StepWetness(state.wetness, in.clothing_sealing, env, dt, mapper);
 
         // --- Ator ---
@@ -56,11 +68,7 @@ namespace Longwinter::Mapper
         in.actor_form = MapForm(harvest.race_editor_id, harvest.has_vampire_keyword);
 
         // --- So encanamento nesta fase (Fase-2, tabela campo a campo):
-        // dificuldade no padrao (o harness a troca por [Debug] iNivel, D021),
         // comida/bebida/magia em zero ---
-        in.difficulty = mapper.nivel <= 0 ? Difficulty::Basico
-            : mapper.nivel >= 2          ? Difficulty::Realista
-                                         : Difficulty::Intermediario;
         in.hot_food_bonus = 0.0f;
         in.hot_drink_bonus = 0.0f;
         in.magic_bonus = 0.0f;

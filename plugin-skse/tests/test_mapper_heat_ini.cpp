@@ -247,7 +247,7 @@ LW_TEST(Mapper_Dump_CarriesEveryInputAndOutputField)
              "source=", "cell=", "heat=", "region_share=", "climate_share=", "vento_efetivo=",
              "lugar_mais_vento=",
              // Fase 3a: o abrigo, ou o harness nao consegue testa-lo.
-             "shelter=", "shelter_fraction=", "shelter_wind_cut=", "sheltered_ambient=", "shelters_near=" }) {
+             "shelter=", "shelter_material=", "shelter_floor=", "sheltered_ambient=", "shelters_near=" }) {
         if (line.find(std::string(" ") + key) == std::string::npos) {
             std::cerr << "  missing key: " << key << "\n";
             LW_CHECK(false);

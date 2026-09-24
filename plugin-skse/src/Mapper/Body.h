@@ -20,12 +20,19 @@ namespace Longwinter::Mapper
         bool exposed_rain = false; // exterior E chovendo
         bool exposed_snow = false; // exterior E nevando
         float heat_received = 0.0f; // soma das fontes proximas, ja com queda
+        // O abrigo (Fase 3a, D031): quanto da chuva e da neve ele barra
+        // [0,1], e quanto seca por si, por segundo - somado ao da roupa.
+        float rain_block = 0.0f;
+        float snow_block = 0.0f;
+        float shelter_dry = 0.0f;
     };
 
     // Um passo da umidade [0,1]. Nadar encharca na hora; chuva e neve molham
     // na proporcao do que a vedacao NAO barra; fora disso seca, mais devagar
     // quanto mais vedada a roupa (N-3: a velocidade de secagem sai da
-    // vedacao) e mais depressa perto do fogo.
+    // vedacao) e mais depressa perto do fogo. Dentro de um abrigo a chuva e
+    // a neve chegam na proporcao que ele nao barra, e a secagem dele soma a
+    // da roupa sem freio de vedacao - seca pelado tambem (D030).
     float StepWetness(float previous, float sealing, const WetnessEnvironment& env, float delta_seconds, const MapperParams& params);
 
     struct ActivityState

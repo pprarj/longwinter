@@ -9,13 +9,17 @@
 // porque o abrigo e termo do LUGAR - um passo a mais sobre o CellClimate que
 // o Mapper ja deriva (Docs\DECISIONS.md D028). Nenhum header de engine.
 //
-// O abrigo age em dois termos, e so neles:
-//   lugar_abrigado = ambient + (0 - ambient) * fracao
-//   vento_abrigado = wind_raw * (1 - corte_vento)
-// A primeira e uma contracao em direcao ao conforto: no frio sobe, no calor
-// desce, e um abrigo nunca piora o lugar. A segunda e o mesmo termo da
-// vedacao da roupa, e as duas compoem - o vento que a tenda deixou passar e
-// o que a roupa corta de novo.
+// O abrigo tem dois eixos (D030, D031): o GRAU, que e um piso no ambiente,
+// e o MATERIAL, que troca chuva por calor. Ele age em tres termos:
+//   lugar_abrigado = max(lugar, (piso_do_grau + desloca_do_material) / severidade)
+//   vento_abrigado = 0
+//   umidade: a neve nao entra; a chuva entra na proporcao que o material nao
+//   barra; e o abrigo seca por si, somado ao que a roupa ja seca (Body.cpp).
+// O piso e dividido pela severidade porque o nucleo multiplica o ambiente
+// por ela: entregue cru, o -80 viraria -112 no Realista, e a garantia
+// quebraria no nivel onde mais importa. Dividido, o alvo de um pelado seco
+// e o piso nos tres niveis. O `max` faz o abrigo nunca piorar nada - e
+// tambem faz dele um dispositivo so de FRIO: no calor ele nao refresca.
 
 #include "Mapper/MapperParams.h"
 #include "Mapper/MapperTypes.h"
@@ -29,30 +33,62 @@ namespace Longwinter::Mapper
     enum class ShelterGrade
     {
         None,
-        Lona,
-        Viagem,
-        Inverno
+        Basica,
+        Avancada,
+        Especial
+    };
+
+    enum class ShelterMaterial
+    {
+        Encerada,
+        Forrada
+    };
+
+    // Um abrigo: grau e material. Grau None e "nenhum abrigo", e o material
+    // entao nao significa nada.
+    struct Shelter
+    {
+        ShelterGrade grade = ShelterGrade::None;
+        ShelterMaterial material = ShelterMaterial::Encerada;
     };
 
     const char* ToString(ShelterGrade grade);
+    const char* ToString(ShelterMaterial material);
 
-    // Os numeros do grau; None devolve zeros (identidade).
-    ShelterValues ShelterValuesOf(ShelterGrade grade, const MapperParams& params);
+    // Os numeros do grau; None devolve zeros.
+    ShelterGradeValues GradeValuesOf(ShelterGrade grade, const MapperParams& params);
+    ShelterMaterialValues MaterialValuesOf(ShelterMaterial material, const MapperParams& params);
 
-    // Aplica o abrigo sobre o lugar. Fracao saneada para [0, 0.95] - tenda
-    // nao e casa, e nunca leva o lugar a 0 -, corte para [0, 1]; NaN vira 0.
-    CellClimate ApplyShelter(const CellClimate& place, const ShelterValues& shelter);
+    // O piso efetivo, na escala do ALVO: o do grau mais o deslocamento do
+    // material. Zero para None - so tem sentido com grau.
+    float ShelterFloor(const Shelter& shelter, const MapperParams& params);
+
+    // Aplica o abrigo sobre o lugar. None e identidade. Severidade nao
+    // finita ou <= 0 conta como 1; piso nao finito conta como sem piso.
+    CellClimate ApplyShelter(const CellClimate& place, const Shelter& shelter, float severity, const MapperParams& params);
+
+    // O que o abrigo faz com a umidade: quanto da chuva e da neve ele barra
+    // [0,1], e quanto seca por si, por segundo. None e tudo zero.
+    struct ShelterWetness
+    {
+        float rain_block = 0.0f;
+        float snow_block = 0.0f;
+        float dry = 0.0f;
+    };
+
+    ShelterWetness ShelterWetnessOf(const Shelter& shelter, const MapperParams& params);
 
     // Uma referencia de abrigo perto do ator, como o leitor a encontrou.
     struct NearbyShelter
     {
-        ShelterGrade grade = ShelterGrade::None;
+        Shelter shelter;
         float distance_units = 0.0f; // unidades do jogo
     };
 
     // Em qual abrigo o ator esta: o MELHOR grau entre os que o tem dentro
-    // do proprio raio. Abrigos nao somam - duas lonas nao sao uma tenda.
-    ShelterGrade ResolveShelter(const std::vector<NearbyShelter>& nearby, const MapperParams& params);
+    // do proprio raio; no empate de grau, o mais perto. Abrigos nao somam -
+    // duas basicas nao sao uma especial.
+    Shelter ResolveShelter(const std::vector<NearbyShelter>& nearby, const MapperParams& params);
 
     // --- O acampamento (Q15) ---
 
@@ -67,7 +103,7 @@ namespace Longwinter::Mapper
     {
         std::string id; // EditorID do item - log e teste
         CampPieceKind kind = CampPieceKind::Station;
-        ShelterGrade shelter = ShelterGrade::None; // so Tent
+        Shelter shelter;                           // so Tent
         bool permanent = false;                    // so Station decide
         float weight = 0.0f;                       // do record
     };
@@ -78,14 +114,15 @@ namespace Longwinter::Mapper
     bool IsReusable(const CampPiece& piece);
 
     // O abrigo que a peca da; so tenda da abrigo.
-    ShelterGrade ShelterOf(const CampPiece& piece);
+    Shelter ShelterOf(const CampPiece& piece);
 
     // O fardo e UM item cujo peso e a soma do que esta nele. Peso negativo
     // ou NaN conta 0.
     float BundleWeight(const std::vector<CampPiece>& bundle);
 
-    // O abrigo do acampamento montado: o melhor, nao a soma.
-    ShelterGrade BestShelter(const std::vector<CampPiece>& mounted);
+    // O abrigo do acampamento montado: o melhor grau, nao a soma; no empate
+    // de grau, o primeiro montado.
+    Shelter BestShelter(const std::vector<CampPiece>& mounted);
 
     // Levantar o acampamento: o reutilizavel volta ao fardo, o descartavel
     // fica no chao (a fogueira e a estacao de uma vez so).
