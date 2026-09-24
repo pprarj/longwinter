@@ -1,0 +1,60 @@
+#pragma once
+
+// ThermalParams.h
+// Longwinter - Engine/Thermal (nucleo puro)
+//
+// A tabela de parametros do modelo, com a ORIGEM de cada numero ao lado -
+// entregavel 3 da Fase 1. Nenhum parametro aqui e decisao: "numero de
+// balanceamento nao e decisao, e parametro" (Revisao 5 do levantamento).
+// Todos nascem em arquivo de dado e vao para o .ini na Fase 9 (D-5).
+//
+// Os sete primeiros vem literalmente da tabela do documento da Fase 1
+// ("Os padroes, e de onde saem"). Os demais foram ACRESCENTADOS nesta
+// sessao porque o modelo os exige e o documento nao dava numero para eles
+// - a origem de cada um diz isso explicitamente, e a extensao do proprio
+// documento esta registrada em Docs\DECISIONS.md.
+
+namespace Longwinter::Engine::Thermal
+{
+    struct ThermalParams
+    {
+        // --- Da tabela da Fase 1 ("Os padroes, e de onde saem") ---
+
+        // esfriar do conforto a hipotermia leva cerca de 8 min de jogo exposto
+        float taxa_esfriar = 0.015f;
+
+        // perto de uma fogueira, sair da hipotermia em cerca de 3 min
+        float taxa_aquecer = 0.035f;
+
+        // molhado no frio agrava cerca de um terco
+        float agravo_molhado = 0.35f;
+
+        // roupa encharcada perde metade do isolamento (N-3)
+        float perda_por_molhado = 0.50f;
+
+        // roupa de viagem normal nao penaliza; so o exagero
+        float volume_limiar = 60.0f;
+
+        // no volume maximo, cerca de 16% de penalidade
+        float volume_fator = 0.004f;
+
+        // mesma ordem do laco mais rapido do Frostfall, que rodava em Papyrus
+        float tique_segundos = 3.0f;
+
+        // --- Acrescentados nesta fase; o documento nao dava numero ---
+
+        // Q20: quanto a divida de exposicao cresce por segundo de excesso
+        // (|T_corpo| acima de 50), por grau de excesso. Nao especificado no
+        // documento da Fase 1 - estimado nesta sessao (ver DECISIONS).
+        float divida_acumulo_por_grau_segundo = 0.02f;
+
+        // Q20: quanto a divida de exposicao decai por segundo, em conforto
+        // (|T_corpo| <= 25). Estimado nesta sessao.
+        float divida_decaimento_por_segundo = 0.01f;
+
+        // Q24/Q38: queda da contribuicao de uma fonte de calor por unidade
+        // de distancia - contribuicao = output / (1 + distancia * este
+        // fator). Nao especificado no documento - estimado nesta sessao.
+        float calor_queda_por_distancia = 0.10f;
+    };
+}

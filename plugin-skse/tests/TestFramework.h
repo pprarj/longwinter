@@ -63,3 +63,19 @@ namespace Longwinter::Tests
             ++::Longwinter::Tests::FailureCount();                                        \
         }                                                                                 \
     } while (0)
+
+// Comparacao com tolerancia, para aritmetica de ponto flutuante do modelo
+// termico - igualdade exata (LW_CHECK_EQ) nao serve para floats derivados
+// de uma cadeia de multiplicacoes.
+#define LW_CHECK_NEAR(a, b, eps)                                                          \
+    do {                                                                                  \
+        auto lw_a = (a);                                                                  \
+        auto lw_b = (b);                                                                  \
+        auto lw_diff = std::fabs(static_cast<double>(lw_a) - static_cast<double>(lw_b));  \
+        if (lw_diff > (eps)) {                                                            \
+            std::cerr << "  FAIL: " << #a << " ~= " << #b << " (got " << lw_a             \
+                      << ", expected " << lw_b << ", diff " << lw_diff << " > " << (eps)   \
+                      << ") (" << __FILE__ << ":" << __LINE__ << ")\n";                   \
+            ++::Longwinter::Tests::FailureCount();                                        \
+        }                                                                                 \
+    } while (0)

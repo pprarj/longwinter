@@ -55,12 +55,15 @@ configure_file(
 # no include path into extern/commonlibsse-ng at all - the separation is
 # structural, not a promise.
 #
-# Fase 0 ships a single placeholder file: there is no thermal mechanic yet
-# (CLAUDE.md nao-escopo desta fase). Fase 1 replaces Placeholder.* with the
-# real model and this list grows.
+# Fase 1 (Engine/Thermal/): the pure thermal model, decided in full by
+# _Steward\Projetos\Longwinter\Fase-1-modelo-termico-puro.md. Fase 0's
+# Placeholder.* is gone - this is the real model it stood in for.
 # ---------------------------------------------------------------------------
 add_library(LongwinterEngine STATIC
-    src/Engine/Placeholder.cpp
+    src/Engine/Thermal/ThermalModel.cpp
+    src/Engine/Thermal/DifficultyTable.cpp
+    src/Engine/Thermal/RacialTable.cpp
+    src/Engine/Thermal/StageTable.cpp
 )
 target_compile_features(LongwinterEngine PUBLIC cxx_std_23)
 target_include_directories(LongwinterEngine PUBLIC
@@ -69,13 +72,21 @@ target_include_directories(LongwinterEngine PUBLIC
 
 # ---------------------------------------------------------------------------
 # Unit tests: standalone executable, no vcpkg/SKSE toolchain required to
-# build or run. Fase 0 gate: a trivial test that passes, proving the harness
-# is assembled correctly - zero teste de mecanica, porque nao ha mecanica
-# ainda.
+# build or run. Fase 1: the real thermal-model suite - entregavel 2 of the
+# phase document, as much the deliverable as the model itself.
 # ---------------------------------------------------------------------------
 add_executable(LongwinterTests
     tests/main.cpp
-    tests/test_placeholder.cpp
+    tests/test_thermal_stages.cpp
+    tests/test_thermal_inertia.cpp
+    tests/test_thermal_frostbite.cpp
+    tests/test_thermal_extremes.cpp
+    tests/test_thermal_volume.cpp
+    tests/test_thermal_difficulty.cpp
+    tests/test_thermal_debt.cpp
+    tests/test_thermal_degenerate.cpp
+    tests/test_thermal_transform.cpp
+    tests/test_thermal_wetness.cpp
 )
 target_link_libraries(LongwinterTests PRIVATE LongwinterEngine)
 target_compile_features(LongwinterTests PRIVATE cxx_std_23)
