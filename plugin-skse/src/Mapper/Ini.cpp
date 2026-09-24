@@ -238,6 +238,22 @@ namespace Longwinter::Mapper
             }
         }
 
+        // So do harness (D021). Fora do modelo do .ini de proposito: o
+        // jogador nao tem o que fazer com elas.
+        if (const auto value = ini.Get("Debug", "sMarca")) {
+            debug.marca = *value;
+            ++result.applied;
+        }
+        if (ini.Get("Debug", "iNivel")) {
+            const auto value = ini.GetFloat("Debug", "iNivel");
+            if (value && *value >= 0.0f && *value <= 2.0f && *value == static_cast<float>(static_cast<int>(*value))) {
+                mapper.nivel = static_cast<int>(*value);
+                ++result.applied;
+            } else {
+                ++result.rejected;
+            }
+        }
+
         // [Material] Nome = isolamento, vedacao, volume
         ClearMaterialOverrides();
         for (const auto& [name, raw] : ini.Section("Material")) {

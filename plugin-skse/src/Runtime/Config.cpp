@@ -53,9 +53,15 @@ namespace Longwinter::Runtime
         _seen_file = true;
         _logged_missing = false;
 
-        spdlog::info("Config: loaded {} - {} value(s) applied, {} rejected, {} malformed line(s). dump_tick={} scan_nearby={} log_cost={} every={}",
+        spdlog::info("Config: loaded {} - {} value(s) applied, {} rejected, {} malformed line(s). dump_tick={} scan_nearby={} log_cost={} every={} nivel={}",
             _path.string(), result.applied, result.rejected, ini.MalformedLines(),
-            _debug.dump_tick, _debug.scan_nearby, _debug.log_cost, _debug.cost_every_ticks);
+            _debug.dump_tick, _debug.scan_nearby, _debug.log_cost, _debug.cost_every_ticks, _mapper.nivel);
+        // A marca do harness (D021): so quando muda, para cada linha MARCA
+        // ser uma troca de passo e nao um eco de releitura.
+        if (_debug.marca != _last_marca) {
+            spdlog::info("MARCA {}", _debug.marca.empty() ? "-" : _debug.marca);
+            _last_marca = _debug.marca;
+        }
         if (result.rejected > 0 || ini.MalformedLines() > 0) {
             spdlog::warn("Config: {} rejected value(s) and {} malformed line(s) fell back to defaults.",
                 result.rejected, ini.MalformedLines());

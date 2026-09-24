@@ -95,6 +95,13 @@ namespace Longwinter::Mapper
         // --- Tique ---
         float tique_segundos = 3.0f;
         float tique_delta_maximo = 30.0f; // engasgo maior que isto conta como isto
+
+        // --- So de depuracao nesta fase (Docs\DECISIONS.md D021) ---
+        // O nivel que o encanamento entrega ao nucleo: 0 Basico, 1
+        // Intermediario, 2 Realista. O seletor do jogador e de fase futura;
+        // ate la so o harness o troca, por [Debug] iNivel, para rodar a
+        // escada de T011 sem recompilar.
+        int nivel = 1;
     };
 
     // 1 unidade do jogo = 1.428 cm (UESP, "Units"): 70 unidades por metro.

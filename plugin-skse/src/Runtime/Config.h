@@ -12,6 +12,7 @@
 #include "Mapper/MapperParams.h"
 
 #include <filesystem>
+#include <string>
 
 namespace Longwinter::Runtime
 {
@@ -34,6 +35,7 @@ namespace Longwinter::Runtime
         std::filesystem::file_time_type _stamp{};
         bool _seen_file = false;
         bool _logged_missing = false;
+        std::string _last_marca;
 
         Mapper::MapperParams _mapper;
         Engine::Thermal::ThermalParams _thermal;

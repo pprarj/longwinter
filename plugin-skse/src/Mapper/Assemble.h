@@ -59,4 +59,14 @@ namespace Longwinter::Mapper
 
     // O estado seguinte. A umidade ja foi andada no Assemble e vem do input.
     ActorThermalState Advance(const Engine::Thermal::ThermalInput& input, const Engine::Thermal::ThermalOutput& output);
+
+    // Onde o corpo assentaria se as entradas deste tique ficassem paradas: o
+    // mesmo tique com um delta enorme, partindo de onde o corpo esta agora.
+    // E a forma que a suite ja usa para ler o alvo sem esperar
+    // (Mapper_Ladder_*), exposta para o despejo - a escada de T011 se le no
+    // primeiro tique de cada caso, e nao depois de 15 min de inercia em jogo
+    // (Docs\DECISIONS.md D021). Nao muda estado nenhum.
+    Engine::Thermal::ThermalOutput ProjectSettled(const Engine::Thermal::ThermalInput& input,
+        const Engine::Thermal::ThermalOutput& output,
+        const Engine::Thermal::ThermalParams& thermal);
 }

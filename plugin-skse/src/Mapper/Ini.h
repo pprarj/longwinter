@@ -27,6 +27,12 @@ namespace Longwinter::Mapper
         bool scan_nearby = false;     // lista o que ha no raio a cada troca de celula (T010)
         bool log_cost = true;         // tempo do tique e numberHighActors, a cada N tiques
         int cost_every_ticks = 20;    // ~1 min com o tique de 3 s
+
+        // So do harness (D021): texto livre que o runner escreve no .ini
+        // implantado e a DLL devolve no log, numa linha MARCA. E como uma
+        // rodada prova que o log e dela, e como marca a troca de passo.
+        // Sem ';' nem '#': os dois abrem comentario e cortam a marca.
+        std::string marca;
     };
 
     class Ini

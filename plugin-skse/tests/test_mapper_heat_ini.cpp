@@ -16,6 +16,7 @@
 #include <fstream>
 #include <type_traits>
 #include <set>
+#include <string>
 #include <utility>
 
 using namespace Longwinter::Mapper;
@@ -178,6 +179,37 @@ LW_TEST(Mapper_Assemble_ClampsHugeDelta)
     LW_CHECK_NEAR(a.input.delta_seconds, mapper.tique_delta_maximo, 1e-6);
     const auto b = Assemble(harvest, {}, cells, std::nanf(""), mapper, thermal);
     LW_CHECK_NEAR(b.input.delta_seconds, 0.0, 1e-6);
+}
+
+// As duas chaves so do harness (D021): a marca volta como texto, e o nivel
+// chega ao nucleo. Nivel fora de 0..2, ou fracionario, e rejeitado e fica
+// o padrao - um erro de digitacao no runner nao pode virar outra escada.
+LW_TEST(Mapper_Ini_HarnessKeys_MarcaAndNivel)
+{
+    MapperParams mapper;
+    ThermalParams thermal;
+    DebugFlags debug;
+    auto result = ApplyIni(Ini::Parse("[Debug]\nsMarca = r20260924-1/passo 3\niNivel = 0\n"), mapper, thermal, debug);
+    LW_CHECK(debug.marca == "r20260924-1/passo 3");
+    LW_CHECK_EQ(mapper.nivel, 0);
+    LW_CHECK_EQ(result.applied, 2);
+    LW_CHECK_EQ(result.rejected, 0);
+
+    CellTemperatureState cells;
+    Harvest harvest;
+    LW_CHECK(Assemble(harvest, {}, cells, 3.0f, mapper, thermal).input.difficulty == Difficulty::Basico);
+    mapper.nivel = 2;
+    LW_CHECK(Assemble(harvest, {}, cells, 3.0f, mapper, thermal).input.difficulty == Difficulty::Realista);
+
+    for (const char* bad : { "3", "-1", "1.5", "x" }) {
+        MapperParams fresh;
+        DebugFlags flags;
+        const std::string text = std::string("[Debug]\niNivel = ") + bad + "\n";
+        result = ApplyIni(Ini::Parse(text), fresh, thermal, flags);
+        LW_CHECK_EQ(fresh.nivel, 1);
+        LW_CHECK_EQ(result.rejected, 1);
+    }
+    ClearMaterialOverrides();
 }
 
 // O despejo e o instrumento da Etapa C: TODO campo de entrada e de saida

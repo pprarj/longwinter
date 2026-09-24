@@ -56,7 +56,9 @@ namespace Longwinter::Runtime::Tick
 
             // --- O instrumento da Etapa C ---
             if (debug.dump_tick) {
-                spdlog::info("{} tick_us={:.1f}", Mapper::FormatTickDump(harvest, assembled, output), cost_us);
+                const auto settled = Mapper::ProjectSettled(assembled.input, output, thermal);
+                spdlog::info("{} tick_us={:.1f} assenta={:.2f} assenta_stage={}", Mapper::FormatTickDump(harvest, assembled, output), cost_us,
+                    settled.body_temp, Mapper::ToString(settled.stage));
             }
             if (output.stage_changed) {
                 spdlog::info("STAGE {} -> {} body_temp={:.2f}", Mapper::ToString(state.last_stage), Mapper::ToString(output.stage), output.body_temp);

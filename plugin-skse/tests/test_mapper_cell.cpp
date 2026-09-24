@@ -7,6 +7,7 @@
 #include "Engine/Thermal/DifficultyTable.h"
 #include "Engine/Thermal/StageTable.h"
 #include "Engine/Thermal/ThermalModel.h"
+#include "Mapper/Assemble.h"
 #include "Mapper/CellClimate.h"
 #include "Mapper/Clothing.h"
 #include "Mapper/HeatSeed.h"
@@ -237,8 +238,51 @@ LW_TEST(Mapper_Ladder_WorstVanillaCold_EquippedEnoughThenFireThenDeath)
     LW_CHECK(SettledStage(cell, winter, Difficulty::Basico, body) == Stage::Fresco);
     // Intermediario: Hipotermia - precisa de fogo ou abrigo.
     LW_CHECK(SettledStage(cell, winter, Difficulty::Intermediario, body) == Stage::Hipotermia);
+    // E com FOLGA dos dois lados (D015, adendo): o degrau do meio e o
+    // apertado, e a margem de ~10 ate -70 e -90 e o que o deixa sobreviver a
+    // um ajuste pequeno de material ou de vento. Recalibrar sem ela quebra
+    // aqui, e nao no jogo.
+    LW_CHECK(body < -70.0f - 8.0f);
+    LW_CHECK(body > -90.0f + 8.0f);
     // Realista: morre assim mesmo.
     LW_CHECK(SettledStage(cell, winter, Difficulty::Realista, body) == Stage::Morte);
+}
+
+// A projecao do despejo (ProjectSettled, D021) tem de ser o ponto em que a
+// SERIE de tiques de 3 s realmente para - e nao so a conta de um tique. E a
+// armadilha de D013/D014: um passo le uma diferenca, nunca o limite. Os tres
+// niveis equipados, cada um andado 3000 tiques (2,5 h de jogo parado) a
+// partir do corpo em 0, contra a projecao lida no PRIMEIRO tique.
+LW_TEST(Mapper_ProjectSettled_IsWhereTheSeriesStops)
+{
+    MapperParams params;
+    ThermalParams thermal;
+    const auto cell = DeriveCellClimate(WorstVanillaBlizzard(), params);
+    const auto winter = MapClothing(WinterSet(), params);
+    for (const Difficulty difficulty : { Difficulty::Basico, Difficulty::Intermediario, Difficulty::Realista }) {
+        ThermalInput input;
+        input.ambient_temp = cell.ambient_temp;
+        input.wind_raw = cell.wind_raw;
+        input.clothing_insulation = winter.insulation;
+        input.clothing_sealing = winter.sealing;
+        input.clothing_volume = winter.volume;
+        input.difficulty = difficulty;
+        input.delta_seconds = thermal.tique_segundos;
+
+        ThermalOutput out = Tick(input, thermal);
+        const ThermalOutput projected = ProjectSettled(input, out, thermal);
+        for (int i = 0; i < 3000; ++i) {
+            input.prev_body_temp = out.body_temp;
+            input.prev_exposure_debt = out.exposure_debt;
+            input.prev_frostbite_marker = out.frostbite_marker;
+            out = Tick(input, thermal);
+        }
+        LW_CHECK_NEAR(out.body_temp, projected.body_temp, 0.05);
+        LW_CHECK(out.stage == projected.stage);
+        // E a projecao nao andou o estado: o primeiro tique continua perto de 0.
+        float body = 0.0f;
+        LW_CHECK(SettledStage(cell, winter, difficulty, body) == projected.stage);
+    }
 }
 
 // E o "precisa de fogo" do Intermediario tem de ser verdade: uma fogueira

@@ -49,8 +49,11 @@ namespace Longwinter::Mapper
         in.actor_form = MapForm(harvest.race_editor_id, harvest.has_vampire_keyword);
 
         // --- So encanamento nesta fase (Fase-2, tabela campo a campo):
-        // dificuldade fixa no padrao, comida/bebida/magia em zero ---
-        in.difficulty = Difficulty::Intermediario;
+        // dificuldade no padrao (o harness a troca por [Debug] iNivel, D021),
+        // comida/bebida/magia em zero ---
+        in.difficulty = mapper.nivel <= 0 ? Difficulty::Basico
+            : mapper.nivel >= 2          ? Difficulty::Realista
+                                         : Difficulty::Intermediario;
         in.hot_food_bonus = 0.0f;
         in.hot_drink_bonus = 0.0f;
         in.magic_bonus = 0.0f;
@@ -62,6 +65,16 @@ namespace Longwinter::Mapper
         in.delta_seconds = dt;
 
         return out;
+    }
+
+    ThermalOutput ProjectSettled(const ThermalInput& input, const ThermalOutput& output, const ThermalParams& thermal)
+    {
+        ThermalInput probe = input;
+        probe.prev_body_temp = output.body_temp;
+        probe.prev_exposure_debt = output.exposure_debt;
+        probe.prev_frostbite_marker = output.frostbite_marker;
+        probe.delta_seconds = thermal.tique_segundos * 100000.0f;
+        return Tick(probe, thermal);
     }
 
     ActorThermalState Advance(const ThermalInput& input, const ThermalOutput& output)
