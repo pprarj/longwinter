@@ -10,6 +10,7 @@
 // banco.
 
 #include "Mapper/Assemble.h"
+#include "Mapper/CellClimate.h"
 #include "Mapper/MapperParams.h"
 
 #include <cstdint>
@@ -37,16 +38,13 @@ namespace Longwinter::Runtime
     private:
         Reader() = default;
 
-        struct Share
-        {
-            bool has = false;
-            float snow = 0.0f;
-        };
+        using Share = Mapper::RegionShare;
 
         void ReadCell(RE::PlayerCharacter* player, Mapper::CellSnapshot& out);
         Share RegionSnowShare(RE::TESObjectCELL* cell);
         void ReadClothing(RE::PlayerCharacter* player, std::vector<Mapper::ClothingPiece>& out);
-        void ReadHeat(RE::PlayerCharacter* player, const Mapper::MapperParams& params, std::vector<Mapper::NearbyHeat>& out);
+        void ReadHeat(RE::PlayerCharacter* player, const Mapper::MapperParams& params, std::vector<Mapper::NearbyHeat>& out,
+            std::vector<Mapper::NearbyShelter>& shelters);
 
         std::unordered_map<RE::FormID, Mapper::HeatTier> _seed;
         std::unordered_map<RE::FormID, Share> _region_share_cache; // por celula exterior

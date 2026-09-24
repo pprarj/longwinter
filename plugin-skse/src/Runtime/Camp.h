@@ -1,0 +1,40 @@
+#pragma once
+
+// Camp.h
+// Longwinter - Runtime (Fase 3a, Etapa B)
+//
+// Montar e levantar, do lado da engine: resolve as formas do Longwinter.esp,
+// colhe o que o grupo carrega e o que esta montado perto, chama o plano puro
+// (Mapper/CampPlan) e EXECUTA o que ele devolveu. Nenhuma regra de escolha
+// mora aqui - ela e do Mapper, que roda no banco.
+//
+// Dois caminhos chegam na mesma funcao: os dois poderes menores (evento de
+// conjuracao) e o canal [Debug] sAcampamento do harness (D038).
+
+#include "Mapper/Camp.h"
+
+#include <string>
+#include <unordered_map>
+
+namespace Longwinter::Runtime::Camp
+{
+    // kDataLoaded: resolve os ids locais do catalogo contra o Longwinter.esp,
+    // a lenha e a fogueira vanilla, e registra o evento de conjuracao.
+    void Initialize();
+
+    // kPostLoadGame / kNewGame: da os dois poderes a quem nao os tem, e
+    // prepara o canal do harness para nao executar a ordem que ja estava no
+    // .ini antes da carga.
+    void OnGameLoaded(const char* reason);
+
+    // Chamado a cada tique, depois da releitura do .ini: executa a ordem do
+    // canal [Debug] sAcampamento quando o texto MUDA.
+    void PollDebugOrder(RE::PlayerCharacter* player, const std::string& order);
+
+    void Mount(RE::PlayerCharacter* player, const char* source);
+    void Strike(RE::PlayerCharacter* player, const char* source);
+
+    // base form da tenda montada -> o abrigo que ela da. O leitor usa isto
+    // para achar o abrigo perto do jogador sem conhecer o catalogo.
+    const std::unordered_map<RE::FormID, Mapper::Shelter>& TentBases();
+}

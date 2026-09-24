@@ -86,9 +86,10 @@ namespace Longwinter::Mapper
         std::format_to(out, " cell={:08X} interior={:d} source={} derived_ambient={:.2f}",
             harvest.cell.cell_id, harvest.cell.interior, ToString(assembled.cell.source), assembled.cell.ambient_temp);
         // Fracoes de neve lidas (T012); -1 quando a fonte nao existe.
-        std::format_to(out, " region_share={:.3f} climate_share={:.3f}",
+        std::format_to(out, " region_share={:.3f} climate_share={:.3f} region_override={:d}",
             harvest.cell.has_region_weather ? harvest.cell.region_snow_share : -1.0f,
-            harvest.cell.has_climate_weather ? harvest.cell.climate_snow_share : -1.0f);
+            harvest.cell.has_climate_weather ? harvest.cell.climate_snow_share : -1.0f,
+            harvest.cell.region_override);
         // O abrigo (Fase 3a): grau, material, o piso na escala do alvo, e o
         // lugar que o nucleo recebeu (piso / severidade quando o piso segura)
         // - se o harness nao ve o abrigo, nao testa o abrigo.
@@ -96,6 +97,7 @@ namespace Longwinter::Mapper
             ToString(assembled.shelter.grade),
             assembled.shelter.grade == ShelterGrade::None ? "None" : ToString(assembled.shelter.material),
             assembled.sheltered.shelter_floor, assembled.sheltered.ambient_temp, harvest.shelters.size());
+        std::format_to(out, " sunny_day={:d} shelter_sun={:.2f}", assembled.cell.sunny_day, assembled.sheltered.shelter_sun);
         std::format_to(out, " w_snow={:d} w_rain={:d} w_pleasant={:d} w_wind={:.3f} hour={:.2f}",
             harvest.cell.weather_snow, harvest.cell.weather_rain, harvest.cell.weather_pleasant,
             harvest.cell.weather_wind_speed, harvest.cell.game_hour);

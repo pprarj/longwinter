@@ -1,6 +1,7 @@
 #include "Runtime/Reader.h"
 
 #include "Mapper/HeatSeed.h"
+#include "Runtime/Camp.h"
 
 #include <cmath>
 #include <string_view>
@@ -99,9 +100,9 @@ namespace Longwinter::Runtime
             return it->second;
         }
 
-        Share share;
-        float total = 0.0f;
-        float snow = 0.0f;
+        // D042: cada lista de tempo com o seu cabecalho RDAT; quem decide
+        // entre prioridade e soma e o Mapper, que roda no banco.
+        std::vector<Mapper::RegionWeatherList> lists;
         if (RE::TESRegionList* regions = cell->GetRegionList(false)) {
             for (RE::TESRegion* region : *regions) {
                 if (!region || !region->dataList) {
@@ -112,14 +113,15 @@ namespace Longwinter::Runtime
                         continue;
                     }
                     auto* weather = static_cast<RE::TESRegionDataWeather*>(data);
-                    SnowShare(weather->weatherTypes, total, snow);
+                    Mapper::RegionWeatherList list;
+                    list.override_flag = data->dataHeader.flags.any(RE::TESRegionData::DataHeader::Flag::kOverride);
+                    list.priority = data->dataHeader.priority;
+                    SnowShare(weather->weatherTypes, list.total_chance, list.snow_chance);
+                    lists.push_back(list);
                 }
             }
         }
-        if (total > 0.0f) {
-            share.has = true;
-            share.snow = snow / total;
-        }
+        const Share share = Mapper::CombineRegionWeather(lists);
         _region_share_cache[key] = share;
         return share;
     }
@@ -149,6 +151,7 @@ namespace Longwinter::Runtime
             const Share region = RegionSnowShare(cell);
             out.has_region_weather = region.has;
             out.region_snow_share = region.snow;
+            out.region_override = region.from_override;
         }
 
         if (RE::Sky* sky = RE::Sky::GetSingleton()) {
@@ -209,10 +212,15 @@ namespace Longwinter::Runtime
         }
     }
 
-    void Reader::ReadHeat(RE::PlayerCharacter* player, const Mapper::MapperParams& params, std::vector<Mapper::NearbyHeat>& out)
+    void Reader::ReadHeat(RE::PlayerCharacter* player, const Mapper::MapperParams& params, std::vector<Mapper::NearbyHeat>& out,
+        std::vector<Mapper::NearbyShelter>& shelters)
     {
+        // Uma varredura so para calor e abrigo (Fase 3a): a tenda montada e
+        // achada pelo base form, que e do Longwinter.esp - tenda vanilla ou
+        // de bandido nunca casa. Sem semente de calor, o abrigo ainda conta.
         auto* tes = RE::TES::GetSingleton();
-        if (!tes || _seed.empty()) {
+        const auto& tents = Camp::TentBases();
+        if (!tes || (_seed.empty() && tents.empty())) {
             return;
         }
         const float radius = params.raio_busca_metros * Mapper::kUnitsPerMeter;
@@ -228,6 +236,8 @@ namespace Longwinter::Runtime
             const auto it = _seed.find(base->GetFormID());
             if (it != _seed.end()) {
                 out.push_back({ it->second, origin.GetDistance(ref->GetPosition()) });
+            } else if (const auto tent = tents.find(base->GetFormID()); tent != tents.end()) {
+                shelters.push_back({ tent->second, origin.GetDistance(ref->GetPosition()) });
             }
             return RE::BSContainer::ForEachResult::kContinue;
         });
@@ -277,7 +287,7 @@ namespace Longwinter::Runtime
         Mapper::Harvest harvest;
         ReadCell(player, harvest.cell);
         ReadClothing(player, harvest.clothing);
-        ReadHeat(player, params, harvest.heat);
+        ReadHeat(player, params, harvest.heat, harvest.shelters);
 
         if (RE::ActorState* state = player->AsActorState()) {
             harvest.activity.sprinting = state->IsSprinting();

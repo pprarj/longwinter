@@ -70,10 +70,17 @@ namespace Longwinter::Mapper
 
         const float sev = (std::isfinite(severity) && severity > 0.0f) ? severity : 1.0f;
         const float floor = ShelterFloor(shelter, params);
+        // D041: a tenda esquenta ao sol, e o sol sobe o PISO, nao o lugar.
+        // Somado depois da divisao, ele chega ao alvo como sol * severidade -
+        // e isso que faz so o Realista cruzar para `Superaquecido`. E por ser
+        // piso, a tenda nunca fica mais quente que o lugar la fora onde o
+        // piso nao segura.
+        const float sun = place.sunny_day ? (std::max)(0.0f, Finite(MaterialValuesOf(shelter.material, params).sol)) : 0.0f;
         out.wind_raw = 0.0f;
         if (std::isfinite(floor)) {
-            out.ambient_temp = (std::max)(place.ambient_temp, floor / sev);
+            out.ambient_temp = (std::max)(place.ambient_temp, floor / sev + sun);
             out.shelter_floor = floor;
+            out.shelter_sun = sun;
         }
         return out;
     }

@@ -6,6 +6,7 @@
 // Runtime/Reader, maps through the pure Mapper and runs the Engine. No
 // consequence is applied yet (Fase 4) - this phase only measures and logs.
 
+#include "Runtime/Camp.h"
 #include "Runtime/Config.h"
 #include "Runtime/Reader.h"
 #include "Runtime/Tick.h"
@@ -49,15 +50,18 @@ namespace
         case SKSE::MessagingInterface::kDataLoaded:
             Longwinter::Runtime::Config::Get().ReloadIfChanged();
             Longwinter::Runtime::Reader::Get().ResolveHeatSeed();
+            Longwinter::Runtime::Camp::Initialize();
             break;
         case SKSE::MessagingInterface::kPreLoadGame:
             Longwinter::Runtime::Tick::Disarm();
             break;
         case SKSE::MessagingInterface::kPostLoadGame:
             Longwinter::Runtime::Tick::Reset("post load game");
+            Longwinter::Runtime::Camp::OnGameLoaded("post load game");
             break;
         case SKSE::MessagingInterface::kNewGame:
             Longwinter::Runtime::Tick::Reset("new game");
+            Longwinter::Runtime::Camp::OnGameLoaded("new game");
             break;
         default:
             break;

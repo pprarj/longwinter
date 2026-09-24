@@ -122,6 +122,40 @@ namespace Longwinter::Mapper
         }
     }
 
+    RegionShare CombineRegionWeather(const std::vector<RegionWeatherList>& lists)
+    {
+        bool any_override = false;
+        int top = 0;
+        for (const auto& list : lists) {
+            if (list.override_flag && Finite(list.total_chance, 0.0f) > 0.0f) {
+                top = any_override ? (std::max)(top, list.priority) : list.priority;
+                any_override = true;
+            }
+        }
+
+        float total = 0.0f;
+        float snow = 0.0f;
+        for (const auto& list : lists) {
+            const float chance = Finite(list.total_chance, 0.0f);
+            if (chance <= 0.0f) {
+                continue;
+            }
+            if (any_override && (!list.override_flag || list.priority != top)) {
+                continue;
+            }
+            total += chance;
+            snow += std::clamp(Finite(list.snow_chance, 0.0f), 0.0f, chance);
+        }
+
+        RegionShare out;
+        if (total > 0.0f) {
+            out.has = true;
+            out.snow = snow / total;
+            out.from_override = any_override;
+        }
+        return out;
+    }
+
     CellClimate DeriveCellClimate(const CellSnapshot& cell, const MapperParams& params)
     {
         CellClimate out;
@@ -174,9 +208,13 @@ namespace Longwinter::Mapper
         } else if (cell.weather_pleasant) {
             ambient += params.tempo_agradavel;
         }
-        if (IsNight(cell.game_hour, params)) {
+        const bool night = IsNight(cell.game_hour, params);
+        if (night) {
             ambient += params.noite;
         }
+        // O mesmo ramo que escolheu `tempo_agradavel` acima: neve e chuva
+        // vencem o flag de agradavel.
+        out.sunny_day = !cell.weather_snow && !cell.weather_rain && cell.weather_pleasant && !night;
 
         const float wind = std::clamp(Finite(cell.weather_wind_speed, 0.0f), 0.0f, 1.0f);
         out.ambient_temp = ambient;

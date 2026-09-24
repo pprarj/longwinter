@@ -18,10 +18,35 @@
 
 #include <cstdint>
 #include <unordered_map>
+#include <vector>
 
 namespace Longwinter::Mapper
 {
     CellClimate DeriveCellClimate(const CellSnapshot& cell, const MapperParams& params);
+
+    // Uma lista de tempos de uma Region que toca a celula: o cabecalho RDAT
+    // (flag Override, prioridade) e as chances ja somadas pelo leitor.
+    struct RegionWeatherList
+    {
+        bool override_flag = false;
+        int priority = 0;
+        float total_chance = 0.0f;
+        float snow_chance = 0.0f;
+    };
+
+    struct RegionShare
+    {
+        bool has = false;
+        float snow = 0.0f;
+        bool from_override = false;
+    };
+
+    // D042 (a D025 estreitada pelo autor): havendo lista com flag Override,
+    // manda a de MAIOR prioridade entre elas - empate soma as empatadas. Sem
+    // Override nenhuma, soma todas, como antes. O wiki do Creation Kit so
+    // documenta a prioridade ENTRE Regions com Override; onde nao ha, a soma
+    // continua sendo a aproximacao. Lista sem chance nao conta.
+    RegionShare CombineRegionWeather(const std::vector<RegionWeatherList>& lists);
 
     // A cautela da BACKLOG (temperatura de comodo por disputa): o ambiente
     // SAI de um estado por celula, e nao direto da derivacao. Hoje o estado

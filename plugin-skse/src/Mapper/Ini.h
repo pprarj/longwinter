@@ -33,6 +33,13 @@ namespace Longwinter::Mapper
         // rodada prova que o log e dela, e como marca a troca de passo.
         // Sem ';' nem '#': os dois abrem comentario e cortam a marca.
         std::string marca;
+
+        // So do harness (Etapa B, D038/D043): "montar/N", "levantar/N" ou
+        // "kit/N/<EditorID>". A DLL executa quando o texto MUDA - o sufixo e
+        // o que torna duas ordens iguais seguidas duas ordens. Montar e
+        // levantar sao o mesmo caminho dos dois poderes. O separador e '/'
+        // pelo mesmo motivo da sMarca: ';' e '#' abrem comentario.
+        std::string acampamento;
     };
 
     class Ini

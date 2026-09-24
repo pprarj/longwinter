@@ -11,9 +11,11 @@
 // (interior habitado).
 //
 // Escala: T_corpo em [-100, 100], o ambiente sem piso. Ancorada na escada
-// do autor (D015): um conjunto de pele completo e seco isola 90, e o pior
-// lugar vanilla, para quem o veste, e -170. Equipado basta no Basico,
-// precisa de fogo no Intermediario, e mata no Realista.
+// do autor (D015): um conjunto de pele completo e seco isola 64, e o pior
+// lugar vanilla, para quem o veste, e -144. Equipado basta no Basico,
+// precisa de fogo no Intermediario, e mata no Realista. A D015 fixou 90 e
+// -170; a D040 moveu os DOIS lados em 26, casados - a soma, que e o que
+// define a escada, ficou onde estava.
 
 namespace Longwinter::Mapper
 {
@@ -40,12 +42,16 @@ namespace Longwinter::Mapper
     // O material do abrigo (D031): troca chuva por calor. `piso_desloca`
     // soma no piso do grau (e nao pode atravessar a faixa do grau - D030);
     // `barra_chuva` [0,1] e quanto da chuva ele segura; `secar` e a secagem
-    // que o abrigo da POR SI, por segundo, mesmo sem roupa.
+    // que o abrigo da POR SI, por segundo, mesmo sem roupa. `sol` (D041) e
+    // o quanto a tenda esquenta ao sol: sobe o piso em dia agradavel e fora
+    // da noite, na escala do LUGAR - no alvo vale sol * severidade, e por
+    // isso cresce com o nivel.
     struct ShelterMaterialValues
     {
         float piso_desloca = 0.0f;
         float barra_chuva = 0.0f;
         float secar = 0.0f;
+        float sol = 0.0f;
     };
 
     struct MapperParams
@@ -57,9 +63,10 @@ namespace Longwinter::Mapper
         float peso_pes = 0.20f;
 
         // --- Roupa: camada 2, pelo tipo que o registro declara ---
-        MaterialValues classe_roupa{ 26.0f, 0.20f, 10.0f };
-        MaterialValues classe_leve{ 51.0f, 0.40f, 30.0f };
-        MaterialValues classe_pesada{ 36.0f, 0.45f, 75.0f };
+        // D040: os tres multiplicados por 64/90, com a tabela de material.
+        MaterialValues classe_roupa{ 18.0f, 0.20f, 10.0f };
+        MaterialValues classe_leve{ 36.0f, 0.40f, 30.0f };
+        MaterialValues classe_pesada{ 26.0f, 0.45f, 75.0f };
 
         // --- Celula: interior ---
         // Habitado NAO presume a lareira (D024): paredes, teto e gente valem
@@ -77,18 +84,21 @@ namespace Longwinter::Mapper
         // A escala do AMBIENTE nao e a do corpo: ambient_temp nao tem piso.
         // Ela e ancorada na ESCADA que o autor decidiu (Docs\DECISIONS.md
         // D015): no pior lugar vanilla, com um conjunto de inverno completo e
-        // seco (Hide nas quatro zonas: isolamento 90, vedacao 0.40),
-        // T_lugar + Vento_efetivo = -170. Pior caso: regiao de neve (fracao
+        // seco (Hide nas quatro zonas: isolamento 64, vedacao 0.40),
+        // T_lugar + Vento_efetivo = -143.6. Pior caso: regiao de neve (fracao
         // 0.990, MEDIDA em jogo na Fase 2 - D023), nevasca SkyrimStormSnow
         // (windSpeed 0.698, o maior dos masters base, medido), de noite:
-        //   T_lugar = 10 - 86*0.99 - 43 - 20 = -138.1
-        //   Vento_efetivo = -0.698*75 * (1 - 0.40) = -31.4    -> -169.6
-        // Pelado, sem vedacao, o vento entra inteiro: -190.5.
+        //   T_lugar = 10 - 59.74*0.99 - 43 - 20 = -112.1
+        //   Vento_efetivo = -0.698*75 * (1 - 0.40) = -31.4    -> -143.6
+        // Pelado, sem vedacao, o vento entra inteiro: -164.5.
         // A D015 calibrou com amplitude 100 e fracao 0.85 (produto 85); a
         // D023 troca a amplitude para recuperar o mesmo produto com a fracao
-        // medida. Os dois numeros andam juntos.
-        float exterior_ameno = 10.0f;          // regiao sem neve nenhuma na lista de tempos
-        float exterior_amplitude_neve = 86.0f; // D023; fracao 1.0 -> 10 - 86 = -76
+        // medida (86). A D040 tira 26 do produto (85.14 -> 59.14), casado com
+        // os 26 que saem do isolamento da pele. Mexer na AMPLITUDE, e nao no
+        // exterior_ameno, e o que deixa a regiao amena onde estava: la a
+        // roupa passa a esquentar menos, e quem esta pelado nao muda.
+        float exterior_ameno = 10.0f;           // regiao sem neve nenhuma na lista de tempos
+        float exterior_amplitude_neve = 59.74f; // D040 (era 86, D023); fracao 1.0 -> 10 - 59.74 = -49.7
         float tempo_neve = -43.0f;
         float tempo_chuva = -8.0f;
         float tempo_agradavel = 3.0f;
@@ -148,14 +158,38 @@ namespace Longwinter::Mapper
         // metade disso. Encharcado (1.0), a basica volta a segurar em ~90 s
         // reais nas duas: a Encerada a 0.008/s ate w = 0.279 (piso -82), a
         // Forrada a 0.006/s ate 0.440 (piso -78) - (90/|piso| - 1) / 0.35.
-        ShelterMaterialValues material_encerada{ -2.0f, 1.0f, 0.004f };
-        ShelterMaterialValues material_forrada{ 2.0f, 0.0f, 0.002f };
+        //
+        // O sol (D041), so na Forrada, que isola melhor e retem: com a pele
+        // de referencia (64) na especial Forrada o alvo e -35 + 64 = +29
+        // `Quente`, e o sol soma 17 * severidade - Basico +39.2 e
+        // Intermediario +46 ficam em `Quente`, Realista +52.8 cruza para
+        // `Superaquecido` (>= 50). As racas (-2 a +3) nao atravessam: Nord no
+        // Intermediario da 49, Redguard no Realista da 50.8.
+        ShelterMaterialValues material_encerada{ -2.0f, 1.0f, 0.004f, 0.0f };
+        ShelterMaterialValues material_forrada{ 2.0f, 0.0f, 0.002f, 17.0f };
 
         // --- Acampamento: a varredura do grupo ao montar (Q21) ---
         // Seguidor recrutado alem disto nao doa material. 25 m cobre quem
         // anda atras do jogador e fica bem abaixo de uma celula exterior
         // (4096 u = 58.5 m); quem ficou na cidade esta muito alem.
         float grupo_raio_metros = 25.0f;
+
+        // --- Acampamento: montar e levantar (Etapa B, D039) ---
+        // Lenha que a fogueira consome do grupo. 2 toras de 5 = 10 de peso:
+        // pesa o bastante para ser escolha, e cabe no bolso de quem planeja.
+        float fogueira_lenha = 2.0f;
+        // Levantar recolhe o que e nosso neste raio, e montar recusa se ja ha
+        // tenda nossa nele. 15 m cobre o acampamento maior (tenda especial
+        // 3.5 m + estacao a 5 m do centro, tres fileiras atras) com folga, e
+        // fica longe o bastante para dois acampamentos vizinhos nao se
+        // confundirem - quem monta de novo ali monta sobre o proprio.
+        float acampamento_raio_metros = 15.0f;
+        // Onde as pecas vao, alem do raio da tenda: a fogueira a frente, as
+        // estacoes aos lados, em fileiras para tras. Sem tenda, tudo a 1.5 m.
+        float acampamento_fogueira_folga_metros = 1.0f;
+        float acampamento_estacao_folga_metros = 1.5f;
+        float acampamento_estacao_passo_metros = 1.5f;
+        float acampamento_sem_tenda_metros = 1.5f;
 
         // --- Tique ---
         float tique_segundos = 3.0f;

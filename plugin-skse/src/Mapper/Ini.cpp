@@ -108,10 +108,18 @@ namespace Longwinter::Mapper
             { "Abrigo", "fEnceradaDeslocaPiso", nullptr, nullptr, [](MP& p) { return &p.material_encerada.piso_desloca; } },
             { "Abrigo", "fEnceradaBarraChuva", nullptr, nullptr, [](MP& p) { return &p.material_encerada.barra_chuva; } },
             { "Abrigo", "fEnceradaSecar", nullptr, nullptr, [](MP& p) { return &p.material_encerada.secar; } },
+            { "Abrigo", "fEnceradaSol", nullptr, nullptr, [](MP& p) { return &p.material_encerada.sol; } },
             { "Abrigo", "fForradaDeslocaPiso", nullptr, nullptr, [](MP& p) { return &p.material_forrada.piso_desloca; } },
             { "Abrigo", "fForradaBarraChuva", nullptr, nullptr, [](MP& p) { return &p.material_forrada.barra_chuva; } },
             { "Abrigo", "fForradaSecar", nullptr, nullptr, [](MP& p) { return &p.material_forrada.secar; } },
+            { "Abrigo", "fForradaSol", nullptr, nullptr, [](MP& p) { return &p.material_forrada.sol; } },
             { "Acampamento", "fGrupoRaioMetros", &MP::grupo_raio_metros },
+            { "Acampamento", "fLenhaFogueira", &MP::fogueira_lenha },
+            { "Acampamento", "fRaioMetros", &MP::acampamento_raio_metros },
+            { "Acampamento", "fFogueiraFolgaMetros", &MP::acampamento_fogueira_folga_metros },
+            { "Acampamento", "fEstacaoFolgaMetros", &MP::acampamento_estacao_folga_metros },
+            { "Acampamento", "fEstacaoPassoMetros", &MP::acampamento_estacao_passo_metros },
+            { "Acampamento", "fSemTendaMetros", &MP::acampamento_sem_tenda_metros },
             { "Tique", "fSegundos", &MP::tique_segundos },
             { "Tique", "fDeltaMaximo", &MP::tique_delta_maximo },
             { "Modelo", "fTaxaEsfriar", nullptr, &TP::taxa_esfriar },
@@ -260,6 +268,10 @@ namespace Longwinter::Mapper
         // jogador nao tem o que fazer com elas.
         if (const auto value = ini.Get("Debug", "sMarca")) {
             debug.marca = *value;
+            ++result.applied;
+        }
+        if (const auto value = ini.Get("Debug", "sAcampamento")) {
+            debug.acampamento = *value;
             ++result.applied;
         }
         if (ini.Get("Debug", "iNivel")) {

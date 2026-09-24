@@ -210,14 +210,19 @@ LW_TEST(Mapper_Ladder_WorstVanillaCold_TheTwoAnchors)
     const auto cell = DeriveCellClimate(WorstVanillaBlizzard(), params);
     const auto winter = MapClothing(WinterSet(), params);
 
-    // D023: T_lugar = 10 - 86 * 0.99 - 43 - 20 = -138.14 (era -138 com
-    // 100 * 0.85; o produto foi o que a decisao recuperou).
-    LW_CHECK_NEAR(cell.ambient_temp, -138.14, 0.01);
-    // Ancora 1: T_lugar + Vento_efetivo = -170 para quem veste o conjunto.
+    // D040: T_lugar = 10 - 59.74 * 0.99 - 43 - 20 = -112.14. A D023 dava
+    // -138.14 (amplitude 86); o deslocamento casado subiu o ambiente os
+    // mesmos 26 que tirou do isolamento.
+    LW_CHECK_NEAR(cell.ambient_temp, -112.14, 0.01);
+    // Ancora 1: T_lugar + Vento_efetivo = -144 para quem veste o conjunto
+    // (era -170 na D015).
     const float effective = cell.ambient_temp + cell.wind_raw * (1.0f - winter.sealing);
-    LW_CHECK_NEAR(effective, -170.0, 1.0);
-    // Ancora 2: isolamento do conjunto completo e seco = +90.
-    LW_CHECK_NEAR(winter.insulation, 90.0, 0.5);
+    LW_CHECK_NEAR(effective, -143.55, 0.05);
+    // Ancora 2: isolamento do conjunto completo e seco = +64 (era +90).
+    LW_CHECK_NEAR(winter.insulation, 64.0, 0.5);
+    // O que a D040 preserva e a SOMA, e nao cada lado: equipado, na
+    // severidade 1, o alvo continua onde a D015 o pos (-169.6 + 90).
+    LW_CHECK_NEAR(effective + winter.insulation, -169.55 + 90.0, 0.1);
     // Pelado o vento entra inteiro: mais frio que a ancora.
     LW_CHECK(cell.ambient_temp + cell.wind_raw < effective);
 }
@@ -393,4 +398,49 @@ LW_TEST(Mapper_CellState_InstantByDefault_RelaxesWhenConfigured)
     LW_CHECK_NEAR(later, 30.0, 1e-3);
     LW_CHECK_NEAR(slow.Update(8, -5.0f, 3.0f, params), -5.0, 1e-6); // celula nova parte da derivada
     LW_CHECK_EQ(slow.Size(), static_cast<std::size_t>(2));
+}
+
+// D042 (a D025 estreitada pelo autor): havendo Region com flag Override,
+// manda a de maior prioridade entre elas; sem nenhuma, soma. Os numeros sao
+// os de Winterhold medidos no T012: Winterhold (prio 65) com 0.99 e
+// WeatherSnow (prio 60) com 0.45 somam 0.72.
+LW_TEST(Mapper_Cell_RegionWeather_OverridePriorityElseSum_D042)
+{
+    const RegionWeatherList winterhold{ false, 65, 100.0f, 99.0f };
+    const RegionWeatherList weather_snow{ false, 60, 100.0f, 45.0f };
+
+    // Sem Override nenhuma: a soma, como antes da D042.
+    auto sum = CombineRegionWeather({ winterhold, weather_snow });
+    LW_CHECK(sum.has);
+    LW_CHECK(!sum.from_override);
+    LW_CHECK_NEAR(sum.snow, 0.72, 1e-5);
+
+    // Override na de maior prioridade: so ela.
+    auto top = winterhold;
+    top.override_flag = true;
+    auto one = CombineRegionWeather({ top, weather_snow });
+    LW_CHECK(one.from_override);
+    LW_CHECK_NEAR(one.snow, 0.99, 1e-5);
+
+    // Override so na de MENOR prioridade: ela manda assim mesmo - a
+    // prioridade so se compara entre as que tem Override.
+    auto low = weather_snow;
+    low.override_flag = true;
+    LW_CHECK_NEAR(CombineRegionWeather({ winterhold, low }).snow, 0.45, 1e-5);
+
+    // Duas com Override: a de maior prioridade. Empate soma as empatadas.
+    LW_CHECK_NEAR(CombineRegionWeather({ top, low }).snow, 0.99, 1e-5);
+    auto tie = low;
+    tie.priority = 65;
+    LW_CHECK_NEAR(CombineRegionWeather({ top, tie }).snow, 0.72, 1e-5);
+
+    // Override sem chance nenhuma nao conta, e nao apaga a soma das outras.
+    RegionWeatherList empty_override{ true, 99, 0.0f, 0.0f };
+    auto ignored = CombineRegionWeather({ winterhold, weather_snow, empty_override });
+    LW_CHECK(!ignored.from_override);
+    LW_CHECK_NEAR(ignored.snow, 0.72, 1e-5);
+
+    // Nada: sem fonte.
+    LW_CHECK(!CombineRegionWeather({}).has);
+    LW_CHECK(!CombineRegionWeather({ empty_override }).has);
 }

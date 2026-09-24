@@ -9,6 +9,9 @@
 // colheita, o mapeador e o nucleo. Nao depende de Papyrus, nao conta tempo
 // com o jogo pausado, e o delta_seconds e o tempo acumulado de verdade.
 
+#include "Mapper/Assemble.h"
+#include "Mapper/CellClimate.h"
+
 namespace Longwinter::Runtime
 {
     namespace Tick
@@ -20,5 +23,10 @@ namespace Longwinter::Runtime
 
         // kPreLoadGame: desarma ate a carga terminar.
         void Disarm();
+
+        // O estado termico de agora, para o montar medir os candidatos a
+        // tenda pelo modelo (D037). Copias: quem le nao muda o tique.
+        Mapper::ActorThermalState PlayerState();
+        Mapper::CellTemperatureState CellsSnapshot();
     }
 }

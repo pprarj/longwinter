@@ -3,6 +3,7 @@
 #include "Engine/Thermal/ThermalModel.h"
 #include "Mapper/Assemble.h"
 #include "Mapper/Dump.h"
+#include "Runtime/Camp.h"
 #include "Runtime/Config.h"
 #include "Runtime/Reader.h"
 
@@ -42,6 +43,10 @@ namespace Longwinter::Runtime::Tick
             const auto& mapper = config.Mapper();
             const auto& thermal = config.Thermal();
             const auto& debug = config.Debug();
+
+            // O canal do harness (D038): antes da colheita, para o tique que
+            // segue ja ler a tenda que acabou de ser montada.
+            Camp::PollDebugOrder(player, debug.acampamento);
 
             const auto begin = std::chrono::steady_clock::now();
 
@@ -161,5 +166,15 @@ namespace Longwinter::Runtime::Tick
     void Disarm()
     {
         S().armed = false;
+    }
+
+    Mapper::ActorThermalState PlayerState()
+    {
+        return S().player;
+    }
+
+    Mapper::CellTemperatureState CellsSnapshot()
+    {
+        return S().cells;
     }
 }

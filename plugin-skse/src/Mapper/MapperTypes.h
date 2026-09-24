@@ -69,6 +69,9 @@ namespace Longwinter::Mapper
         // pela chance de cada tempo. has_* = a fonte existia e tinha peso.
         bool has_region_weather = false;
         float region_snow_share = 0.0f;
+        // A fracao saiu de uma Region com flag Override (D042), e nao da
+        // soma. Para o log e para o T012.
+        bool region_override = false;
         bool has_climate_weather = false;
         float climate_snow_share = 0.0f;
 
@@ -105,6 +108,12 @@ namespace Longwinter::Mapper
         // para o log e para o teste, e NAO chega ao ThermalInput - o nucleo
         // so ve o ambiente e o vento ja abrigados.
         float shelter_floor = 0.0f;
+        // Dia de sol: tempo agradavel, fora da noite, no exterior (D041). Sai
+        // da derivacao; quem o usa e o abrigo, que esquenta ao sol.
+        bool sunny_day = false;
+        // O que o sol somou ao piso do abrigo, na escala do lugar (antes da
+        // severidade). 0 fora de abrigo, de noite, ou em material sem `sol`.
+        float shelter_sun = 0.0f;
     };
 
     struct ClothingTotals
