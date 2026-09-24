@@ -36,8 +36,7 @@ namespace Longwinter::Mapper
         CellClimate place = out.cell;
         place.ambient_temp = cells.Update(harvest.cell.cell_id, out.cell.ambient_temp, dt, mapper);
         out.shelter = ResolveShelter(harvest.shelters, mapper);
-        out.sheltered = ApplyShelter(place, out.shelter,
-            GetDifficultyMultipliers(in.difficulty).severidade_ambiente, mapper);
+        out.sheltered = ApplyShelter(place, out.shelter, in.difficulty, mapper);
         in.ambient_temp = out.sheltered.ambient_temp;
         in.wind_raw = out.sheltered.wind_raw;
 

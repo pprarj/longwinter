@@ -3,7 +3,7 @@
 // Camp.h
 // Longwinter - Runtime (Fase 3a, Etapa B)
 //
-// Montar e levantar, do lado da engine: resolve as formas do Longwinter.esp,
+// Montar e levantar, do lado da engine: resolve as formas do Longwinter_Core.esp,
 // colhe o que o grupo carrega e o que esta montado perto, chama o plano puro
 // (Mapper/CampPlan) e EXECUTA o que ele devolveu. Nenhuma regra de escolha
 // mora aqui - ela e do Mapper, que roda no banco.
@@ -18,7 +18,7 @@
 
 namespace Longwinter::Runtime::Camp
 {
-    // kDataLoaded: resolve os ids locais do catalogo contra o Longwinter.esp,
+    // kDataLoaded: resolve os ids locais do catalogo contra o Longwinter_Core.esp,
     // a lenha e a fogueira vanilla, e registra o evento de conjuracao.
     void Initialize();
 

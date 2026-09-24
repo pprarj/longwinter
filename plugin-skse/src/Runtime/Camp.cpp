@@ -226,10 +226,19 @@ namespace Longwinter::Runtime::Camp
             return;
         }
 
+        // LookupForm<T> filtra pelo FormType EXATO de T, e TESBoundObject nao e
+        // o FormType de record nenhum - o template devolvia null para toda
+        // forma (a primeira rodada da Etapa C travou nisso). O nao-template
+        // devolve a TESForm, e As<> converte por FormType (FormTraits.h).
+        const auto bound = [handler](RE::FormID local, std::string_view plugin) -> RE::TESBoundObject* {
+            auto* form = handler->LookupForm(local, plugin);
+            return form ? form->As<RE::TESBoundObject>() : nullptr;
+        };
+
         int missing = 0;
         for (const auto& entry : Mapper::CampCatalog()) {
-            auto* kit = handler->LookupForm<RE::TESBoundObject>(entry.kit_local, LW_CAMP_PLUGIN_NAME);
-            auto* placed = handler->LookupForm<RE::TESBoundObject>(entry.placed_local, LW_CAMP_PLUGIN_NAME);
+            auto* kit = bound(entry.kit_local, LW_CAMP_PLUGIN_NAME);
+            auto* placed = bound(entry.placed_local, LW_CAMP_PLUGIN_NAME);
             if (!kit || !placed) {
                 ++missing;
                 spdlog::warn("Camp: {} (kit {:03X}, placed {:03X}) not found in {}.", entry.editor_id, entry.kit_local,
@@ -244,8 +253,8 @@ namespace Longwinter::Runtime::Camp
                 forms.tent_bases[placed->GetFormID()] = { entry.grade, entry.material };
             }
         }
-        forms.firewood = handler->LookupForm<RE::TESBoundObject>(kFirewood01, "Skyrim.esm");
-        forms.campfire = handler->LookupForm<RE::TESBoundObject>(kCampfireLandBurning, "Skyrim.esm");
+        forms.firewood = bound(kFirewood01, "Skyrim.esm");
+        forms.campfire = bound(kCampfireLandBurning, "Skyrim.esm");
         forms.power_pitch = handler->LookupForm<RE::SpellItem>(LW_CAMP_POWER_PITCH, LW_CAMP_PLUGIN_NAME);
         forms.power_break = handler->LookupForm<RE::SpellItem>(LW_CAMP_POWER_BREAK, LW_CAMP_PLUGIN_NAME);
 

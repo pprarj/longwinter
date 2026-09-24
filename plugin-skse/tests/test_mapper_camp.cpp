@@ -106,8 +106,7 @@ namespace
     CellClimate Sheltered(Shelter shelter, Difficulty difficulty)
     {
         MapperParams params;
-        return ApplyShelter(DeriveCellClimate(WorstVanillaBlizzard(), params), shelter,
-            GetDifficultyMultipliers(difficulty).severidade_ambiente, params);
+        return ApplyShelter(DeriveCellClimate(WorstVanillaBlizzard(), params), shelter, difficulty, params);
     }
 
     // Um lugar mais frio que TODO piso em TODO nivel: o piso mais baixo e
@@ -198,7 +197,7 @@ LW_TEST(Mapper_Shelter_SameGuarantee_AllThreeLevels)
     const ClothingTotals naked{};
     MapperParams shelter_params;
     const auto sheltered = [&](Shelter shelter, Difficulty level) {
-        return ApplyShelter(DeepCold(), shelter, GetDifficultyMultipliers(level).severidade_ambiente, shelter_params);
+        return ApplyShelter(DeepCold(), shelter, level, shelter_params);
     };
     for (const auto grade : kGrades) {
         for (const auto material : kMaterials) {
@@ -215,7 +214,7 @@ LW_TEST(Mapper_Shelter_SameGuarantee_AllThreeLevels)
 
     MapperParams params;
     const auto raw = ApplyShelter(DeriveCellClimate(WorstVanillaBlizzard(), params),
-        { ShelterGrade::Basica, ShelterMaterial::Encerada }, 1.0f, params);
+        { ShelterGrade::Basica, ShelterMaterial::Encerada }, Difficulty::Intermediario, params);
     const auto broken = Settle(raw, naked, Difficulty::Realista);
     LW_CHECK_NEAR(broken.body_temp, -100.0, 0.01); // -114.8 no alvo, preso no piso do corpo
     LW_CHECK(broken.stage == Stage::Morte);
@@ -368,12 +367,14 @@ LW_TEST(Mapper_Shelter_DressedNoSun_NeverOverheats_D040)
 }
 
 // A REGRA DO AUTOR (D041): dentro do abrigo so ha superaquecimento em dia de
-// sol, no Realista, e na Forrada. O sol sobe o piso em `sol` na escala do
-// lugar, e chega ao alvo como sol * severidade: na especial Forrada, com a
-// pele de referencia, Basico -35 + 10.2 + 64 = 39.2, Intermediario 46,
-// Realista 52.8. As racas (-2 a +3) nao mudam o lado: Nord no Intermediario
-// da 49, Redguard no Realista da 50.8. MARGEM DECLARADA: 0.8 no Realista e
-// 1.0 no Intermediario - apertada, e por isso este caso varre as racas.
+// sol, no Realista, e na Forrada. D046: o sol e POR NIVEL - 0, 0, 20 na
+// escala do lugar -, e chega ao alvo como sol * severidade. Na especial
+// Forrada, com a pele de referencia: Realista -35 + 28 + 64 = 57, racas 55 a
+// 60; Intermediario 29, racas 27 a 32; Basico 36.3 (o lugar vence o piso),
+// racas 34.3 a 39.3. MARGEM DECLARADA DOS DOIS LADOS: o Realista fica 5
+// acima da borda de `Superaquecido` (50) e 10 abaixo da `Exaustao` (70); o
+// Intermediario 18 e o Basico 10.7 abaixo de 50. O caso varre as racas e
+// confere as DUAS bordas.
 LW_TEST(Mapper_Shelter_Sun_OnlyRealistaForradaOverheats_D041)
 {
     MapperParams params;
@@ -385,25 +386,37 @@ LW_TEST(Mapper_Shelter_Sun_OnlyRealistaForradaOverheats_D041)
         for (const auto material : kMaterials) {
             const Shelter shelter{ grade, material };
             for (const auto level : kLevels) {
-                const auto place = ApplyShelter(sunny, shelter, GetDifficultyMultipliers(level).severidade_ambiente, params);
+                const auto place = ApplyShelter(sunny, shelter, level, params);
                 const bool should = grade == ShelterGrade::Especial && material == ShelterMaterial::Forrada
                     && level == Difficulty::Realista;
                 for (const auto race : kRaces) {
                     const auto out = Settle(place, winter, level, race);
                     const bool overheats = static_cast<int>(out.stage) >= static_cast<int>(Stage::Superaquecido);
                     LW_CHECK(overheats == should);
+                    // A outra borda: o sol nunca leva a tenda a `Exaustao`.
+                    LW_CHECK(out.stage != Stage::Exaustao);
                 }
             }
         }
     }
 
     const Shelter especial_forrada{ ShelterGrade::Especial, ShelterMaterial::Forrada };
-    const auto realista = ApplyShelter(sunny, especial_forrada, 1.4f, params);
-    LW_CHECK_NEAR(realista.shelter_sun, 17.0, 1e-5);
-    LW_CHECK_NEAR(Settle(realista, winter, Difficulty::Realista).body_temp, -35.0 + 17.0 * 1.4 + 64.0, 0.01);
+    const auto realista = ApplyShelter(sunny, especial_forrada, Difficulty::Realista, params);
+    LW_CHECK_NEAR(realista.shelter_sun, 20.0, 1e-5);
+    LW_CHECK_NEAR(Settle(realista, winter, Difficulty::Realista).body_temp, -35.0 + 20.0 * 1.4 + 64.0, 0.01);
+    // As duas bordas com numero, nas racas dos extremos (-2 e +3).
+    LW_CHECK_NEAR(Settle(realista, winter, Difficulty::Realista, PlayableRace::Redguard).body_temp, 55.0, 0.01);
+    LW_CHECK_NEAR(Settle(realista, winter, Difficulty::Realista, PlayableRace::Nord).body_temp, 60.0, 0.01);
+
+    // Basico e Intermediario nao tem sol nenhum (D046).
+    LW_CHECK_EQ(ApplyShelter(sunny, especial_forrada, Difficulty::Intermediario, params).shelter_sun, 0.0f);
+    LW_CHECK_EQ(ApplyShelter(sunny, especial_forrada, Difficulty::Basico, params).shelter_sun, 0.0f);
+    LW_CHECK_NEAR(Settle(ApplyShelter(sunny, especial_forrada, Difficulty::Intermediario, params), winter,
+                      Difficulty::Intermediario, PlayableRace::Nord).body_temp,
+        32.0, 0.01);
 
     // A Encerada nao retem: o mesmo dia de sol nao lhe soma nada.
-    const auto encerada = ApplyShelter(sunny, { ShelterGrade::Especial, ShelterMaterial::Encerada }, 1.4f, params);
+    const auto encerada = ApplyShelter(sunny, { ShelterGrade::Especial, ShelterMaterial::Encerada }, Difficulty::Realista, params);
     LW_CHECK_EQ(encerada.shelter_sun, 0.0f);
 
     // Controle negativo: a mesma celula de noite nao e dia de sol.
@@ -411,7 +424,7 @@ LW_TEST(Mapper_Shelter_Sun_OnlyRealistaForradaOverheats_D041)
     night.game_hour = 23.0f;
     const auto dark = DeriveCellClimate(night, params);
     LW_CHECK(!dark.sunny_day);
-    LW_CHECK_EQ(ApplyShelter(dark, especial_forrada, 1.4f, params).shelter_sun, 0.0f);
+    LW_CHECK_EQ(ApplyShelter(dark, especial_forrada, Difficulty::Realista, params).shelter_sun, 0.0f);
     // E chuva vence o flag de agradavel, como na derivacao do lugar.
     auto rain = ColdSunnyNoon();
     rain.weather_rain = true;
@@ -419,24 +432,27 @@ LW_TEST(Mapper_Shelter_Sun_OnlyRealistaForradaOverheats_D041)
 }
 
 // O sol sobe o PISO, e nao o lugar: onde o lugar ja e mais quente que o
-// piso ensolarado, a tenda nao esquenta nada alem de tirar o vento. Numa
-// regiao meio nevada (0.5) ao meio dia, T_lugar = 10 - 29.87 + 3 = -16.87;
-// no Intermediario o piso ensolarado da Forrada especial e -35 + 17 = -18,
-// e o lugar passa inteiro. Somar o sol ao LUGAR daria -16.87 + 17 + 64 = 64
-// Superaquecido no Intermediario - a tenda criando o calor que a regra do
-// autor reserva ao Realista. E a alternativa descartada da D041.
+// piso ensolarado, a tenda nao esquenta nada alem de tirar o vento. No
+// Realista o piso ensolarado da Forrada especial e -35 / 1.4 + 20 = -5; numa
+// regiao pouco nevada (0.25) ao meio dia o lugar fica acima disso, e passa
+// inteiro. Somar o sol ao LUGAR daria o lugar + 20, e com a pele de
+// referencia isso passa de 70 - a tenda criando `Exaustao` onde o lugar la
+// fora nem superaquece. E a alternativa descartada da D041.
 LW_TEST(Mapper_Shelter_Sun_RaisesFloorNotPlace_D041)
 {
     MapperParams params;
     auto mild = ColdSunnyNoon();
-    mild.region_snow_share = 0.5f;
+    mild.region_snow_share = 0.25f;
     const auto place = DeriveCellClimate(mild, params);
-    LW_CHECK_NEAR(place.ambient_temp, -16.87, 0.01);
-    const auto inside = ApplyShelter(place, { ShelterGrade::Especial, ShelterMaterial::Forrada }, 1.0f, params);
+    LW_CHECK(place.sunny_day);
+    LW_CHECK(place.ambient_temp > -35.0f / 1.4f + 20.0f);
+    const auto inside = ApplyShelter(place, { ShelterGrade::Especial, ShelterMaterial::Forrada }, Difficulty::Realista, params);
     LW_CHECK_NEAR(inside.ambient_temp, place.ambient_temp, 1e-5);
     const auto winter = MapClothing(WinterSet(), params);
-    LW_CHECK(static_cast<int>(Settle(inside, winter, Difficulty::Intermediario).stage)
-        < static_cast<int>(Stage::Superaquecido));
+    LW_CHECK(Settle(inside, winter, Difficulty::Realista).stage != Stage::Exaustao);
+    auto summed = inside;
+    summed.ambient_temp += 20.0f;
+    LW_CHECK(Settle(summed, winter, Difficulty::Realista).stage == Stage::Exaustao);
 }
 
 // O abrigo e um dispositivo de FRIO: sobre um lugar quente o `max` deixa o
@@ -451,8 +467,7 @@ LW_TEST(Mapper_Shelter_WarmPlace_AmbientPassesWhole)
     warm.wind_raw = -10.0f;
     for (const auto grade : kGrades) {
         for (const auto level : kLevels) {
-            const auto out = ApplyShelter(warm, { grade, ShelterMaterial::Forrada },
-                GetDifficultyMultipliers(level).severidade_ambiente, params);
+            const auto out = ApplyShelter(warm, { grade, ShelterMaterial::Forrada }, level, params);
             LW_CHECK_EQ(out.ambient_temp, warm.ambient_temp);
             LW_CHECK_EQ(out.wind_raw, 0.0f);
         }
@@ -464,7 +479,7 @@ LW_TEST(Mapper_Shelter_NoneIsIdentity)
 {
     MapperParams params;
     const auto place = DeriveCellClimate(WorstVanillaBlizzard(), params);
-    const auto out = ApplyShelter(place, Shelter{}, 1.4f, params);
+    const auto out = ApplyShelter(place, Shelter{}, Difficulty::Realista, params);
     LW_CHECK_EQ(out.ambient_temp, place.ambient_temp);
     LW_CHECK_EQ(out.wind_raw, place.wind_raw);
     LW_CHECK(out.source == place.source);
@@ -476,8 +491,9 @@ LW_TEST(Mapper_Shelter_NoneIsIdentity)
     LW_CHECK_EQ(wet.dry, 0.0f);
 }
 
-// Lixo nao produz NaN: severidade nao finita ou <= 0 conta como 1; piso nao
-// finito vira "sem piso" (o vento continua zerado - o ator esta dentro).
+// Lixo nao produz NaN: sol nao finito ou negativo conta como zero, retem_sol
+// fora de [0,1] e cortado; piso nao finito vira "sem piso" (o vento continua
+// zerado - o ator esta dentro).
 LW_TEST(Mapper_Shelter_Degenerate)
 {
     const float nan = std::numeric_limits<float>::quiet_NaN();
@@ -487,12 +503,24 @@ LW_TEST(Mapper_Shelter_Degenerate)
     place.wind_raw = -50.0f;
     const Shelter basica{ ShelterGrade::Basica, ShelterMaterial::Encerada };
 
-    LW_CHECK_NEAR(ApplyShelter(place, basica, nan, params).ambient_temp, -82.0, 1e-4);
-    LW_CHECK_NEAR(ApplyShelter(place, basica, 0.0f, params).ambient_temp, -82.0, 1e-4);
-    LW_CHECK_NEAR(ApplyShelter(place, basica, -3.0f, params).ambient_temp, -82.0, 1e-4);
+    LW_CHECK_NEAR(ApplyShelter(place, basica, Difficulty::Intermediario, params).ambient_temp, -82.0, 1e-4);
+
+    CellClimate sunny = place;
+    sunny.sunny_day = true;
+    const Shelter especial{ ShelterGrade::Especial, ShelterMaterial::Forrada };
+    MapperParams bad_sun;
+    bad_sun.sol_realista = nan;
+    LW_CHECK_EQ(ApplyShelter(sunny, especial, Difficulty::Realista, bad_sun).shelter_sun, 0.0f);
+    bad_sun.sol_realista = -3.0f;
+    LW_CHECK_EQ(ApplyShelter(sunny, especial, Difficulty::Realista, bad_sun).shelter_sun, 0.0f);
+    bad_sun = MapperParams{};
+    bad_sun.material_forrada.retem_sol = 7.0f;
+    LW_CHECK_NEAR(ApplyShelter(sunny, especial, Difficulty::Realista, bad_sun).shelter_sun, 20.0, 1e-5);
+    bad_sun.material_forrada.retem_sol = nan;
+    LW_CHECK_EQ(ApplyShelter(sunny, especial, Difficulty::Realista, bad_sun).shelter_sun, 0.0f);
 
     params.abrigo_basica.piso = nan;
-    const auto no_floor = ApplyShelter(place, basica, 1.0f, params);
+    const auto no_floor = ApplyShelter(place, basica, Difficulty::Intermediario, params);
     LW_CHECK_EQ(no_floor.ambient_temp, place.ambient_temp);
     LW_CHECK_EQ(no_floor.wind_raw, 0.0f);
 

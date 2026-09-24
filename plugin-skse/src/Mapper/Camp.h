@@ -21,6 +21,7 @@
 // e o piso nos tres niveis. O `max` faz o abrigo nunca piorar nada - e
 // tambem faz dele um dispositivo so de FRIO: no calor ele nao refresca.
 
+#include "Engine/Thermal/ThermalTypes.h"
 #include "Mapper/MapperParams.h"
 #include "Mapper/MapperTypes.h"
 
@@ -63,9 +64,17 @@ namespace Longwinter::Mapper
     // material. Zero para None - so tem sentido com grau.
     float ShelterFloor(const Shelter& shelter, const MapperParams& params);
 
-    // Aplica o abrigo sobre o lugar. None e identidade. Severidade nao
-    // finita ou <= 0 conta como 1; piso nao finito conta como sem piso.
-    CellClimate ApplyShelter(const CellClimate& place, const Shelter& shelter, float severity, const MapperParams& params);
+    // O sol que a tenda retem naquele nivel, na escala do lugar (D046): o
+    // do nivel vezes o `retem_sol` do material. Lixo conta como zero.
+    float ShelterSunOf(const Shelter& shelter, Engine::Thermal::Difficulty level,
+        const MapperParams& params);
+
+    // Aplica o abrigo sobre o lugar, no nivel dado - dele saem a severidade
+    // que divide o piso E o sol que o sobe, e por isso os dois nunca
+    // discordam (D046). None e identidade; piso nao finito conta como sem
+    // piso.
+    CellClimate ApplyShelter(const CellClimate& place, const Shelter& shelter, Engine::Thermal::Difficulty level,
+        const MapperParams& params);
 
     // O que o abrigo faz com a umidade: quanto da chuva e da neve ele barra
     // [0,1], e quanto seca por si, por segundo. None e tudo zero.

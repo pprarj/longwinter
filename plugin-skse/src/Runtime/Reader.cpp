@@ -216,7 +216,7 @@ namespace Longwinter::Runtime
         std::vector<Mapper::NearbyShelter>& shelters)
     {
         // Uma varredura so para calor e abrigo (Fase 3a): a tenda montada e
-        // achada pelo base form, que e do Longwinter.esp - tenda vanilla ou
+        // achada pelo base form, que e do Longwinter_Core.esp - tenda vanilla ou
         // de bandido nunca casa. Sem semente de calor, o abrigo ainda conta.
         auto* tes = RE::TES::GetSingleton();
         const auto& tents = Camp::TentBases();

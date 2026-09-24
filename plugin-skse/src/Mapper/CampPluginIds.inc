@@ -1,6 +1,7 @@
 // CampPluginIds.inc - GERADO por Dev/Python/lw_plugin.py. Nao edite.
 
-// Os poderes e o plugin.
-#define LW_CAMP_PLUGIN_NAME "Longwinter.esp"
+// O nucleo, e os poderes. O acampamento mora no nucleo (Q6).
+#define LW_CORE_PLUGIN_NAME "Longwinter_Core.esp"
+#define LW_CAMP_PLUGIN_NAME LW_CORE_PLUGIN_NAME
 #define LW_CAMP_POWER_PITCH 0x801
 #define LW_CAMP_POWER_BREAK 0x802

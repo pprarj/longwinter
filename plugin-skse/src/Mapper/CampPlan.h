@@ -9,7 +9,7 @@
 // e por isso a suite de banco a cobre inteira; o runtime nao decide nada.
 //
 // O catalogo nao e escrito a mao: CampCatalogData.inc e gerado junto com o
-// Longwinter.esp por Dev/Python/lw_plugin.py (repositorio privado), e e a
+// Longwinter_Core.esp por Dev/Python/lw_plugin.py (repositorio privado), e e a
 // unica fonte dos ids locais, do grau, do material e do peso de cada kit.
 //
 // O fardo sao KITS SOLTOS no inventario (D035): cada kit e um item com o
@@ -41,7 +41,7 @@ namespace Longwinter::Mapper
     const char* ToString(StationKind station);
 
     // Uma linha do catalogo: um kit (MISC) e o que ele monta (STAT ou FURN).
-    // Ids LOCAIS ao Longwinter.esp; o runtime os resolve pelo nome do plugin.
+    // Ids LOCAIS ao Longwinter_Core.esp; o runtime os resolve pelo nome do plugin.
     struct CampCatalogEntry
     {
         const char* editor_id;

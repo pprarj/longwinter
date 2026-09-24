@@ -1,10 +1,14 @@
 #include "Mapper/Camp.h"
 
+#include "Engine/Thermal/DifficultyTable.h"
+
 #include <algorithm>
 #include <cmath>
 
 namespace Longwinter::Mapper
 {
+    using namespace Engine::Thermal;
+
     namespace
     {
         float Finite(float value)
@@ -61,21 +65,35 @@ namespace Longwinter::Mapper
         return GradeValuesOf(shelter.grade, params).piso + Finite(MaterialValuesOf(shelter.material, params).piso_desloca);
     }
 
-    CellClimate ApplyShelter(const CellClimate& place, const Shelter& shelter, float severity, const MapperParams& params)
+    float ShelterSunOf(const Shelter& shelter, Difficulty level, const MapperParams& params)
+    {
+        if (shelter.grade == ShelterGrade::None) {
+            return 0.0f;
+        }
+        const float by_level = level == Difficulty::Basico ? params.sol_basico
+            : level == Difficulty::Realista                ? params.sol_realista
+                                                           : params.sol_intermediario;
+        const float held = std::clamp(Finite(MaterialValuesOf(shelter.material, params).retem_sol), 0.0f, 1.0f);
+        return (std::max)(0.0f, Finite(by_level)) * held;
+    }
+
+    CellClimate ApplyShelter(const CellClimate& place, const Shelter& shelter, Difficulty level, const MapperParams& params)
     {
         CellClimate out = place;
         if (shelter.grade == ShelterGrade::None) {
             return out;
         }
 
+        const float severity = GetDifficultyMultipliers(level).severidade_ambiente;
         const float sev = (std::isfinite(severity) && severity > 0.0f) ? severity : 1.0f;
         const float floor = ShelterFloor(shelter, params);
         // D041: a tenda esquenta ao sol, e o sol sobe o PISO, nao o lugar.
-        // Somado depois da divisao, ele chega ao alvo como sol * severidade -
-        // e isso que faz so o Realista cruzar para `Superaquecido`. E por ser
-        // piso, a tenda nunca fica mais quente que o lugar la fora onde o
-        // piso nao segura.
-        const float sun = place.sunny_day ? (std::max)(0.0f, Finite(MaterialValuesOf(shelter.material, params).sol)) : 0.0f;
+        // Somado depois da divisao, chega ao alvo como sol * severidade. D046:
+        // QUANTO sol, quem decide e o nivel - so o Realista tem sol, e e isso
+        // que o faz, e so ele, cruzar para `Superaquecido`. E por ser piso,
+        // a tenda nunca fica mais quente que o lugar la fora onde o piso nao
+        // segura.
+        const float sun = place.sunny_day ? ShelterSunOf(shelter, level, params) : 0.0f;
         out.wind_raw = 0.0f;
         if (std::isfinite(floor)) {
             out.ambient_temp = (std::max)(place.ambient_temp, floor / sev + sun);

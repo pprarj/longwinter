@@ -1,6 +1,6 @@
 // CampCatalogData.inc - GERADO por Dev/Python/lw_plugin.py (repositorio
 // privado). Nao edite: rode o gerador, que reescreve este arquivo e o
-// Longwinter.esp juntos. Uma linha por kit do plugin.
+// Longwinter_Core.esp juntos. Uma linha por kit do plugin.
 //
 // { editor_id do kit, id local do kit (MISC), id local do que se monta
 //   (STAT/FURN), tipo, grau, material, estacao, permanente, peso }

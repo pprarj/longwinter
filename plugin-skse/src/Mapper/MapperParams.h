@@ -42,16 +42,17 @@ namespace Longwinter::Mapper
     // O material do abrigo (D031): troca chuva por calor. `piso_desloca`
     // soma no piso do grau (e nao pode atravessar a faixa do grau - D030);
     // `barra_chuva` [0,1] e quanto da chuva ele segura; `secar` e a secagem
-    // que o abrigo da POR SI, por segundo, mesmo sem roupa. `sol` (D041) e
-    // o quanto a tenda esquenta ao sol: sobe o piso em dia agradavel e fora
-    // da noite, na escala do LUGAR - no alvo vale sol * severidade, e por
-    // isso cresce com o nivel.
+    // que o abrigo da POR SI, por segundo, mesmo sem roupa. `retem_sol`
+    // [0,1] (D046) e quanto do sol DO NIVEL a tenda retem: o sol sobe o piso
+    // em dia agradavel e fora da noite - quanto, quem decide e o nivel
+    // (`sol_basico`/`sol_intermediario`/`sol_realista`), e o material so diz
+    // se segura.
     struct ShelterMaterialValues
     {
         float piso_desloca = 0.0f;
         float barra_chuva = 0.0f;
         float secar = 0.0f;
-        float sol = 0.0f;
+        float retem_sol = 0.0f;
     };
 
     struct MapperParams
@@ -159,14 +160,30 @@ namespace Longwinter::Mapper
         // reais nas duas: a Encerada a 0.008/s ate w = 0.279 (piso -82), a
         // Forrada a 0.006/s ate 0.440 (piso -78) - (90/|piso| - 1) / 0.35.
         //
-        // O sol (D041), so na Forrada, que isola melhor e retem: com a pele
-        // de referencia (64) na especial Forrada o alvo e -35 + 64 = +29
-        // `Quente`, e o sol soma 17 * severidade - Basico +39.2 e
-        // Intermediario +46 ficam em `Quente`, Realista +52.8 cruza para
-        // `Superaquecido` (>= 50). As racas (-2 a +3) nao atravessam: Nord no
-        // Intermediario da 49, Redguard no Realista da 50.8.
+        // O sol so na Forrada, que isola melhor e retem (D041); a Encerada
+        // nao retem nada.
         ShelterMaterialValues material_encerada{ -2.0f, 1.0f, 0.004f, 0.0f };
-        ShelterMaterialValues material_forrada{ 2.0f, 0.0f, 0.002f, 17.0f };
+        ShelterMaterialValues material_forrada{ 2.0f, 0.0f, 0.002f, 1.0f };
+
+        // --- Abrigo: o sol, POR NIVEL (D046, substitui a escala da D041) ---
+        // Na escala do LUGAR, somado ao piso depois da divisao pela
+        // severidade: no alvo vale sol * severidade. A regra do autor e que
+        // so o Realista superaquece dentro da tenda, e a D041 chegava a ela
+        // pela severidade com 17 - margem de 0.8 no Realista (Redguard 50.8)
+        // e 1.0 no Intermediario (Nord 49), apertada demais para uma regra.
+        // Com o sol escolhido pelo nivel, Basico e Intermediario nao tem sol
+        // nenhum, e a margem se abre dos dois lados. Com a pele de referencia
+        // (64) na especial Forrada, ao meio dia do pior frio (lugar -46.14):
+        //   Realista: -35 + 20 * 1.4 + 64 = 57, racas 55 (Redguard) a 60
+        //   (Nord) - `Superaquecido`, 5 acima da borda de 50 e 10 abaixo da
+        //   `Exaustao` (70).
+        //   Intermediario: -35 + 64 = 29, racas 27 a 32 - `Quente`, 18
+        //   abaixo de 50.
+        //   Basico: o lugar vence o piso (-46.14 > -35 / 0.6), -46.14 * 0.6
+        //   + 64 = 36.3, racas 34.3 a 39.3 - `Quente`, 10.7 abaixo de 50.
+        float sol_basico = 0.0f;
+        float sol_intermediario = 0.0f;
+        float sol_realista = 20.0f;
 
         // --- Acampamento: a varredura do grupo ao montar (Q21) ---
         // Seguidor recrutado alem disto nao doa material. 25 m cobre quem
