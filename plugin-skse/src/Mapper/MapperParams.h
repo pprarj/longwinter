@@ -6,7 +6,9 @@
 // Todo numero de balanceamento da camada de colheita. Valor de
 // balanceamento e PARAMETRO, nao decisao (CLAUDE.md secao 3): cada um tem
 // um padrao defensavel escrito ao lado, e o .ini sobrescreve qualquer um
-// sem recompilar. A origem de cada padrao esta em Docs\DECISIONS.md D015.
+// sem recompilar. A origem de cada padrao esta em Docs\DECISIONS.md D015,
+// com as correcoes medidas em jogo da D023 (amplitude de neve) e da D024
+// (interior habitado).
 //
 // Escala: T_corpo em [-100, 100], o ambiente sem piso. Ancorada na escada
 // do autor (D015): um conjunto de pele completo e seco isola 90, e o pior
@@ -39,7 +41,12 @@ namespace Longwinter::Mapper
         MaterialValues classe_pesada{ 36.0f, 0.45f, 75.0f };
 
         // --- Celula: interior ---
-        float interior_habitado = 15.0f;  // casa, taverna, castelo: ha lareira e gente
+        // Habitado NAO presume a lareira (D024): paredes, teto e gente valem
+        // perto de nada, e o calor de um interior vem so das fontes que o
+        // leitor encontra na celula. Com 15 a lareira contava duas vezes.
+        float interior_habitado = 0.0f;   // casa, taverna, castelo: so as paredes
+        // Ressalva da D024, nao decidida: o vapor do "brando" tambem pode
+        // estar contado duas vezes, se a semente medir a fonte (calor_outro).
         float interior_brando = -5.0f;    // forte, ruina dwemer (vapor)
         float interior_frio = -15.0f;     // caverna, cripta, mina, toca
         float interior_padrao = -5.0f;    // sem Location nem template: pedra fechada
@@ -51,13 +58,16 @@ namespace Longwinter::Mapper
         // D015): no pior lugar vanilla, com um conjunto de inverno completo e
         // seco (Hide nas quatro zonas: isolamento 90, vedacao 0.40),
         // T_lugar + Vento_efetivo = -170. Pior caso: regiao de neve (fracao
-        // ~0.85), nevasca SkyrimStormSnow (windSpeed 0.698, o maior dos
-        // masters base, medido), de noite:
-        //   T_lugar = 10 - 100*0.85 - 43 - 20 = -138
-        //   Vento_efetivo = -0.698*75 * (1 - 0.40) = -31.4    -> -169.4
-        // Pelado, sem vedacao, o vento entra inteiro: -190.4.
+        // 0.990, MEDIDA em jogo na Fase 2 - D023), nevasca SkyrimStormSnow
+        // (windSpeed 0.698, o maior dos masters base, medido), de noite:
+        //   T_lugar = 10 - 86*0.99 - 43 - 20 = -138.1
+        //   Vento_efetivo = -0.698*75 * (1 - 0.40) = -31.4    -> -169.6
+        // Pelado, sem vedacao, o vento entra inteiro: -190.5.
+        // A D015 calibrou com amplitude 100 e fracao 0.85 (produto 85); a
+        // D023 troca a amplitude para recuperar o mesmo produto com a fracao
+        // medida. Os dois numeros andam juntos.
         float exterior_ameno = 10.0f;          // regiao sem neve nenhuma na lista de tempos
-        float exterior_amplitude_neve = 100.0f; // fracao 1.0 -> 10 - 100 = -90
+        float exterior_amplitude_neve = 86.0f; // D023; fracao 1.0 -> 10 - 86 = -76
         float tempo_neve = -43.0f;
         float tempo_chuva = -8.0f;
         float tempo_agradavel = 3.0f;
@@ -105,7 +115,8 @@ namespace Longwinter::Mapper
     };
 
     // 1 unidade do jogo = 1.428 cm (UESP, "Units"): 70 unidades por metro.
-    // A distancia do nucleo (D011: "a 10 de distancia cai a metade") e em
-    // METROS - Docs\DECISIONS.md D016.
+    // A distancia do nucleo e em METROS - Docs\DECISIONS.md D016. (A D011
+    // dizia "a 10 de distancia cai a metade"; a queda quadratica da D026
+    // deixa ~1/6 a 10 m.)
     constexpr float kUnitsPerMeter = 70.0f;
 }

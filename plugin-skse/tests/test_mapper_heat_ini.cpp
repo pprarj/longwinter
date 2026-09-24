@@ -62,14 +62,23 @@ LW_TEST(Mapper_Heat_UnitsToMeters_AndRadius)
     LW_CHECK_NEAR(sources[0].output, params.calor_grande, 1e-6);
 }
 
-// D011 em metros: a 10 m a fonte entrega metade.
-LW_TEST(Mapper_Heat_HalfAtTenMeters)
+// D026: a queda e quadratica, saida / (1 + 0.05 * d2), em metros (D016). Os
+// esperados sao a linha "k=0,05, quadratica" da tabela da D026 - e nao o que
+// o codigo imprime: 40 a 2.70 m, 10.08 m e 13.7 m, e a Large a 1.5 m. A 10 m
+// sobra 1/6 da saida (era metade na forma linear da D011).
+LW_TEST(Mapper_Heat_QuadraticFalloff_D026)
 {
     MapperParams params;
     ThermalParams thermal;
-    const auto near = BuildHeatSources({ { HeatTier::Medium, 0.0f } }, params);
-    const auto far = BuildHeatSources({ { HeatTier::Medium, 70.0f * 10.0f } }, params);
-    LW_CHECK_NEAR(SumHeatSources(far, thermal), SumHeatSources(near, thermal) * 0.5f, 1e-3);
+    const auto at = [&](HeatTier tier, float meters) {
+        return SumHeatSources(BuildHeatSources({ { tier, 70.0f * meters } }, params), thermal);
+    };
+    LW_CHECK_NEAR(at(HeatTier::Medium, 0.0f), 40.0, 1e-4);
+    LW_CHECK_NEAR(at(HeatTier::Medium, 2.70f), 29.31, 0.01);
+    LW_CHECK_NEAR(at(HeatTier::Medium, 10.08f), 6.58, 0.01);
+    LW_CHECK_NEAR(at(HeatTier::Medium, 13.7f), 3.85, 0.01);
+    LW_CHECK_NEAR(at(HeatTier::Large, 1.5f), 53.93, 0.01);
+    LW_CHECK_NEAR(at(HeatTier::Medium, 10.0f), 40.0 / 6.0, 1e-3);
 }
 
 LW_TEST(Mapper_Ini_ParsesSectionsCommentsAndTypes)

@@ -33,7 +33,8 @@ namespace Longwinter::Engine::Thermal
         for (const auto& source : sources) {
             const float distance = std::max(0.0f, SanitizeFinite(source.distance, 0.0f));
             const float output = SanitizeFinite(source.output, 0.0f);
-            const float falloff = 1.0f + distance * params.calor_queda_por_distancia;
+            // D026: quadratica - igual perto do fogo, sem a cauda longa.
+            const float falloff = 1.0f + distance * distance * params.calor_queda_por_distancia;
             total += output / falloff;
         }
         return total;

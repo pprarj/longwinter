@@ -102,7 +102,8 @@ LW_TEST(Mapper_Cell_Exterior_ByRegion)
     tundra.climate_snow_share = 1.0f; // presente, mas a regiao vence
 
     CellSnapshot winterhold = tundra;
-    winterhold.region_snow_share = 0.85f;
+    // D023/D025: a Region de Winterhold (prio 65) le 0.99 em jogo; era 0.85.
+    winterhold.region_snow_share = 0.99f;
 
     const auto a = DeriveCellClimate(tundra, params);
     const auto b = DeriveCellClimate(winterhold, params);
@@ -152,7 +153,9 @@ LW_TEST(Mapper_Cell_Exterior_NightAndWind)
 }
 
 // A ESCADA do autor (2026-09-24, Docs\DECISIONS.md D015), os SEIS casos:
-// no pior lugar vanilla - regiao de neve (0.85), a nevasca SkyrimStormSnow
+// no pior lugar vanilla - regiao de neve (0.990, medida em jogo na Fase 2;
+// a D015 supunha 0.85, e a D023 baixou a amplitude de 100 para 86 para o
+// produto voltar a ~85: 86 * 0.99 = 85.14), a nevasca SkyrimStormSnow
 // (windSpeed 0.698, o maior dos masters base), de noite -, pelado morre nos
 // tres niveis; com um conjunto de inverno completo e seco, o equipamento
 // basta no Basico, precisa de fogo no Intermediario, e mata no Realista.
@@ -164,7 +167,7 @@ namespace
     {
         CellSnapshot blizzard;
         blizzard.has_region_weather = true;
-        blizzard.region_snow_share = 0.85f;
+        blizzard.region_snow_share = 0.99f; // D023: medida em DLC1VampireCastleExterior01
         blizzard.weather_snow = true;
         blizzard.weather_wind_speed = 0.698f;
         blizzard.game_hour = 2.0f;
@@ -207,6 +210,9 @@ LW_TEST(Mapper_Ladder_WorstVanillaCold_TheTwoAnchors)
     const auto cell = DeriveCellClimate(WorstVanillaBlizzard(), params);
     const auto winter = MapClothing(WinterSet(), params);
 
+    // D023: T_lugar = 10 - 86 * 0.99 - 43 - 20 = -138.14 (era -138 com
+    // 100 * 0.85; o produto foi o que a decisao recuperou).
+    LW_CHECK_NEAR(cell.ambient_temp, -138.14, 0.01);
     // Ancora 1: T_lugar + Vento_efetivo = -170 para quem veste o conjunto.
     const float effective = cell.ambient_temp + cell.wind_raw * (1.0f - winter.sealing);
     LW_CHECK_NEAR(effective, -170.0, 1.0);
@@ -286,7 +292,9 @@ LW_TEST(Mapper_ProjectSettled_IsWhereTheSeriesStops)
 }
 
 // E o "precisa de fogo" do Intermediario tem de ser verdade: uma fogueira
-// grande ao lado tira o equipado da Hipotermia.
+// grande ao lado tira o equipado da Hipotermia. Com a queda quadratica
+// (D026) a Large a 1.5 m entrega 60 / (1 + 0.05 * 2.25) = 53.93, e o
+// equipado assenta em -79.6 + 53.9 = -25.6: ComFrio.
 LW_TEST(Mapper_Ladder_Intermediario_FireRescuesTheEquipped)
 {
     MapperParams params;
@@ -303,6 +311,36 @@ LW_TEST(Mapper_Ladder_Intermediario_FireRescuesTheEquipped)
     input.delta_seconds = 3.0f * 100000.0f;
     const auto out = Tick(input, thermal);
     LW_CHECK(static_cast<int>(out.stage) > static_cast<int>(Stage::Congelando));
+    LW_CHECK_NEAR(SumHeatSources(input.heat_sources, thermal), 53.93, 0.01); // D026, tabela
+}
+
+// D024: interior habitado nao presume a lareira. No hall de Heljarchen, sem
+// fonte no alcance, Intermediario, Nord (+3): pelado assenta em 0 + 3 = 3.0
+// (Morno), e com o kit de inverno medido la (isolamento 22.1), em 25.1. Com
+// o 15 antigo o pelado dava 18 e o kit 40.1 - fogo onde nao havia fogo.
+LW_TEST(Mapper_Cell_InhabitedInterior_NoHearthAssumed_D024)
+{
+    MapperParams params;
+    ThermalParams thermal;
+    CellSnapshot hall;
+    hall.interior = true;
+    hall.location_chain = { { "LocTypePlayerHouse", "LocTypeHouse" } };
+    const auto cell = DeriveCellClimate(hall, params);
+    LW_CHECK_NEAR(cell.ambient_temp, 0.0, 1e-6);
+
+    ThermalInput input;
+    input.ambient_temp = cell.ambient_temp;
+    input.wind_raw = cell.wind_raw;
+    input.race = PlayableRace::Nord;
+    input.difficulty = Difficulty::Intermediario;
+    input.delta_seconds = 3.0f * 100000.0f;
+    const auto naked = Tick(input, thermal);
+    LW_CHECK_NEAR(naked.body_temp, 3.0, 0.01);
+    LW_CHECK(naked.stage == Stage::Morno);
+
+    input.clothing_insulation = 22.1f;
+    const auto kit = Tick(input, thermal);
+    LW_CHECK_NEAR(kit.body_temp, 25.1, 0.01);
 }
 
 // E a outra ponta: a tundra num dia claro fica em conforto sem roupa.

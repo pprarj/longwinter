@@ -52,9 +52,14 @@ namespace Longwinter::Engine::Thermal
         // (|T_corpo| <= 25). Estimado nesta sessao.
         float divida_decaimento_por_segundo = 0.01f;
 
-        // Q24/Q38: queda da contribuicao de uma fonte de calor por unidade
-        // de distancia - contribuicao = output / (1 + distancia * este
-        // fator). Nao especificado no documento - estimado nesta sessao.
-        float calor_queda_por_distancia = 0.10f;
+        // Q24/Q38: queda da contribuicao de uma fonte de calor com a
+        // distancia em metros - contribuicao = output / (1 + d*d * este
+        // fator). QUADRATICA desde a D026 (Docs\DECISIONS.md): a forma
+        // linear da Fase 1, output / (1 + d * 0.10), tinha cauda longa e
+        // deixava metade da saida a 10 m. O NOME do fator ficou, o
+        // significado mudou: 0.05 aqui nao e "metade do alcance" do 0.10
+        // antigo - perto do fogo as duas curvas quase coincidem, e longe a
+        // nova morre (Medium a 13.7 m: 3.85 contra 16.88).
+        float calor_queda_por_distancia = 0.05f;
     };
 }
