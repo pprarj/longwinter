@@ -1,0 +1,155 @@
+cmake_minimum_required(VERSION 3.21)
+
+# ---------------------------------------------------------------------------
+# Longwinter - SKSE plugin (CommonLibSSE-NG)
+#
+# Build layout follows the sibling projects Lodestone, Soul Ledger and
+# Dwemer Logistics (same submodule consumption pattern, same vcpkg toolchain
+# wiring, same VS2022 + x64-windows-static-md triplet). See CLAUDE.md
+# section 3 ("O nucleo de simulacao e PURO") for why this project needs the
+# same separation with an extra guarantee the siblings don't have: a test
+# target that proves it.
+#
+# TWO-LAYER SEPARATION, enforced by CMake targets, not just by convention:
+#   LongwinterEngine  - pure logic. NO CommonLibSSE header may ever appear
+#                       under src/Engine/. This is the ONLY target the unit
+#                       tests link against, and the only target Fase 1's
+#                       thermal model is allowed to grow inside.
+#   LongwinterTests   - standalone executable, links ONLY against
+#                       LongwinterEngine. No vcpkg dependency, no SKSE
+#                       runtime needed to build or run it - this is what
+#                       lets the suite run in milliseconds on the bench
+#                       instead of 50-90 seconds per round in game.
+#   Longwinter        - the actual SKSE plugin DLL (src/plugin.cpp). Fase 0
+#                       ships it as a bare loader with no mechanic; Fase 2's
+#                       adaptation layer (clima, celula, armadura) links
+#                       against it and against LongwinterEngine.
+#
+# The Engine target quebrando por falta de header de engine e o
+# comportamento CORRETO caso alguem tente incluir CommonLib dentro dele -
+# nao e obstaculo a contornar (CLAUDE.md secao 3).
+# ---------------------------------------------------------------------------
+
+project(
+    Longwinter
+    VERSION 0.1.0
+    LANGUAGES CXX
+)
+
+# CommonLibSSE-NG requires C++23.
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# ---------------------------------------------------------------------------
+# Version.h generated from src/Version.h.in. @ONLY: only expands @VAR@.
+# ---------------------------------------------------------------------------
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/Version.h.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/Version.h"
+    @ONLY
+)
+
+# ---------------------------------------------------------------------------
+# Engine layer: pure logic, zero CommonLibSSE dependency. Built and linked
+# BEFORE the CommonLibSSE submodule is even considered, so this target has
+# no include path into extern/commonlibsse-ng at all - the separation is
+# structural, not a promise.
+#
+# Fase 0 ships a single placeholder file: there is no thermal mechanic yet
+# (CLAUDE.md nao-escopo desta fase). Fase 1 replaces Placeholder.* with the
+# real model and this list grows.
+# ---------------------------------------------------------------------------
+add_library(LongwinterEngine STATIC
+    src/Engine/Placeholder.cpp
+)
+target_compile_features(LongwinterEngine PUBLIC cxx_std_23)
+target_include_directories(LongwinterEngine PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+
+# ---------------------------------------------------------------------------
+# Unit tests: standalone executable, no vcpkg/SKSE toolchain required to
+# build or run. Fase 0 gate: a trivial test that passes, proving the harness
+# is assembled correctly - zero teste de mecanica, porque nao ha mecanica
+# ainda.
+# ---------------------------------------------------------------------------
+add_executable(LongwinterTests
+    tests/main.cpp
+    tests/test_placeholder.cpp
+)
+target_link_libraries(LongwinterTests PRIVATE LongwinterEngine)
+target_compile_features(LongwinterTests PRIVATE cxx_std_23)
+
+enable_testing()
+add_test(NAME LongwinterTests COMMAND LongwinterTests)
+
+# ---------------------------------------------------------------------------
+# CommonLibSSE-NG comes from the git submodule at extern/commonlibsse-ng
+# (alandtse/CommonLibVR, branch ng, pinned to v6.7.1 - same fork and version
+# as every other C++ project in this tree). BUILD_TESTS is the submodule's
+# own option (default ON); its Catch2 tests are not ours to run.
+# ---------------------------------------------------------------------------
+set(BUILD_TESTS OFF CACHE BOOL "Disable CommonLibSSE-NG tests in consumer" FORCE)
+
+# Longwinter targets SE/AE only (CLAUDE.md - nenhuma mencao a VR no
+# levantamento). The submodule defaults ENABLE_SKYRIM_VR to ON, which
+# requires a vendored openvr.h this project has no reason to carry - same
+# rationale as Dwemer Logistics (Docs\DECISIONS.md la).
+set(ENABLE_SKYRIM_VR OFF CACHE BOOL "Longwinter does not target VR" FORCE)
+
+add_subdirectory(extern/commonlibsse-ng EXCLUDE_FROM_ALL)
+
+include(extern/commonlibsse-ng/cmake/CommonLibSSE.cmake)
+
+# add_commonlibsse_plugin creates the DLL target, wires up CommonLibSSE
+# linkage, and auto-generates the SKSE version boilerplate. AUTHOR is the
+# public author name - never the developer's real name.
+add_commonlibsse_plugin(
+    ${PROJECT_NAME}
+    AUTHOR "Awrawra"
+    SOURCES
+        src/plugin.cpp
+)
+
+target_compile_features(${PROJECT_NAME} PRIVATE cxx_std_23)
+
+target_link_libraries(${PROJECT_NAME} PRIVATE
+    LongwinterEngine
+)
+
+# Where the generated Version.h is found by #include "Version.h".
+target_include_directories(${PROJECT_NAME} PRIVATE
+    "${CMAKE_CURRENT_BINARY_DIR}/generated"
+)
+
+# PCH.h is mandatory for CommonLibSSE-NG. Applies ONLY to the plugin DLL
+# target - LongwinterEngine and LongwinterTests never see it, which is what
+# keeps them free of the CommonLib dependency.
+target_precompile_headers(${PROJECT_NAME} PRIVATE src/PCH.h)
+
+# ---------------------------------------------------------------------------
+# Copies the DLL to the deploy mod folder after each build. Mirrors the
+# LODESTONE_OUTPUT_FOLDER pattern, but Longwinter is a two-repository project
+# (Docs\DECISIONS.md D001): the artifact MO2 reads lives in the PRIVATE root
+# (..\..\SKSE\Plugins from here - plugin-skse -> longwinter-src -> root), not
+# in this public repository's own SKSE\ folder.
+# ---------------------------------------------------------------------------
+if(NOT DEFINED LONGWINTER_OUTPUT_FOLDER AND DEFINED ENV{LONGWINTER_OUTPUT_FOLDER})
+    set(LONGWINTER_OUTPUT_FOLDER "$ENV{LONGWINTER_OUTPUT_FOLDER}")
+endif()
+
+if(NOT DEFINED LONGWINTER_OUTPUT_FOLDER)
+    set(LONGWINTER_OUTPUT_FOLDER "${CMAKE_CURRENT_SOURCE_DIR}/../../SKSE/Plugins")
+endif()
+
+if(LONGWINTER_OUTPUT_FOLDER)
+    message(STATUS "DLL deploy folder: ${LONGWINTER_OUTPUT_FOLDER}")
+    add_custom_command(
+        TARGET ${PROJECT_NAME}
+        POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${LONGWINTER_OUTPUT_FOLDER}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:${PROJECT_NAME}>" "${LONGWINTER_OUTPUT_FOLDER}"
+        VERBATIM
+    )
+endif()

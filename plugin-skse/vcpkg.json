@@ -1,0 +1,11 @@
+{
+    "name": "longwinter",
+    "version-string": "0.1.0",
+    "description": "Longwinter - survival mod (cold, exposure, shelter, camping) SKSE plugin",
+    "builtin-baseline": "ee12231b20c95013c6638d845d04c91559a1d1ff",
+    "dependencies": [
+        "directxtk",
+        "rapidcsv",
+        "spdlog"
+    ]
+}
