@@ -27,6 +27,17 @@ namespace Longwinter::Mapper
         float volume = 0.0f;
     };
 
+    // Os dois numeros de um grau de abrigo (Fase 3a). O abrigo e termo do
+    // LUGAR, nao do corpo: `fracao` contrai o ambiente em direcao a 0, e
+    // `corte_vento` corta o vento antes de ele chegar a roupa. `raio_metros`
+    // e o quanto o ator pode estar do centro da tenda e ainda estar dentro.
+    struct ShelterValues
+    {
+        float fracao = 0.0f;
+        float corte_vento = 0.0f;
+        float raio_metros = 0.0f;
+    };
+
     struct MapperParams
     {
         // --- Roupa: peso de cada zona do corpo (soma 1.0) ---
@@ -101,6 +112,24 @@ namespace Longwinter::Mapper
         float calor_pequeno = 25.0f;
         float calor_outro = 15.0f;  // vapor dwemer, fendas - a faixa "outro" da semente
         float raio_busca_metros = 15.0f;
+
+        // --- Abrigo (Fase 3a) - os tres graus da instrucao da fase ---
+        // Aritmetica contra a escada (D015/D023), Intermediario, conjunto de
+        // inverno vestido, pior frio vanilla: sem abrigo -79.6, lona -50.0,
+        // viagem -31.1, inverno -15.4. O fogo continua fechando a conta.
+        // O raio sai do ObjectBounds da arte vanilla de cada grau (houseCARL
+        // -dev, Skyrim.esm, 2026-09-24), meia-largura media em metros:
+        // NorTentSmall 135 u = 1.9 m; ImperialTentSmall 164 x 109 u = 2.3 x
+        // 1.6 m; ImperialTentLarge 205 x 290 u = 2.9 x 4.1 m.
+        ShelterValues abrigo_lona{ 0.10f, 0.50f, 2.0f };
+        ShelterValues abrigo_viagem{ 0.18f, 0.75f, 2.0f };
+        ShelterValues abrigo_inverno{ 0.26f, 0.90f, 3.5f };
+
+        // --- Acampamento: a varredura do grupo ao montar (Q21) ---
+        // Seguidor recrutado alem disto nao doa material. 25 m cobre quem
+        // anda atras do jogador e fica bem abaixo de uma celula exterior
+        // (4096 u = 58.5 m); quem ficou na cidade esta muito alem.
+        float grupo_raio_metros = 25.0f;
 
         // --- Tique ---
         float tique_segundos = 3.0f;

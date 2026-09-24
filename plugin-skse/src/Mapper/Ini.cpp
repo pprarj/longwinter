@@ -56,6 +56,9 @@ namespace Longwinter::Mapper
             std::string_view key;
             float MapperParams::* mapper = nullptr;
             float Engine::Thermal::ThermalParams::* thermal = nullptr;
+            // Para campo dentro de struct aninhada (ShelterValues), que
+            // ponteiro-para-membro nao alcanca.
+            float* (*nested)(MapperParams&) = nullptr;
         };
 
         using MP = MapperParams;
@@ -96,6 +99,16 @@ namespace Longwinter::Mapper
             { "Calor", "fPequeno", &MP::calor_pequeno },
             { "Calor", "fOutro", &MP::calor_outro },
             { "Calor", "fRaioBuscaMetros", &MP::raio_busca_metros },
+            { "Abrigo", "fLonaFracao", nullptr, nullptr, [](MP& p) { return &p.abrigo_lona.fracao; } },
+            { "Abrigo", "fLonaCorteVento", nullptr, nullptr, [](MP& p) { return &p.abrigo_lona.corte_vento; } },
+            { "Abrigo", "fLonaRaioMetros", nullptr, nullptr, [](MP& p) { return &p.abrigo_lona.raio_metros; } },
+            { "Abrigo", "fViagemFracao", nullptr, nullptr, [](MP& p) { return &p.abrigo_viagem.fracao; } },
+            { "Abrigo", "fViagemCorteVento", nullptr, nullptr, [](MP& p) { return &p.abrigo_viagem.corte_vento; } },
+            { "Abrigo", "fViagemRaioMetros", nullptr, nullptr, [](MP& p) { return &p.abrigo_viagem.raio_metros; } },
+            { "Abrigo", "fInvernoFracao", nullptr, nullptr, [](MP& p) { return &p.abrigo_inverno.fracao; } },
+            { "Abrigo", "fInvernoCorteVento", nullptr, nullptr, [](MP& p) { return &p.abrigo_inverno.corte_vento; } },
+            { "Abrigo", "fInvernoRaioMetros", nullptr, nullptr, [](MP& p) { return &p.abrigo_inverno.raio_metros; } },
+            { "Acampamento", "fGrupoRaioMetros", &MP::grupo_raio_metros },
             { "Tique", "fSegundos", &MP::tique_segundos },
             { "Tique", "fDeltaMaximo", &MP::tique_delta_maximo },
             { "Modelo", "fTaxaEsfriar", nullptr, &TP::taxa_esfriar },
@@ -206,7 +219,9 @@ namespace Longwinter::Mapper
                 ++result.rejected;
                 continue;
             }
-            if (binding.mapper) {
+            if (binding.nested) {
+                *binding.nested(mapper) = *value;
+            } else if (binding.mapper) {
                 mapper.*binding.mapper = *value;
             } else {
                 thermal.*binding.thermal = *value;

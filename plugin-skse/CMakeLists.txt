@@ -86,6 +86,7 @@ add_library(LongwinterMapper STATIC
     src/Mapper/Ini.cpp
     src/Mapper/Assemble.cpp
     src/Mapper/Dump.cpp
+    src/Mapper/Camp.cpp
 )
 target_compile_features(LongwinterMapper PUBLIC cxx_std_23)
 target_link_libraries(LongwinterMapper PUBLIC LongwinterEngine)
@@ -111,6 +112,7 @@ add_executable(LongwinterTests
     tests/test_mapper_cell.cpp
     tests/test_mapper_body.cpp
     tests/test_mapper_heat_ini.cpp
+    tests/test_mapper_camp.cpp
 )
 target_link_libraries(LongwinterTests PRIVATE LongwinterMapper)
 # The shipped INI template, so a test can hold it and the binding table in

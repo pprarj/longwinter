@@ -21,10 +21,17 @@ namespace Longwinter::Mapper
 
         const float dt = std::clamp(std::isfinite(delta_seconds) ? delta_seconds : 0.0f, 0.0f, mapper.tique_delta_maximo);
 
-        // --- Ambiente: derivado, e depois pelo estado da celula ---
+        // --- Ambiente: derivado, depois pelo estado da celula, e por fim o
+        // abrigo em que o ator esta (Fase 3a). O abrigo e do ator, nao da
+        // celula: entra DEPOIS do estado por celula, para uma tenda montada
+        // nao esquentar a celula inteira para quem esta fora dela ---
         out.cell = DeriveCellClimate(harvest.cell, mapper);
-        in.ambient_temp = cells.Update(harvest.cell.cell_id, out.cell.ambient_temp, dt, mapper);
-        in.wind_raw = out.cell.wind_raw;
+        CellClimate place = out.cell;
+        place.ambient_temp = cells.Update(harvest.cell.cell_id, out.cell.ambient_temp, dt, mapper);
+        out.shelter = ResolveShelter(harvest.shelters, mapper);
+        out.sheltered = ApplyShelter(place, ShelterValuesOf(out.shelter, mapper));
+        in.ambient_temp = out.sheltered.ambient_temp;
+        in.wind_raw = out.sheltered.wind_raw;
 
         // --- Roupa ---
         out.clothing = MapClothing(harvest.clothing, mapper);

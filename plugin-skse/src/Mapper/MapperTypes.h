@@ -100,6 +100,11 @@ namespace Longwinter::Mapper
         float ambient_temp = 0.0f;
         float wind_raw = 0.0f;
         CellSource source = CellSource::InteriorDefault;
+        // O abrigo aplicado sobre o lugar (Fase 3a, Camp.h). 0 e 0 = sem
+        // abrigo; ficam aqui para o log e para o teste, e NAO chegam ao
+        // ThermalInput - o nucleo so ve o ambiente e o vento ja abrigados.
+        float shelter_fraction = 0.0f;
+        float shelter_wind_cut = 0.0f;
     };
 
     struct ClothingTotals

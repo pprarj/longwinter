@@ -89,6 +89,11 @@ namespace Longwinter::Mapper
         std::format_to(out, " region_share={:.3f} climate_share={:.3f}",
             harvest.cell.has_region_weather ? harvest.cell.region_snow_share : -1.0f,
             harvest.cell.has_climate_weather ? harvest.cell.climate_snow_share : -1.0f);
+        // O abrigo (Fase 3a): o grau, os dois numeros aplicados, e o lugar
+        // que sobrou - se o harness nao ve o abrigo, nao testa o abrigo.
+        std::format_to(out, " shelter={} shelter_fraction={:.3f} shelter_wind_cut={:.3f} sheltered_ambient={:.2f} shelters_near={}",
+            ToString(assembled.shelter), assembled.sheltered.shelter_fraction, assembled.sheltered.shelter_wind_cut,
+            assembled.sheltered.ambient_temp, harvest.shelters.size());
         std::format_to(out, " w_snow={:d} w_rain={:d} w_pleasant={:d} w_wind={:.3f} hour={:.2f}",
             harvest.cell.weather_snow, harvest.cell.weather_rain, harvest.cell.weather_pleasant,
             harvest.cell.weather_wind_speed, harvest.cell.game_hour);

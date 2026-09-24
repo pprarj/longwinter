@@ -12,6 +12,7 @@
 #include "Engine/Thermal/ThermalOutput.h"
 #include "Engine/Thermal/ThermalParams.h"
 #include "Mapper/Body.h"
+#include "Mapper/Camp.h"
 #include "Mapper/CellClimate.h"
 #include "Mapper/Clothing.h"
 #include "Mapper/HeatSeed.h"
@@ -27,6 +28,7 @@ namespace Longwinter::Mapper
         CellSnapshot cell;
         std::vector<ClothingPiece> clothing;
         std::vector<NearbyHeat> heat;
+        std::vector<NearbyShelter> shelters; // Fase 3a: abrigos no alcance
         ActivityState activity;
         std::string race_editor_id;
         bool has_vampire_keyword = false;
@@ -46,7 +48,9 @@ namespace Longwinter::Mapper
     struct Assembled
     {
         Engine::Thermal::ThermalInput input;
-        CellClimate cell;          // a derivada, antes do estado por celula
+        CellClimate cell;          // a derivada, antes do estado por celula e do abrigo
+        ShelterGrade shelter = ShelterGrade::None; // o abrigo aplicado neste tique
+        CellClimate sheltered;     // o lugar que o nucleo recebeu: estado + abrigo
         ClothingTotals clothing;
     };
 
