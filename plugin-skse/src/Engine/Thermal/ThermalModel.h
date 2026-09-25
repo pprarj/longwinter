@@ -29,4 +29,11 @@ namespace Longwinter::Engine::Thermal
     // teste isolado; `Tick` a usa internamente como parcela de
     // Calor_recebido.
     float SumHeatSources(const ThermalHeatSources& sources, const ThermalParams& params);
+
+    // Fase 3b (D054): os parametros de um tique DESCANSADO. O descanso nao
+    // e um termo novo da equacao - ele muda dois termos que o nucleo ja
+    // calcula: a taxa de aquecer, so do lado frio (`prev_body_temp` < 0), e
+    // o acumulo da divida. Nem a curva da divida nem o decaimento mudam.
+    // Bonus negativo ou NaN conta 0; reducao fica em [0, 1].
+    ThermalParams RestedParams(const ThermalParams& params, float prev_body_temp);
 }

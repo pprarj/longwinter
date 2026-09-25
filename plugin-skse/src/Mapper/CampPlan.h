@@ -53,6 +53,7 @@ namespace Longwinter::Mapper
         StationKind station;      // so Station
         bool permanent;           // Tent sempre true
         float weight;
+        float comfort;            // Fase 3b: o que soma a duracao do descanso
     };
 
     std::span<const CampCatalogEntry> CampCatalog();

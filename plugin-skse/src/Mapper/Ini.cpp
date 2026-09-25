@@ -123,6 +123,9 @@ namespace Longwinter::Mapper
             { "Acampamento", "fEstacaoFolgaMetros", &MP::acampamento_estacao_folga_metros },
             { "Acampamento", "fEstacaoPassoMetros", &MP::acampamento_estacao_passo_metros },
             { "Acampamento", "fSemTendaMetros", &MP::acampamento_sem_tenda_metros },
+            { "Acampamento", "fConfortoFogueira", &MP::conforto_fogueira },
+            { "Acampamento", "fSegundosPorPontoConforto", &MP::segundos_por_ponto_de_conforto },
+            { "Acampamento", "fDescansoGanho", &MP::descanso_ganho_por_segundo },
             { "Tique", "fSegundos", &MP::tique_segundos },
             { "Tique", "fDeltaMaximo", &MP::tique_delta_maximo },
             { "Modelo", "fTaxaEsfriar", nullptr, &TP::taxa_esfriar },
@@ -134,6 +137,8 @@ namespace Longwinter::Mapper
             { "Modelo", "fDividaAcumulo", nullptr, &TP::divida_acumulo_por_grau_segundo },
             { "Modelo", "fDividaDecaimento", nullptr, &TP::divida_decaimento_por_segundo },
             { "Modelo", "fCalorQuedaPorDistancia", nullptr, &TP::calor_queda_por_distancia },
+            { "Modelo", "fDescansoBonusAquecer", nullptr, &TP::descanso_bonus_aquecer },
+            { "Modelo", "fDescansoReducaoDivida", nullptr, &TP::descanso_reducao_divida },
         };
     }
 

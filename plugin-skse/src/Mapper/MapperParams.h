@@ -208,6 +208,24 @@ namespace Longwinter::Mapper
         float acampamento_estacao_passo_metros = 1.5f;
         float acampamento_sem_tenda_metros = 1.5f;
 
+        // --- Conforto e descanso (Fase 3b, D052 e D055) ---
+        // A fogueira vanilla soma isto ao conforto quando ha tenda nossa no
+        // raio do acampamento. 3 = o mesmo que a panela: e o que se cozinha
+        // nela, e fogo aceso e o marco de acampar.
+        float conforto_fogueira = 3.0f;
+        // Segundos DE JOGO de descanso por ponto de conforto. O descanso e
+        // conforto * isto, um produto e mais nada (sem curva - Q20 pede que
+        // o jogador estime de cabeca). 180 = 3 min de jogo por ponto: o
+        // acampamento completo (tenda Especial Forrada 9 + as quatro
+        // estacoes 8 + fogueira 3 = 20) da 1 hora de jogo; so a tenda
+        // Basica Encerada (4) da 12 min.
+        float segundos_por_ponto_de_conforto = 180.0f;
+        // Quanto o descanso cresce por segundo passado no acampamento, em
+        // segundos do efeito, LIQUIDO (ja descontado o relogio do efeito).
+        // 1 = o acampamento completo enche em cerca de 3 min reais, na
+        // escala de tempo padrao (20).
+        float descanso_ganho_por_segundo = 1.0f;
+
         // --- Tique ---
         float tique_segundos = 3.0f;
         float tique_delta_maximo = 30.0f; // engasgo maior que isto conta como isto

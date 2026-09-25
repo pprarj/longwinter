@@ -40,6 +40,20 @@ namespace Longwinter::Engine::Thermal
         return total;
     }
 
+    ThermalParams RestedParams(const ThermalParams& params, float prev_body_temp)
+    {
+        ThermalParams out = params;
+        const float bonus = std::max(0.0f, SanitizeFinite(params.descanso_bonus_aquecer, 0.0f));
+        const float reducao = Clamp(SanitizeFinite(params.descanso_reducao_divida, 0.0f), 0.0f, 1.0f);
+        // So do lado frio: do lado quente, aquecer mais rapido e superaquecer
+        // mais rapido, e o descanso nao pode piorar o B001.
+        if (SanitizeFinite(prev_body_temp, 0.0f) < 0.0f) {
+            out.taxa_aquecer = params.taxa_aquecer * (1.0f + bonus);
+        }
+        out.divida_acumulo_por_grau_segundo = params.divida_acumulo_por_grau_segundo * (1.0f - reducao);
+        return out;
+    }
+
     VolumePenalty ComputeVolumePenalty(float volume, const ThermalParams& params)
     {
         const float safe_volume = std::max(0.0f, SanitizeFinite(volume, 0.0f));

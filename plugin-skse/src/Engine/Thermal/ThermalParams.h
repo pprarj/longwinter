@@ -61,5 +61,18 @@ namespace Longwinter::Engine::Thermal
         // antigo - perto do fogo as duas curvas quase coincidem, e longe a
         // nova morre (Medium a 13.7 m: 3.85 contra 16.88).
         float calor_queda_por_distancia = 0.05f;
+
+        // --- Descanso (Fase 3b, D054) - o que o descanso FAZ ---
+
+        // Com descanso, a taxa de aquecer vale taxa_aquecer * (1 + isto) -
+        // SO do lado frio (T_corpo anterior < 0). Do lado quente, aquecer
+        // mais rapido seria superaquecer mais rapido, e o descanso nao pode
+        // piorar o B001. 0.5 = sair da Hipotermia em cerca de dois tercos dos
+        // tiques.
+        float descanso_bonus_aquecer = 0.5f;
+
+        // Com descanso, o acumulo da divida de exposicao vale o de sempre *
+        // (1 - isto). O decaimento nao muda. 0.5 = metade.
+        float descanso_reducao_divida = 0.5f;
     };
 }

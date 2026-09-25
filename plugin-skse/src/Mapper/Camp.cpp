@@ -173,6 +173,15 @@ namespace Longwinter::Mapper
         return best;
     }
 
+    float ComfortSum(const std::vector<CampPiece>& mounted)
+    {
+        float total = 0.0f;
+        for (const auto& piece : mounted) {
+            total += (std::max)(0.0f, Finite(piece.comfort));
+        }
+        return total;
+    }
+
     StrikeResult StrikeCamp(const std::vector<CampPiece>& mounted)
     {
         StrikeResult out;

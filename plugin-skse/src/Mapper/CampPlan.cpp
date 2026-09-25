@@ -113,6 +113,7 @@ namespace Longwinter::Mapper
         }
         piece.permanent = entry.permanent;
         piece.weight = entry.weight;
+        piece.comfort = entry.comfort;
         return piece;
     }
 

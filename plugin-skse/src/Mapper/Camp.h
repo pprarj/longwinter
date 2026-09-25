@@ -115,6 +115,7 @@ namespace Longwinter::Mapper
         Shelter shelter;                           // so Tent
         bool permanent = false;                    // so Station decide
         float weight = 0.0f;                       // do record
+        float comfort = 0.0f;                      // Fase 3b: soma, nao melhor
     };
 
     // Tenda sempre; fogueira nunca; estacao conforme a versao. A regra e do
@@ -132,6 +133,12 @@ namespace Longwinter::Mapper
     // O abrigo do acampamento montado: o melhor grau, nao a soma; no empate
     // de grau, o primeiro montado.
     Shelter BestShelter(const std::vector<CampPiece>& mounted);
+
+    // Fase 3b: o conforto do acampamento montado e a SOMA de todas as
+    // pecas - o contrario do abrigo, que e o melhor. O abrigo responde "o
+    // lugar esta ruim?"; o conforto, "voce se estabeleceu?". Conforto
+    // negativo ou NaN conta 0.
+    float ComfortSum(const std::vector<CampPiece>& mounted);
 
     // Levantar o acampamento: o reutilizavel volta ao fardo, o descartavel
     // fica no chao (a fogueira e a estacao de uma vez so).
