@@ -2,6 +2,7 @@
 
 #include "Mapper/HeatSeed.h"
 #include "Runtime/Camp.h"
+#include "Runtime/Magic.h"
 
 #include <algorithm>
 #include <cmath>
@@ -214,7 +215,8 @@ namespace Longwinter::Runtime
     }
 
     void Reader::ReadHeat(RE::Actor* actor, const Mapper::MapperParams& params, std::vector<Mapper::NearbyHeat>& out,
-        std::vector<Mapper::NearbyShelter>& shelters, std::vector<Mapper::PlacedPiece>& camp_pieces, float& campfire_distance)
+        std::vector<Mapper::NearbyShelter>& shelters, std::vector<Mapper::PlacedPiece>& camp_pieces,
+        std::vector<Mapper::ConjuredPiece>& conjured, float& campfire_distance)
     {
         // Uma varredura so para calor, abrigo e acampamento (Fases 3a e 3b): a
         // peca montada e achada pelo base form, que e do Longwinter_Core.esp -
@@ -223,6 +225,9 @@ namespace Longwinter::Runtime
         auto* tes = RE::TES::GetSingleton();
         const auto& tents = Camp::TentBases();
         const auto& placed = Camp::PlacedLocals();
+        // Fase 5: the conjured tents, by their own bases (D099). They also
+        // shelter, through `tents`; this list is only for the rest (D101).
+        const auto& conjured_bases = Camp::ConjuredBases();
         if (!tes || (_seed.empty() && placed.empty())) {
             return;
         }
@@ -245,6 +250,8 @@ namespace Longwinter::Runtime
             const float distance = origin.GetDistance(ref->GetPosition());
             if (const auto piece = placed.find(id); piece != placed.end()) {
                 camp_pieces.push_back({ piece->second, distance });
+            } else if (const auto spell = conjured_bases.find(id); spell != conjured_bases.end()) {
+                conjured.push_back({ spell->second, distance });
             }
             if (campfire != 0 && id == campfire && (campfire_distance < 0.0f || distance < campfire_distance)) {
                 campfire_distance = distance;
@@ -306,7 +313,9 @@ namespace Longwinter::Runtime
         Mapper::Harvest harvest;
         ReadCell(actor, harvest.cell);
         ReadClothing(actor, harvest.clothing);
-        ReadHeat(actor, params, harvest.heat, harvest.shelters, harvest.camp_pieces, harvest.campfire_distance_units);
+        ReadHeat(actor, params, harvest.heat, harvest.shelters, harvest.camp_pieces, harvest.conjured,
+            harvest.campfire_distance_units);
+        harvest.magic = Magic::ReadActive(actor);
 
         if (RE::ActorState* state = actor->AsActorState()) {
             harvest.activity.sprinting = state->IsSprinting();

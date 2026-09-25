@@ -38,6 +38,17 @@ namespace Longwinter::Mapper
         bool campfire_in_radius,
         const MapperParams& params);
 
+    // Fase 5 (D101): the greater conjured camp rests like a camp. A conjured
+    // Maior tent in the radius makes a camp and adds `magia_conforto_maior`,
+    // once however many there are; the Menor has no bed and adds nothing
+    // (Q47). It comes in its OWN list, never as a PlacedPiece: the camp
+    // catalog is what breaking camp reads, and it hands back a kit for every
+    // piece it recognizes.
+    CampComfort ResolveCampComfort(const std::vector<PlacedPiece>& placed,
+        const std::vector<ConjuredPiece>& conjured,
+        bool campfire_in_radius,
+        const MapperParams& params);
+
     // O teto do descanso, em segundos de efeito: conforto *
     // segundos_por_ponto_de_conforto / escala de tempo. Escala nao positiva
     // ou NaN usa 20, o padrao do jogo.

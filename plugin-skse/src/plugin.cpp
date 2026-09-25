@@ -9,6 +9,7 @@
 #include "Runtime/Camp.h"
 #include "Runtime/Config.h"
 #include "Runtime/Consequences.h"
+#include "Runtime/Magic.h"
 #include "Runtime/Reader.h"
 #include "Runtime/Rest.h"
 #include "Runtime/Tick.h"
@@ -55,6 +56,7 @@ namespace
             Longwinter::Runtime::Camp::Initialize();
             Longwinter::Runtime::Rest::Initialize();
             Longwinter::Runtime::Consequences::Initialize();
+            Longwinter::Runtime::Magic::Initialize();
             break;
         case SKSE::MessagingInterface::kPreLoadGame:
             Longwinter::Runtime::Tick::Disarm();

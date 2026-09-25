@@ -23,3 +23,15 @@
 #define LW_GLOB_LEDGER_WEAPON_LEFT 0x852
 #define LW_GLOB_LEDGER_BOW 0x853
 #define LW_GLOB_LEDGER_SPEED_REFRESH 0x854
+
+// As magias (Fase 5): o estado do abrigo conjurado que sobrevive ao save
+// (D079, D099) - a hora de jogo da colocacao e os 24 bits baixos do FormID
+// de cada referencia criada. Um float tem 24 bits de mantissa, entao um
+// inteiro ate 2^24 passa por ele EXATO; nao troque por outro formato.
+#define LW_GLOB_CONJURED_MENOR_AT 0x87C
+#define LW_GLOB_CONJURED_MENOR_TENT 0x87D
+#define LW_GLOB_CONJURED_MAIOR_AT 0x87E
+#define LW_GLOB_CONJURED_MAIOR_TENT 0x87F
+#define LW_GLOB_CONJURED_MAIOR_BED 0x880
+#define LW_GLOB_CONJURED_MAIOR_FIRE 0x881
+#define LW_CONJURED_BEDROLL 0x87B

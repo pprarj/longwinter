@@ -257,6 +257,13 @@ namespace Longwinter::Mapper
         // than a night (kGreaterShelterMinimumHours, Magic.h).
         float magia_abrigo_menor_horas = 2.0f;
         float magia_abrigo_maior_horas = 8.0f;
+        // Comfort of the greater conjured camp - it rests like a camp (D101).
+        // 8 = the tent it looks like, the Especial Encerada; its vanilla
+        // campfire adds conforto_fogueira on top, as in any camp. A whole
+        // built camp gives 20. THIS NUMBER IS THE TENSION, not a detail: at
+        // 20 a mage skips the camping system - weight, inventory, materials -
+        // entirely, and the author calibrates it with the game in front.
+        float magia_conforto_maior = 8.0f;
 
         // --- Tique ---
         float tique_segundos = 3.0f;

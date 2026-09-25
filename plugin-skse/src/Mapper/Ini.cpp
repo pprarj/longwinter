@@ -141,6 +141,7 @@ namespace Longwinter::Mapper
             { "Magia", "fBebida", &MP::magia_bebida },
             { "Magia", "fAbrigoMenorHoras", &MP::magia_abrigo_menor_horas },
             { "Magia", "fAbrigoMaiorHoras", &MP::magia_abrigo_maior_horas },
+            { "Magia", "fConfortoMaior", &MP::magia_conforto_maior },
             { "Tique", "fSegundos", &MP::tique_segundos },
             { "Tique", "fDeltaMaximo", &MP::tique_delta_maximo },
             { "Modelo", "fTaxaEsfriar", nullptr, &TP::taxa_esfriar },

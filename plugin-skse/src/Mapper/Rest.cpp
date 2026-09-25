@@ -26,7 +26,22 @@ namespace Longwinter::Mapper
         bool campfire_in_radius,
         const MapperParams& params)
     {
+        return ResolveCampComfort(placed, {}, campfire_in_radius, params);
+    }
+
+    CampComfort ResolveCampComfort(const std::vector<PlacedPiece>& placed,
+        const std::vector<ConjuredPiece>& conjured,
+        bool campfire_in_radius,
+        const MapperParams& params)
+    {
         const float radius = params.acampamento_raio_metros * kUnitsPerMeter;
+        bool conjured_camp = false;
+        for (const auto& item : conjured) {
+            if (item.kind == ConjuredShelter::Maior && std::isfinite(item.distance_units)
+                && std::abs(item.distance_units) <= radius) {
+                conjured_camp = true;
+            }
+        }
         std::vector<CampPiece> mounted;
         bool tent = false;
         for (const auto& item : placed) {
@@ -42,12 +57,12 @@ namespace Longwinter::Mapper
         }
 
         CampComfort out;
-        if (!tent) {
+        if (!tent && !conjured_camp) {
             return out;
         }
         out.in_camp = true;
-        out.pieces = static_cast<int>(mounted.size());
-        out.comfort = ComfortSum(mounted);
+        out.pieces = static_cast<int>(mounted.size()) + (conjured_camp ? 1 : 0);
+        out.comfort = ComfortSum(mounted) + (conjured_camp ? NonNegative(params.magia_conforto_maior) : 0.0f);
         if (campfire_in_radius) {
             out.campfire = true;
             out.comfort += NonNegative(params.conforto_fogueira);

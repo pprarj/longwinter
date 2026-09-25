@@ -5,8 +5,10 @@
 #include "Runtime/Reader.h"
 #include "Runtime/Tick.h"
 
+#include <array>
 #include <cmath>
 #include <format>
+#include <limits>
 #include <vector>
 
 namespace Longwinter::Runtime::Camp
@@ -35,6 +37,21 @@ namespace Longwinter::Runtime::Camp
             RE::SpellItem* power_break = nullptr;
             std::string last_order;
             bool order_primed = false;
+
+            // Fase 5: the conjured shelters, by kind (the index is the kind).
+            struct Conjured
+            {
+                const Mapper::ConjuredShelterEntry* entry = nullptr;
+                RE::TESBoundObject* tent = nullptr;
+                RE::TESBoundObject* bed = nullptr;
+                RE::TESGlobal* placed_at = nullptr;
+                RE::TESGlobal* tent_ref = nullptr;
+                RE::TESGlobal* bed_ref = nullptr;
+                RE::TESGlobal* fire_ref = nullptr;
+                bool ready = false;
+            };
+            std::array<Conjured, 2> conjured{};
+            std::unordered_map<RE::FormID, Mapper::ConjuredShelter> conjured_bases;
         };
 
         Forms& F()
@@ -172,6 +189,70 @@ namespace Longwinter::Runtime::Camp
             }
             spdlog::warn("CAMP kit refused order='{}' reason=unknown_or_unresolved", order);
         }
+
+        Forms::Conjured& ConjuredOf(Mapper::ConjuredShelter kind)
+        {
+            return F().conjured[static_cast<std::size_t>(kind)];
+        }
+
+        // A created reference is 0xFF000000 plus 24 bits, and the GLOB keeps
+        // the 24 bits: a float has a 24-bit mantissa, so every integer up to
+        // 2^24 passes through it EXACTLY. Do not change the format to
+        // something that looks safer - it is exact, and a GLOB is what the
+        // save carries without a co-save (D071, D079).
+        constexpr RE::FormID kCreatedRefPrefix = 0xFF000000;
+
+        float StoreRef(const RE::TESObjectREFR* ref)
+        {
+            if (!ref || (ref->GetFormID() & 0xFF000000) != kCreatedRefPrefix) {
+                return 0.0f;
+            }
+            return static_cast<float>(ref->GetFormID() & 0x00FFFFFF);
+        }
+
+        RE::TESObjectREFR* LoadRef(const RE::TESGlobal* global)
+        {
+            if (!global || !std::isfinite(global->value) || global->value < 1.0f || global->value > 16777215.0f) {
+                return nullptr;
+            }
+            const auto low = static_cast<RE::FormID>(global->value);
+            return RE::TESForm::LookupByID<RE::TESObjectREFR>(kCreatedRefPrefix | low);
+        }
+
+        void SetGlobal(RE::TESGlobal* global, float value)
+        {
+            if (global) {
+                global->value = value;
+            }
+        }
+
+        float HoursPassed()
+        {
+            const RE::Calendar* calendar = RE::Calendar::GetSingleton();
+            return calendar ? calendar->GetHoursPassed() : std::numeric_limits<float>::quiet_NaN();
+        }
+
+        // Deletes what the GLOBs point at, and clears them. Returns how many
+        // references it found.
+        int RemoveConjured(Mapper::ConjuredShelter kind, const char* reason)
+        {
+            auto& c = ConjuredOf(kind);
+            if (!c.ready) {
+                return 0;
+            }
+            int removed = 0;
+            for (RE::TESGlobal* global : { c.tent_ref, c.bed_ref, c.fire_ref }) {
+                if (RE::TESObjectREFR* ref = LoadRef(global)) {
+                    ref->Disable();
+                    ref->SetDelete(true);
+                    ++removed;
+                }
+                SetGlobal(global, 0.0f);
+            }
+            SetGlobal(c.placed_at, 0.0f);
+            spdlog::info("MAGIC shelter removed kind={} reason={} refs={}", Mapper::ToString(kind), reason, removed);
+            return removed;
+        }
     }
 
     const std::unordered_map<RE::FormID, Mapper::Shelter>& TentBases()
@@ -188,6 +269,77 @@ namespace Longwinter::Runtime::Camp
     {
         const auto* campfire = F().campfire;
         return campfire ? campfire->GetFormID() : 0;
+    }
+
+    const std::unordered_map<RE::FormID, Mapper::ConjuredShelter>& ConjuredBases()
+    {
+        return F().conjured_bases;
+    }
+
+    void ConjureShelter(RE::PlayerCharacter* player, Mapper::ConjuredShelter kind, const char* source)
+    {
+        auto& c = ConjuredOf(kind);
+        if (!player || !c.ready || !F().campfire) {
+            spdlog::info("MAGIC shelter refused kind={} source={} reason=forms_missing", Mapper::ToString(kind), source);
+            return;
+        }
+        const RE::TESObjectCELL* cell = player->GetParentCell();
+        if (!cell || cell->IsInteriorCell()) {
+            spdlog::info("MAGIC shelter refused kind={} source={} reason=interior", Mapper::ToString(kind), source);
+            Notify("You cannot conjure a shelter indoors.");
+            return;
+        }
+        const float now = HoursPassed();
+        if (!std::isfinite(now)) {
+            spdlog::info("MAGIC shelter refused kind={} source={} reason=no_calendar", Mapper::ToString(kind), source);
+            return;
+        }
+        // One of each kind at a time: casting again moves it here.
+        RemoveConjured(kind, "recast");
+
+        const auto& mapper = Config::Get().Mapper();
+        const float heading = player->GetAngleZ();
+        const Mapper::Shelter shelter{ c.entry->grade, c.entry->material };
+        // Persistent, all of them: the deadline can fall with the player far
+        // away, and the GLOB finds the reference by id only if it persists.
+        RE::TESObjectREFR* tent = Place(player, c.tent, Mapper::PlaceTent(heading), true);
+        if (!tent) {
+            spdlog::warn("MAGIC shelter refused kind={} source={} reason=place_failed", Mapper::ToString(kind), source);
+            return;
+        }
+        RE::TESObjectREFR* bed = c.bed ? Place(player, c.bed, Mapper::PlaceTent(heading), true) : nullptr;
+        RE::TESObjectREFR* fire = c.entry->campfire
+            ? Place(player, F().campfire, Mapper::PlaceCampfire(heading, shelter, mapper), true) : nullptr;
+
+        SetGlobal(c.tent_ref, StoreRef(tent));
+        SetGlobal(c.bed_ref, StoreRef(bed));
+        SetGlobal(c.fire_ref, StoreRef(fire));
+        SetGlobal(c.placed_at, now);
+        spdlog::info("MAGIC shelter conjured kind={} source={} tent={:08X} bed={:08X} fire={:08X} at_hours={:.3f} lasts_hours={:.2f}",
+            Mapper::ToString(kind), source, tent->GetFormID(), bed ? bed->GetFormID() : 0, fire ? fire->GetFormID() : 0, now,
+            Mapper::ConjuredShelterHours(kind, mapper));
+        Notify(kind == Mapper::ConjuredShelter::Maior ? "You conjure a camp." : "You conjure a shelter.");
+    }
+
+    void UpdateConjured()
+    {
+        const auto& mapper = Config::Get().Mapper();
+        for (const Mapper::ConjuredShelter kind : { Mapper::ConjuredShelter::Menor, Mapper::ConjuredShelter::Maior }) {
+            const auto& c = ConjuredOf(kind);
+            if (!c.ready || !c.tent_ref || c.tent_ref->value < 1.0f) {
+                continue; // nothing conjured
+            }
+            const float now = HoursPassed();
+            if (!std::isfinite(now)) {
+                continue; // no clock this tick is not a deadline
+            }
+            if (Mapper::ConjuredShelterExpired(kind, c.placed_at->value, now, mapper)) {
+                spdlog::info("MAGIC shelter expired kind={} placed_hours={:.3f} now_hours={:.3f}", Mapper::ToString(kind),
+                    c.placed_at->value, now);
+                RemoveConjured(kind, "expired");
+                Notify(kind == Mapper::ConjuredShelter::Maior ? "Your conjured camp fades." : "Your conjured shelter fades.");
+            }
+        }
     }
 
     class SpellCastSink final : public RE::BSTEventSink<RE::TESSpellCastEvent>
@@ -264,6 +416,36 @@ namespace Longwinter::Runtime::Camp
                 forms.tent_bases[placed->GetFormID()] = { entry.grade, entry.material };
             }
         }
+        // Fase 5: the conjured shelters. Their tents go into tent_bases -
+        // they shelter like any tent - and into conjured_bases for the rest;
+        // NEVER into placed_local_by_id, which breaking camp reads (D099).
+        int conjured_missing = 0;
+        for (const auto& entry : Mapper::ConjuredShelterCatalog()) {
+            auto& c = forms.conjured[static_cast<std::size_t>(entry.kind)];
+            const auto global = [handler](std::uint32_t local) -> RE::TESGlobal* {
+                return local ? handler->LookupForm<RE::TESGlobal>(local, LW_CORE_PLUGIN_NAME) : nullptr;
+            };
+            c.entry = &entry;
+            c.tent = bound(entry.tent_local, LW_CORE_PLUGIN_NAME);
+            c.bed = entry.bed_local ? bound(entry.bed_local, LW_CORE_PLUGIN_NAME) : nullptr;
+            c.placed_at = global(entry.glob_placed_at);
+            c.tent_ref = global(entry.glob_tent);
+            c.bed_ref = global(entry.glob_bed);
+            c.fire_ref = global(entry.glob_fire);
+            c.ready = c.tent && c.placed_at && c.tent_ref && (entry.bed_local == 0 || (c.bed && c.bed_ref))
+                && (!entry.campfire || c.fire_ref);
+            if (!c.ready) {
+                ++conjured_missing;
+                spdlog::warn("Camp: conjured {} (tent {:03X}) not resolved in {}.", Mapper::ToString(entry.kind),
+                    entry.tent_local, LW_CORE_PLUGIN_NAME);
+                continue;
+            }
+            forms.tent_bases[c.tent->GetFormID()] = { entry.grade, entry.material };
+            forms.conjured_bases[c.tent->GetFormID()] = entry.kind;
+        }
+        spdlog::info("Camp: {} of {} conjured shelters resolved.", Mapper::ConjuredShelterCatalog().size() - conjured_missing,
+            Mapper::ConjuredShelterCatalog().size());
+
         forms.firewood = bound(kFirewood01, "Skyrim.esm");
         forms.campfire = bound(kCampfireLandBurning, "Skyrim.esm");
         forms.power_pitch = handler->LookupForm<RE::SpellItem>(LW_CAMP_POWER_PITCH, LW_CAMP_PLUGIN_NAME);

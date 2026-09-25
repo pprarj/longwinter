@@ -104,6 +104,7 @@ add_library(LongwinterMapper STATIC
     src/Mapper/CampPlan.cpp
     src/Mapper/Rest.cpp
     src/Mapper/Magic.cpp
+    src/Mapper/MagicCatalog.cpp
 )
 target_compile_features(LongwinterMapper PUBLIC cxx_std_23)
 target_link_libraries(LongwinterMapper PUBLIC LongwinterEngine LongwinterApply)
@@ -135,6 +136,7 @@ add_executable(LongwinterTests
     tests/test_mapper_camp_plan.cpp
     tests/test_rest.cpp
     tests/test_mapper_magic.cpp
+    tests/test_mapper_magic_catalog.cpp
     tests/test_apply_axes.cpp
     tests/test_apply_consequences.cpp
     tests/test_apply_debt.cpp
@@ -180,6 +182,7 @@ add_commonlibsse_plugin(
         src/Runtime/Camp.cpp
         src/Runtime/Config.cpp
         src/Runtime/Consequences.cpp
+        src/Runtime/Magic.cpp
         src/Runtime/Reader.cpp
         src/Runtime/Rest.cpp
         src/Runtime/Tick.cpp
@@ -190,6 +193,37 @@ target_compile_features(${PROJECT_NAME} PRIVATE cxx_std_23)
 target_link_libraries(${PROJECT_NAME} PRIVATE
     LongwinterMapper
 )
+
+# ---------------------------------------------------------------------------
+# Reproducible build of the shipped DLL (Docs\DECISIONS.md D102; the sibling
+# Soul Ledger measured the mechanism first, its D051).
+#
+# Without /Brepro the linker stamps the wall clock into the PE TimeDateStamp -
+# once in the COFF header and once more in the IMAGE_DEBUG_DIRECTORY entry
+# that mirrors it. Soul Ledger's D051 measured exactly that: two clean builds
+# of identical source differed by 4 bytes out of 724992, every one of them
+# timestamp, which is enough to break any comparison by hash.
+#
+# /Brepro replaces the timestamp with a deterministic value derived from the
+# link inputs, so rebuilding a given commit reproduces the same bytes. Two
+# reasons, and they are independent:
+#
+#  - IDENTITY: a hash names the code again, not a build event. This project
+#    had three different binaries called 0.2.2; with this line, "this DLL came
+#    from this commit" is checkable.
+#  - DEVELOPMENT COST, every day: the deploy below is copy_if_different, and
+#    without this line the bytes ALWAYS differ, so every build - even one that
+#    changed nothing - rewrites the DLL the game loads. With the game running
+#    that fails on a locked file; with another session measuring in game it
+#    swaps the binary under the measurement in silence. With it, a build that
+#    changed nothing copies nothing.
+#
+# Applied only to the plugin DLL: it is the distributed artifact. The test
+# executable never ships and nobody compares its hash.
+# ---------------------------------------------------------------------------
+if(MSVC)
+    target_link_options(${PROJECT_NAME} PRIVATE "/Brepro")
+endif()
 
 # Where the generated Version.h is found by #include "Version.h".
 target_include_directories(${PROJECT_NAME} PRIVATE

@@ -106,6 +106,16 @@ namespace Longwinter::Mapper
 
     const char* ToString(ConjuredShelter kind);
 
+    // A conjured tent near the actor. The reader finds it by the conjured
+    // base, which is its own - never through the camp catalog: breaking camp
+    // reads that catalog and hands a kit back for every piece it recognizes,
+    // and a conjured tent recognized there would print tent kits (D099).
+    struct ConjuredPiece
+    {
+        ConjuredShelter kind = ConjuredShelter::Menor;
+        float distance_units = 0.0f;
+    };
+
     // The greater shelter has to hold a night, whatever the .ini says.
     constexpr float kGreaterShelterMinimumHours = 8.0f;
 

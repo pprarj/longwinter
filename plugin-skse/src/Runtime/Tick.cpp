@@ -6,6 +6,7 @@
 #include "Runtime/Camp.h"
 #include "Runtime/Config.h"
 #include "Runtime/Consequences.h"
+#include "Runtime/Magic.h"
 #include "Runtime/Reader.h"
 #include "Runtime/Rest.h"
 
@@ -45,6 +46,24 @@ namespace Longwinter::Runtime::Tick
             return ui && ui->IsMenuOpen(RE::CraftingMenu::MENU_NAME);
         }
 
+        // The relief the player cast since the last tick, in cast order, on the
+        // carried state - the same entry the frostbite cure uses.
+        void ApplyRelief(Mapper::ActorThermalState& carried, const Mapper::MapperParams& mapper)
+        {
+            for (const Mapper::MagicCatalogEntry* entry : Magic::TakeRelief()) {
+                const float body_before = carried.body_temp;
+                const float debt_before = carried.exposure_debt;
+                const Mapper::Relief relief = entry->line == Mapper::MagicLine::Drink
+                    ? Mapper::ColdDrink(carried.body_temp, carried.exposure_debt, mapper)
+                    : Mapper::Soothe(carried.body_temp, carried.exposure_debt, entry->tier, mapper);
+                carried.body_temp = relief.body_temp;
+                carried.exposure_debt = relief.exposure_debt;
+                spdlog::info("MAGIC relief spell={} line={} tier={} applied={:.2f} body_before={:.2f} body_after={:.2f} debt_before={:.2f} debt_after={:.2f}",
+                    entry->editor_id, Mapper::ToString(entry->line), Mapper::ToString(entry->tier), relief.applied, body_before,
+                    relief.body_temp, debt_before, relief.exposure_debt);
+            }
+        }
+
         void RunTick(RE::PlayerCharacter* player, float delta_seconds)
         {
             auto& state = S();
@@ -62,6 +81,12 @@ namespace Longwinter::Runtime::Tick
             const auto begin = std::chrono::steady_clock::now();
 
             const Mapper::Harvest harvest = Reader::Get().Harvest(player, mapper);
+            // Fase 5: the conjured shelters expire in GAME hours (D099), and
+            // the instant spells move the carried state before anything
+            // reads it - the rest and the debt below read the body of the
+            // previous tick (D098).
+            Camp::UpdateConjured();
+            ApplyRelief(state.player, mapper);
             // Descansado, o nucleo roda com dois termos mudados,
             // e so eles. O descanso le e escreve o efeito do jogo.
             const Rest::Result rest = Rest::Update(player, harvest, delta_seconds, mapper);
@@ -202,6 +227,7 @@ namespace Longwinter::Runtime::Tick
         state.cost_samples = 0;
         Reader::Get().ClearCaches();
         Rest::Reset();
+        Magic::Reset();
         Config::Get().ReloadIfChanged();
         state.armed = true;
         spdlog::info("Tick: state reset ({}), armed.", reason);

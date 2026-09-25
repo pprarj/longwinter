@@ -12,6 +12,7 @@
 // conjuracao) e o canal [Debug] sAcampamento do harness (D038).
 
 #include "Mapper/Camp.h"
+#include "Mapper/MagicCatalog.h"
 
 #include <cstdint>
 #include <string>
@@ -44,4 +45,20 @@ namespace Longwinter::Runtime::Camp
     // leitor usa isto para o descanso somar o acampamento.
     const std::unordered_map<RE::FormID, std::uint32_t>& PlacedLocals();
     RE::FormID CampfireBase();
+
+    // Fase 5 (D099, D101): the conjured shelters. Their tents shelter like any
+    // tent (they are in TentBases), and the greater one rests like a camp -
+    // but they are NEVER in PlacedLocals, which is what breaking camp reads:
+    // a conjured piece recognized there would hand the player a kit.
+    //
+    // Conjured tent base -> which shelter. The reader uses this for the rest.
+    const std::unordered_map<RE::FormID, Mapper::ConjuredShelter>& ConjuredBases();
+
+    // The shelter spell landed: place the shelter at the player, replacing
+    // the previous one of the same kind, and write the game hour and the
+    // references into the GLOBs so a load finds them again.
+    void ConjureShelter(RE::PlayerCharacter* player, Mapper::ConjuredShelter kind, const char* source);
+
+    // Every tick: a conjured shelter whose game hours ran out is deleted.
+    void UpdateConjured();
 }

@@ -34,6 +34,9 @@ namespace Longwinter::Mapper
         // vanilla mais perto (-1: nenhuma) - o descanso decide o raio.
         std::vector<PlacedPiece> camp_pieces;
         float campfire_distance_units = -1.0f;
+        // Fase 5: the conjured tents in range, by their own bases - never in
+        // camp_pieces (D099). The greater one rests like a camp (D101).
+        std::vector<ConjuredPiece> conjured;
         ActivityState activity;
         std::string race_editor_id;
         bool has_vampire_keyword = false;

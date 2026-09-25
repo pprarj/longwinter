@@ -209,7 +209,7 @@ namespace Longwinter::Runtime::Rest
         }
         const float camp_radius = params.acampamento_raio_metros * Mapper::kUnitsPerMeter;
         const bool campfire = harvest.campfire_distance_units >= 0.0f && harvest.campfire_distance_units <= camp_radius;
-        result.camp = Mapper::ResolveCampComfort(harvest.camp_pieces, campfire, params);
+        result.camp = Mapper::ResolveCampComfort(harvest.camp_pieces, harvest.conjured, campfire, params);
         result.cap = Mapper::RestCapSeconds(result.camp.comfort, params, result.timescale);
 
         RE::ActiveEffect* effect = FindEffect(player);
