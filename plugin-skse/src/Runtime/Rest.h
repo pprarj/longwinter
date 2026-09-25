@@ -3,12 +3,13 @@
 // Rest.h
 // Longwinter - Runtime (Fase 3b)
 //
-// O descanso vive no JOGO, como um efeito de duracao no jogador (D053): a DLL
+// O descanso vive no JOGO, como um efeito de duracao no jogador, e nao na
+// memoria da DLL - e o que o faz sobreviver ao save sem co-save: a DLL
 // nao guarda o temporizador. A cada tique ela le quanto resta do efeito, pede
 // ao Mapper o que fazer (Mapper/Rest.h, puro) e escreve so o que voltou. Fora
 // do acampamento ela nao escreve nada - o relogio do proprio efeito corre.
 //
-// Nunca AddSpell/RemoveSpell de habilidade (MF-BUG-002): o efeito e uma magia
+// Nunca AddSpell/RemoveSpell de habilidade: o efeito e uma magia
 // comum, conjurada em si mesmo, e a duracao da instancia viva e acertada no
 // ActiveEffect.
 

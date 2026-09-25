@@ -208,7 +208,7 @@ namespace Longwinter::Mapper
         float acampamento_estacao_passo_metros = 1.5f;
         float acampamento_sem_tenda_metros = 1.5f;
 
-        // --- Conforto e descanso (Fase 3b, D052 e D055) ---
+        // --- Conforto e descanso ---
         // A fogueira vanilla soma isto ao conforto quando ha tenda nossa no
         // raio do acampamento. 3 = o mesmo que a panela: e o que se cozinha
         // nela, e fogo aceso e o marco de acampar.

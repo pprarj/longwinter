@@ -95,7 +95,7 @@ LW_TEST(Rest_ComfortSum_IgnoresNegativeAndNaN)
 }
 
 // O catalogo gerado carrega o conforto, e o par permanente/descartavel de
-// uma estacao da o MESMO conforto (D052).
+// uma estacao da o MESMO conforto.
 LW_TEST(Rest_Catalog_CarriesComfort_PairShares)
 {
     for (const auto& entry : CampCatalog()) {
@@ -274,7 +274,7 @@ LW_TEST(Rest_WarmingFromHypothermia_TakesFewerTicks)
 }
 
 // So do lado frio: do lado quente o descanso nao acelera o aquecimento, e
-// o B001 (vestido em interior aquecido cruza para Superaquecido) nao piora.
+// o vestido em interior aquecido, que ja cruza para Superaquecido, nao piora.
 LW_TEST(Rest_WarmingBonus_ColdSideOnly)
 {
     const ThermalParams base;

@@ -46,7 +46,7 @@ namespace Longwinter::Engine::Thermal
         const float bonus = std::max(0.0f, SanitizeFinite(params.descanso_bonus_aquecer, 0.0f));
         const float reducao = Clamp(SanitizeFinite(params.descanso_reducao_divida, 0.0f), 0.0f, 1.0f);
         // So do lado frio: do lado quente, aquecer mais rapido e superaquecer
-        // mais rapido, e o descanso nao pode piorar o B001.
+        // mais rapido, e o descanso nao pode piorar quem ja esquenta demais.
         if (SanitizeFinite(prev_body_temp, 0.0f) < 0.0f) {
             out.taxa_aquecer = params.taxa_aquecer * (1.0f + bonus);
         }

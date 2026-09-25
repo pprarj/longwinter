@@ -52,8 +52,8 @@ namespace Longwinter::Runtime::Tick
             const auto begin = std::chrono::steady_clock::now();
 
             const Mapper::Harvest harvest = Reader::Get().Harvest(player, mapper);
-            // Fase 3b (D054): descansado, o nucleo roda com dois termos mudados,
-            // e so eles. O descanso le e escreve o efeito do jogo (D053).
+            // Descansado, o nucleo roda com dois termos mudados,
+            // e so eles. O descanso le e escreve o efeito do jogo.
             const Rest::Result rest = Rest::Update(player, harvest, delta_seconds, mapper);
             const Engine::Thermal::ThermalParams tick_params =
                 rest.rested ? Engine::Thermal::RestedParams(thermal, state.player.body_temp) : thermal;

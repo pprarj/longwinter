@@ -16,7 +16,7 @@ namespace Longwinter::Runtime::Rest
             RE::SpellItem* spell = nullptr;
             RE::EffectSetting* effect = nullptr;
             std::atomic<bool> pending_sleep = false;
-            // D057: so o SONO entrega o teto; a espera dispara o mesmo
+            // So o SONO entrega o teto; a espera dispara o mesmo
             // TESSleepStopEvent. -1 = nenhum inicio visto, 0 = espera, 1 = sono.
             std::atomic<int> started_kind = -1;
         };
@@ -149,7 +149,7 @@ namespace Longwinter::Runtime::Rest
             {
                 if (a_event) {
                     // O tique seguinte aplica: la ele ja sabe se o jogador esta
-                    // no acampamento (T040 - a leitura e a do fim do sono).
+                    // no acampamento (a leitura e a do fim do sono).
                     // O modo sai do INICIO, e o fim o consome: uma espera sem
                     // inicio visto nao herda o sono anterior. O sono dispara o
                     // fim duas vezes; o segundo cai nos sinais do fim, e so
