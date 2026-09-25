@@ -132,6 +132,7 @@ namespace Longwinter::Mapper
             { "Tique", "fDeltaMaximo", &MP::tique_delta_maximo },
             { "Modelo", "fTaxaEsfriar", nullptr, &TP::taxa_esfriar },
             { "Modelo", "fTaxaAquecer", nullptr, &TP::taxa_aquecer },
+            { "Modelo", "fTaxaCalor", nullptr, &TP::taxa_calor },
             { "Modelo", "fAgravoMolhado", nullptr, &TP::agravo_molhado },
             { "Modelo", "fPerdaPorMolhado", nullptr, &TP::perda_por_molhado },
             { "Modelo", "fVolumeLimiar", nullptr, &TP::volume_limiar },

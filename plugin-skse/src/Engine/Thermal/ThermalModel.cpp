@@ -25,6 +25,50 @@ namespace Longwinter::Engine::Thermal
         {
             return std::min(hi, std::max(lo, value));
         }
+
+        // The body after `ticks` nominal ticks moving from `from` toward `to`
+        // at `rate` per tick.
+        //
+        // Forma composta, e nao linear: N tiques de `taxa` equivalem a um
+        // tique de fator N. A forma linear (taxa * fator_tempo) passava de 1
+        // com delta grande e fazia o corpo ULTRAPASSAR o alvo - oscilando e
+        // divergindo acima de 2. Com delta real
+        // vindo do jogo, um engasgo de carga bastava.
+        float Approach(float from, float to, float rate, float ticks)
+        {
+            const float taxa_por_tique = Clamp(rate, 0.0f, 1.0f);
+            const float fracao = 1.0f - std::pow(1.0f - taxa_por_tique, ticks);
+            return from + (to - from) * fracao;
+        }
+
+        // Warming, with the rate switching at the comfort band's lower edge:
+        // `rate_recover` below it, `rate_heat` from it up. A tick that crosses
+        // the edge is split where it crosses - the recovery rate spends the
+        // time it needs to reach the edge, and the heat rate gets the rest -
+        // so N short ticks and one long one still land on the same body
+        // temperature, on either side of the edge and across it.
+        float WarmAcrossComfortEdge(float from, float to, float rate_recover, float rate_heat, float ticks)
+        {
+            constexpr float edge = -kComfortBand;
+            if (from >= edge) {
+                return Approach(from, to, rate_heat, ticks);
+            }
+            if (to <= edge) {
+                return Approach(from, to, rate_recover, ticks);
+            }
+
+            const float r = Clamp(rate_recover, 0.0f, 1.0f);
+            if (r <= 0.0f) {
+                return from; // never leaves the cold side, as with a zero rate anywhere
+            }
+            // Fraction of the way to the target that the edge sits at, in (0, 1).
+            const float to_edge = (edge - from) / (to - from);
+            const float ticks_to_edge = r >= 1.0f ? 0.0f : std::log(1.0f - to_edge) / std::log(1.0f - r);
+            if (ticks <= ticks_to_edge) {
+                return Approach(from, to, r, ticks);
+            }
+            return Approach(edge, to, rate_heat, ticks - ticks_to_edge);
+        }
     }
 
     float SumHeatSources(const ThermalHeatSources& sources, const ThermalParams& params)
@@ -172,23 +216,22 @@ namespace Longwinter::Engine::Thermal
             t_alvo *= (1.0f + input.wetness * params.agravo_molhado);
         }
 
-        // --- Passo 3: a inercia (Q28) - duas taxas, direcoes diferentes ---
+        // --- Passo 3: a inercia (Q28) - tres taxas ---
+        // Cooling has one rate. Warming has two, and they split by where the
+        // body IS, not by where it is heading: below the comfort band it is
+        // recovering from the cold (taxa_aquecer); from the band's lower edge
+        // up it is heating past comfort (taxa_calor). Splitting by direction
+        // alone would slow the way out of a blizzard down to the pace of a
+        // forge, since climbing from -40 toward 0 is also "warming".
         const bool esfriando = t_alvo < input.prev_body_temp;
-        const float taxa_base = esfriando ? params.taxa_esfriar : params.taxa_aquecer;
         // DifficultyTable.h: o numero da tabela escala a INERCIA
         // (resistencia a mudar), entao a taxa efetiva e o INVERSO dele.
-        const float taxa = taxa_base / mult.inercia;
         const float fator_tempo = input.delta_seconds / params.tique_segundos;
 
-        // Forma composta, e nao linear: N tiques de `taxa` equivalem a um
-        // tique de fator N. A forma linear (taxa * fator_tempo) passava de 1
-        // com delta grande e fazia o corpo ULTRAPASSAR o alvo - oscilando e
-        // divergindo acima de 2. Com delta real
-        // vindo do jogo, um engasgo de carga bastava.
-        const float taxa_por_tique = Clamp(taxa, 0.0f, 1.0f);
-        const float fracao = 1.0f - std::pow(1.0f - taxa_por_tique, fator_tempo);
-
-        float body_temp = input.prev_body_temp + (t_alvo - input.prev_body_temp) * fracao;
+        float body_temp = esfriando
+            ? Approach(input.prev_body_temp, t_alvo, params.taxa_esfriar / mult.inercia, fator_tempo)
+            : WarmAcrossComfortEdge(input.prev_body_temp, t_alvo, params.taxa_aquecer / mult.inercia,
+                  params.taxa_calor / mult.inercia, fator_tempo);
 
         body_temp = Clamp(SanitizeFinite(body_temp, input.prev_body_temp), kBodyTempMin, kBodyTempMax);
 

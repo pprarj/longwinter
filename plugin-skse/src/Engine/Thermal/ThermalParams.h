@@ -19,6 +19,15 @@ namespace Longwinter::Engine::Thermal
         // perto de uma fogueira, sair da hipotermia em cerca de 3 min
         float taxa_aquecer = 0.035f;
 
+        // Warming from the comfort band UP - heating past comfort, not
+        // recovering from the cold. taxa_aquecer only carries the body up to
+        // the lower edge of the band; from there on, this one. Next to a
+        // forge, in four pieces of hide, on the middle level, the body goes
+        // from comfort to fainting (90) in about 6 real minutes - 2 game
+        // hours at the default timescale of 20. A few items at the anvil
+        // cost nothing; an evening of levelling Smithing does.
+        float taxa_calor = 0.019f;
+
         // molhado no frio agrava cerca de um terco
         float agravo_molhado = 0.35f;
 

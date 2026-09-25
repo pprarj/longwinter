@@ -32,7 +32,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(
     Longwinter
-    VERSION 0.2.3
+    VERSION 0.2.4
     LANGUAGES CXX
 )
 
@@ -116,6 +116,7 @@ add_executable(LongwinterTests
     tests/main.cpp
     tests/test_thermal_stages.cpp
     tests/test_thermal_inertia.cpp
+    tests/test_thermal_heat_rate.cpp
     tests/test_thermal_frostbite.cpp
     tests/test_thermal_extremes.cpp
     tests/test_thermal_volume.cpp

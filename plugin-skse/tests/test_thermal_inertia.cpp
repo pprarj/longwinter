@@ -29,20 +29,21 @@ LW_TEST(Tick_SameInput_DifferentPrevState_ProducesDifferentOutput)
 }
 
 // Duas taxas, porque a inercia nao e simetrica: esquenta-se mais rapido
-// do que se congela. Mesma magnitude de alvo (80), um esfriando e outro
-// aquecendo a partir do conforto - o deslocamento do aquecimento tem que
-// ser maior.
+// do que se congela. Mesma distancia ao alvo (40), um esfriando e outro
+// se recuperando do frio - o deslocamento do aquecimento tem que ser maior.
+// Both stay below the comfort band: from the band up, warming is heating
+// past comfort and runs at taxa_calor (test_thermal_heat_rate.cpp).
 LW_TEST(Tick_WarmingIsFasterThanCooling_SameMagnitudeTarget)
 {
     ThermalParams params;
 
     ThermalInput cooling;
-    cooling.ambient_temp = -80.0f;
-    cooling.prev_body_temp = 0.0f;
+    cooling.ambient_temp = -70.0f;
+    cooling.prev_body_temp = -30.0f;
 
     ThermalInput warming;
-    warming.ambient_temp = 80.0f;
-    warming.prev_body_temp = 0.0f;
+    warming.ambient_temp = -30.0f;
+    warming.prev_body_temp = -70.0f;
 
     const ThermalOutput out_cooling = Tick(cooling, params);
     const ThermalOutput out_warming = Tick(warming, params);
