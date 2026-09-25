@@ -307,6 +307,24 @@ namespace Longwinter::Mapper
         apply_bool("Consequencias", "bCalorLetal", consequences.calor_letal_ligado);
         apply_bool("Consequencias", "bLigado", consequences.ligado);
         apply_bool("Consequencias", "bRefrescarVelocidade", consequences.refrescar_velocidade);
+        apply_bool("NPCs", "bLigado", consequences.npc_ligado);
+        // Whole numbers in a range; anything else is rejected, not rounded.
+        const auto apply_int = [&](std::string_view section, std::string_view key, int low, int high, int& target) {
+            if (!ini.Get(section, key)) {
+                return;
+            }
+            const auto value = ini.GetFloat(section, key);
+            if (value && *value >= static_cast<float>(low) && *value <= static_cast<float>(high)
+                && *value == static_cast<float>(static_cast<int>(*value))) {
+                target = static_cast<int>(*value);
+                ++result.applied;
+            } else {
+                ++result.rejected;
+            }
+        };
+        apply_int("NPCs", "iTetoAtores", 0, 1000, consequences.npc_teto_atores);
+        apply_int("NPCs", "iSeguidorBleedout", 0, 2, consequences.seguidor_bleedout);
+        apply_int("NPCs", "iSeguidorRefresco", 0, 2, consequences.seguidor_refresco);
         if (ini.Get("Debug", "iCustoACadaTiques")) {
             const auto value = ini.GetFloat("Debug", "iCustoACadaTiques");
             if (value && *value >= 1.0f) {

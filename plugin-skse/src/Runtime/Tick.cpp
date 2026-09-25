@@ -7,6 +7,7 @@
 #include "Runtime/Config.h"
 #include "Runtime/Consequences.h"
 #include "Runtime/Magic.h"
+#include "Runtime/Npcs.h"
 #include "Runtime/Reader.h"
 #include "Runtime/Rest.h"
 
@@ -105,6 +106,9 @@ namespace Longwinter::Runtime::Tick
                 spdlog::info("CURE applied cure={} marker_before={:d} marker_after={:d}", kCureNames[static_cast<int>(cure)], before,
                     state.player.frostbite_marker);
             }
+            // Every actor this tick reads the cells through one window: a cell
+            // moves once, however many actors stand in it.
+            state.cells.BeginTick();
             const Mapper::Assembled assembled = Mapper::Assemble(harvest, state.player, state.cells, delta_seconds, mapper, thermal);
             const Engine::Thermal::ThermalOutput output = Engine::Thermal::Tick(assembled.input, tick_params);
             state.player = Mapper::Advance(assembled.input, output);
@@ -112,6 +116,11 @@ namespace Longwinter::Runtime::Tick
 
             const auto end = std::chrono::steady_clock::now();
             const double cost_us = std::chrono::duration<double, std::micro>(end - begin).count();
+
+            // Everyone else near the player, after the player and outside the
+            // player's own cost - the NPC pass logs its own.
+            Npcs::Update(delta_seconds, state.ticks, state.cells);
+            state.cells.EndTick();
             ++state.ticks;
 
             // --- O instrumento da Etapa C ---
@@ -228,6 +237,7 @@ namespace Longwinter::Runtime::Tick
         Reader::Get().ClearCaches();
         Rest::Reset();
         Magic::Reset();
+        Npcs::Reset();
         Config::Get().ReloadIfChanged();
         state.armed = true;
         spdlog::info("Tick: state reset ({}), armed.", reason);

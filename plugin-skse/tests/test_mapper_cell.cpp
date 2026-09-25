@@ -406,6 +406,59 @@ LW_TEST(Mapper_CellState_InstantByDefault_RelaxesWhenConfigured)
     LW_CHECK_EQ(slow.Size(), static_cast<std::size_t>(2));
 }
 
+// A tick harvests every actor near the player, and the cell they share is one
+// place: it must move ONCE per tick, whether one actor or ten stand in it.
+// Without the gate the ten-actor town drifts ten steps a tick and ends far
+// from the one-actor road - this case fails the day someone relaxes per actor.
+LW_TEST(Mapper_CellState_MovesOncePerTick_HoweverManyActorsShareTheCell)
+{
+    MapperParams params;
+    params.celula_relaxamento_por_segundo = 0.1f;
+
+    const auto run = [&](int actors_in_cell) {
+        CellTemperatureState cells;
+        cells.Update(1, 0.0f, 3.0f, params); // the cell is known, at 0
+        float first = 0.0f;
+        float last = 0.0f;
+        for (int tick = 0; tick < 5; ++tick) {
+            cells.BeginTick();
+            for (int actor = 0; actor < actors_in_cell; ++actor) {
+                const float value = cells.Update(1, 30.0f, 3.0f, params);
+                if (actor == 0) {
+                    first = value;
+                }
+                last = value;
+            }
+            cells.EndTick();
+            LW_CHECK_NEAR(last, first, 1e-6); // everyone in the tick reads the same place
+        }
+        return last;
+    };
+
+    const float alone = run(1);
+    LW_CHECK(alone > 0.0f);
+    LW_CHECK(alone < 30.0f); // it is relaxing, not jumping - the gate has something to hold
+    LW_CHECK_NEAR(run(2), alone, 1e-6);
+    LW_CHECK_NEAR(run(10), alone, 1e-6);
+
+    // Two cells in one tick move independently, each once.
+    CellTemperatureState cells;
+    cells.Update(1, 0.0f, 3.0f, params);
+    cells.Update(2, 0.0f, 3.0f, params);
+    cells.BeginTick();
+    const float a = cells.Update(1, 30.0f, 3.0f, params);
+    const float b = cells.Update(2, 30.0f, 3.0f, params);
+    LW_CHECK_NEAR(cells.Update(1, 30.0f, 3.0f, params), a, 1e-6);
+    cells.EndTick();
+    LW_CHECK_NEAR(a, b, 1e-6);
+    LW_CHECK(a > 0.0f);
+
+    // Outside a tick window each Update is its own tick, as before: the
+    // planner's scratch copies and the bench keep their behaviour.
+    const float next = cells.Update(1, 30.0f, 3.0f, params);
+    LW_CHECK(next > a);
+}
+
 // D042 (a D025 estreitada pelo autor): havendo Region com flag Override,
 // manda a de maior prioridade entre elas; sem nenhuma, soma. Os numeros sao
 // os de Winterhold medidos no T012: Winterhold (prio 65) com 0.99 e

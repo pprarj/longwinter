@@ -32,7 +32,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(
     Longwinter
-    VERSION 0.2.4
+    VERSION 0.2.7
     LANGUAGES CXX
 )
 
@@ -80,6 +80,8 @@ target_include_directories(LongwinterEngine PUBLIC
 add_library(LongwinterApply STATIC
     src/Apply/ActorAxes.cpp
     src/Apply/Consequences.cpp
+    src/Apply/NpcConsequences.cpp
+    src/Apply/FollowerConsequences.cpp
 )
 target_compile_features(LongwinterApply PUBLIC cxx_std_23)
 target_link_libraries(LongwinterApply PUBLIC LongwinterEngine)
@@ -105,6 +107,9 @@ add_library(LongwinterMapper STATIC
     src/Mapper/Rest.cpp
     src/Mapper/Magic.cpp
     src/Mapper/MagicCatalog.cpp
+    src/Mapper/ActorTier.cpp
+    src/Mapper/ActorRoster.cpp
+    src/Mapper/WornArmor.cpp
 )
 target_compile_features(LongwinterMapper PUBLIC cxx_std_23)
 target_link_libraries(LongwinterMapper PUBLIC LongwinterEngine LongwinterApply)
@@ -137,6 +142,11 @@ add_executable(LongwinterTests
     tests/test_rest.cpp
     tests/test_mapper_magic.cpp
     tests/test_mapper_magic_catalog.cpp
+    tests/test_mapper_actor_tier.cpp
+    tests/test_mapper_roster.cpp
+    tests/test_mapper_worn_armor.cpp
+    tests/test_apply_npc.cpp
+    tests/test_apply_follower.cpp
     tests/test_apply_axes.cpp
     tests/test_apply_consequences.cpp
     tests/test_apply_debt.cpp
@@ -183,6 +193,7 @@ add_commonlibsse_plugin(
         src/Runtime/Config.cpp
         src/Runtime/Consequences.cpp
         src/Runtime/Magic.cpp
+        src/Runtime/Npcs.cpp
         src/Runtime/Reader.cpp
         src/Runtime/Rest.cpp
         src/Runtime/Tick.cpp

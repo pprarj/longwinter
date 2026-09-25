@@ -226,6 +226,12 @@ namespace Longwinter::Mapper
     {
         const float target = Finite(derived, 0.0f);
         const auto it = _current.find(cell_id);
+        if (_in_tick && it != _current.end() && _advanced.contains(cell_id)) {
+            return it->second; // already moved in this tick
+        }
+        if (_in_tick) {
+            _advanced.insert(cell_id);
+        }
         if (it == _current.end() || params.celula_relaxamento_por_segundo <= 0.0f) {
             _current[cell_id] = target;
             return target;

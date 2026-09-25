@@ -1,6 +1,7 @@
 #include "Runtime/Reader.h"
 
 #include "Mapper/HeatSeed.h"
+#include "Mapper/WornArmor.h"
 #include "Runtime/Camp.h"
 #include "Runtime/Magic.h"
 
@@ -52,6 +53,29 @@ namespace Longwinter::Runtime
                 any = true;
             }
             return any;
+        }
+
+        Mapper::ClothingPiece PieceOf(const RE::TESObjectARMO* armor)
+        {
+            const auto* biped = static_cast<const RE::BGSBipedObjectForm*>(armor);
+            Mapper::ClothingPiece piece;
+            piece.keyword_editor_ids = KeywordIds(static_cast<const RE::BGSKeywordForm*>(armor));
+            piece.slot_mask = static_cast<std::uint32_t>(biped->GetSlotMask().underlying());
+            switch (biped->GetArmorType()) {
+            case RE::BGSBipedObjectForm::ArmorType::kLightArmor:
+                piece.armor_class = Mapper::ArmorClass::Light;
+                break;
+            case RE::BGSBipedObjectForm::ArmorType::kHeavyArmor:
+                piece.armor_class = Mapper::ArmorClass::Heavy;
+                break;
+            case RE::BGSBipedObjectForm::ArmorType::kClothing:
+                piece.armor_class = Mapper::ArmorClass::Clothing;
+                break;
+            default:
+                piece.armor_class = Mapper::ArmorClass::Unknown;
+                break;
+            }
+            return piece;
         }
 
         const char* FileOf(const RE::TESForm* form)
@@ -192,25 +216,33 @@ namespace Longwinter::Runtime
                 continue;
             }
 
-            const auto* biped = static_cast<const RE::BGSBipedObjectForm*>(armor);
-            Mapper::ClothingPiece piece;
-            piece.keyword_editor_ids = KeywordIds(static_cast<const RE::BGSKeywordForm*>(armor));
-            piece.slot_mask = static_cast<std::uint32_t>(biped->GetSlotMask().underlying());
-            switch (biped->GetArmorType()) {
-            case RE::BGSBipedObjectForm::ArmorType::kLightArmor:
-                piece.armor_class = Mapper::ArmorClass::Light;
-                break;
-            case RE::BGSBipedObjectForm::ArmorType::kHeavyArmor:
-                piece.armor_class = Mapper::ArmorClass::Heavy;
-                break;
-            case RE::BGSBipedObjectForm::ArmorType::kClothing:
-                piece.armor_class = Mapper::ArmorClass::Clothing;
-                break;
-            default:
-                piece.armor_class = Mapper::ArmorClass::Unknown;
-                break;
+            out.push_back(PieceOf(armor));
+        }
+    }
+
+    void Reader::ReadClothingOnce(RE::Actor* actor, std::vector<Mapper::ClothingPiece>& out)
+    {
+        // a_noInit = true: without it the read initialises the inventory of an
+        // actor that has none yet - a write into the save, caused by a read.
+        // Uninitialised, the map holds only the base container, nothing worn.
+        const auto inventory = actor->GetInventory([](RE::TESBoundObject& object) { return object.IsArmor(); }, true);
+        std::vector<const RE::TESObjectARMO*> armors;
+        std::vector<Mapper::InventoryArmor> listed;
+        armors.reserve(inventory.size());
+        listed.reserve(inventory.size());
+        // The map's order is the order the per-slot lookup walks.
+        for (const auto& [item, data] : inventory) {
+            const auto& [count, entry] = data;
+            const auto* armor = item ? item->As<RE::TESObjectARMO>() : nullptr;
+            if (!armor) {
+                continue;
             }
-            out.push_back(std::move(piece));
+            const auto* biped = static_cast<const RE::BGSBipedObjectForm*>(armor);
+            armors.push_back(armor);
+            listed.push_back({ static_cast<std::uint32_t>(biped->GetSlotMask().underlying()), count > 0 && entry && entry->IsWorn() });
+        }
+        for (const std::size_t index : Mapper::WornOnePass(listed)) {
+            out.push_back(PieceOf(armors[index]));
         }
     }
 
@@ -310,9 +342,32 @@ namespace Longwinter::Runtime
 
     Mapper::Harvest Reader::Harvest(RE::Actor* actor, const Mapper::MapperParams& params)
     {
+        return HarvestWith<false>(actor, params);
+    }
+
+    Mapper::Harvest Reader::HarvestNpc(RE::Actor* actor, const Mapper::MapperParams& params)
+    {
+        return HarvestWith<true>(actor, params);
+    }
+
+    std::vector<std::string> Reader::RaceKeywordIds(RE::Actor* actor)
+    {
+        const RE::TESRace* race = actor ? actor->GetRace() : nullptr;
+        return race ? KeywordIds(static_cast<const RE::BGSKeywordForm*>(race)) : std::vector<std::string>{};
+    }
+
+    // One body for both harvests, so the player and every other actor are
+    // read the same way in everything but the clothing.
+    template <bool kOnePassClothing>
+    Mapper::Harvest Reader::HarvestWith(RE::Actor* actor, const Mapper::MapperParams& params)
+    {
         Mapper::Harvest harvest;
         ReadCell(actor, harvest.cell);
-        ReadClothing(actor, harvest.clothing);
+        if constexpr (kOnePassClothing) {
+            ReadClothingOnce(actor, harvest.clothing);
+        } else {
+            ReadClothing(actor, harvest.clothing);
+        }
         ReadHeat(actor, params, harvest.heat, harvest.shelters, harvest.camp_pieces, harvest.conjured,
             harvest.campfire_distance_units);
         harvest.magic = Magic::ReadActive(actor);

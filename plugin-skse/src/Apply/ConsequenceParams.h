@@ -123,6 +123,44 @@ namespace Longwinter::Apply
         // partir de onde o jogador esta. 0 = cai onde esta, sem ser lancado.
         float desmaio_empurrao = 0.0f;
 
+        // --- NPCs and followers (the NPC module, section [NPCs]) ---
+
+        // Module switch. Off, no actor other than the player is harvested,
+        // and everything this mod put on one is taken back the next tick.
+        // Born OFF: a module that never ran in game does not run by default,
+        // and a build of another session's work in this tree cannot carry it
+        // live into a measurement. Fase 6, Etapa C turns it on after measuring.
+        bool npc_ligado = false;
+
+        // The most NPCs the tick handles at once, followers not counted.
+        // Above it the rest go untouched - a ceiling the player can read,
+        // instead of a cost discovered in a crowded town at night.
+        // PROVISIONAL: nobody has measured the cost per actor yet; the first
+        // measurement in a full town replaces this number.
+        int npc_teto_atores = 40;
+
+        // Where a follower's cold damage may go at the Death stage:
+        //   0 - nowhere: it stops at the damage floor, never down;
+        //   1 - essential followers go to zero and the game takes them into
+        //       bleedout (an essential actor cannot die);
+        //   2 - protected followers too. A protected actor dies only to the
+        //       player - unmeasured for damage with no attacker, so off by
+        //       default until it is.
+        // A follower that may not go to zero stays at the floor: never dead.
+        int seguidor_bleedout = 1;
+
+        // How a follower's movement speed change is refreshed:
+        //   0 - no nudge at all;
+        //   1 - a PULSE on carry weight, up and back down in the same call,
+        //       so no save can catch it standing (a follower's modifiers live
+        //       only in memory, and a nudge left standing would stay on the
+        //       actor after a load);
+        //   2 - the player's standing alternation. UNSAFE across a save on a
+        //       follower - it exists only as the control arm of the
+        //       measurement that decides between 0 and 1.
+        // Whether the engine needs any nudge at all is unmeasured.
+        int seguidor_refresco = 1;
+
         bool operator==(const ConsequenceParams&) const = default;
     };
 }

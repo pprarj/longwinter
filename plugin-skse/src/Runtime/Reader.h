@@ -18,7 +18,9 @@
 #include "Mapper/MapperParams.h"
 
 #include <cstdint>
+#include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace Longwinter::Runtime
 {
@@ -32,6 +34,17 @@ namespace Longwinter::Runtime
         void ResolveHeatSeed();
 
         Mapper::Harvest Harvest(RE::Actor* actor, const Mapper::MapperParams& params);
+
+        // The harvest of an actor other than the player: the same reading,
+        // except the clothing, which is read in ONE pass over an inventory
+        // that the read never initialises (the player's asks the engine once
+        // per slot, rebuilding the whole inventory each time - fine for one
+        // actor, not for every actor near the player).
+        Mapper::Harvest HarvestNpc(RE::Actor* actor, const Mapper::MapperParams& params);
+
+        // The editor IDs of the actor's race keywords - where a person is
+        // told apart from a creature.
+        std::vector<std::string> RaceKeywordIds(RE::Actor* actor);
 
         // T010: lista tudo no raio de busca, com base object, arquivo e tipo,
         // e diz o que casou com a semente.
@@ -47,6 +60,11 @@ namespace Longwinter::Runtime
         void ReadCell(RE::Actor* actor, Mapper::CellSnapshot& out);
         Share RegionSnowShare(RE::TESObjectCELL* cell);
         void ReadClothing(RE::Actor* actor, std::vector<Mapper::ClothingPiece>& out);
+        void ReadClothingOnce(RE::Actor* actor, std::vector<Mapper::ClothingPiece>& out);
+        // One body for both harvests. The clothing reader is chosen at
+        // compile time, so the player's instance has no indirection in it.
+        template <bool kOnePassClothing>
+        Mapper::Harvest HarvestWith(RE::Actor* actor, const Mapper::MapperParams& params);
         void ReadHeat(RE::Actor* actor, const Mapper::MapperParams& params, std::vector<Mapper::NearbyHeat>& out,
             std::vector<Mapper::NearbyShelter>& shelters, std::vector<Mapper::PlacedPiece>& camp_pieces,
             std::vector<Mapper::ConjuredPiece>& conjured, float& campfire_distance);

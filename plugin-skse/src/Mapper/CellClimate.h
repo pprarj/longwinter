@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace Longwinter::Mapper
@@ -60,10 +61,35 @@ namespace Longwinter::Mapper
         // derivada. relaxamento <= 0 = instantaneo.
         float Update(std::uint32_t cell_id, float derived, float delta_seconds, const MapperParams& params);
 
-        void Clear() { _current.clear(); }
+        // A tick harvests many actors, and a cell is a place, not an actor:
+        // it must move once per tick however many actors stand in it, or a
+        // crowded town would drift faster than an empty road. Between
+        // BeginTick and EndTick, the first Update of a cell advances it and
+        // every later Update of the same cell returns that value untouched.
+        // Outside the window each Update is its own tick, as before.
+        void BeginTick()
+        {
+            _in_tick = true;
+            _advanced.clear();
+        }
+
+        void EndTick()
+        {
+            _in_tick = false;
+            _advanced.clear();
+        }
+
+        void Clear()
+        {
+            _current.clear();
+            _advanced.clear();
+            _in_tick = false;
+        }
         std::size_t Size() const { return _current.size(); }
 
     private:
         std::unordered_map<std::uint32_t, float> _current;
+        std::unordered_set<std::uint32_t> _advanced; // cells moved in the open tick
+        bool _in_tick = false;
     };
 }
