@@ -127,9 +127,9 @@ namespace Longwinter::Runtime
         return share;
     }
 
-    void Reader::ReadCell(RE::PlayerCharacter* player, Mapper::CellSnapshot& out)
+    void Reader::ReadCell(RE::Actor* actor, Mapper::CellSnapshot& out)
     {
-        RE::TESObjectCELL* cell = player->GetParentCell();
+        RE::TESObjectCELL* cell = actor->GetParentCell();
         if (!cell) {
             return; // degenerado: fica o snapshot neutro
         }
@@ -179,14 +179,14 @@ namespace Longwinter::Runtime
         }
     }
 
-    void Reader::ReadClothing(RE::PlayerCharacter* player, std::vector<Mapper::ClothingPiece>& out)
+    void Reader::ReadClothing(RE::Actor* actor, std::vector<Mapper::ClothingPiece>& out)
     {
         // Uma peca que cobre varios slots volta uma vez por slot; guarda so
         // a primeira aparicao.
         std::unordered_set<const RE::TESObjectARMO*> seen;
         for (std::uint32_t bit = 0; bit < 32; ++bit) {
             const auto slot = static_cast<RE::BGSBipedObjectForm::BipedObjectSlot>(1u << bit);
-            const RE::TESObjectARMO* armor = player->GetWornArmor(slot);
+            const RE::TESObjectARMO* armor = actor->GetWornArmor(slot);
             if (!armor || !seen.insert(armor).second) {
                 continue;
             }
@@ -213,7 +213,7 @@ namespace Longwinter::Runtime
         }
     }
 
-    void Reader::ReadHeat(RE::PlayerCharacter* player, const Mapper::MapperParams& params, std::vector<Mapper::NearbyHeat>& out,
+    void Reader::ReadHeat(RE::Actor* actor, const Mapper::MapperParams& params, std::vector<Mapper::NearbyHeat>& out,
         std::vector<Mapper::NearbyShelter>& shelters, std::vector<Mapper::PlacedPiece>& camp_pieces, float& campfire_distance)
     {
         // Uma varredura so para calor, abrigo e acampamento (Fases 3a e 3b): a
@@ -232,8 +232,8 @@ namespace Longwinter::Runtime
         const float heat_radius = params.raio_busca_metros * Mapper::kUnitsPerMeter;
         const float radius = (std::max)(heat_radius, params.acampamento_raio_metros * Mapper::kUnitsPerMeter);
         const RE::FormID campfire = Camp::CampfireBase();
-        const RE::NiPoint3 origin = player->GetPosition();
-        tes->ForEachReferenceInRange(player, radius, [&](RE::TESObjectREFR* ref) {
+        const RE::NiPoint3 origin = actor->GetPosition();
+        tes->ForEachReferenceInRange(actor, radius, [&](RE::TESObjectREFR* ref) {
             if (!ref || ref->IsDisabled()) {
                 return RE::BSContainer::ForEachResult::kContinue;
             }
@@ -262,18 +262,18 @@ namespace Longwinter::Runtime
         });
     }
 
-    void Reader::LogNearby(RE::PlayerCharacter* player, const Mapper::MapperParams& params)
+    void Reader::LogNearby(RE::Actor* actor, const Mapper::MapperParams& params)
     {
         auto* tes = RE::TES::GetSingleton();
-        RE::TESObjectCELL* cell = player->GetParentCell();
+        RE::TESObjectCELL* cell = actor->GetParentCell();
         if (!tes || !cell) {
             return;
         }
         const float radius = params.raio_busca_metros * Mapper::kUnitsPerMeter;
-        const RE::NiPoint3 origin = player->GetPosition();
+        const RE::NiPoint3 origin = actor->GetPosition();
         spdlog::info("NEARBY begin cell={:08X} radius_m={:.1f}", cell->GetFormID(), params.raio_busca_metros);
         int count = 0;
-        tes->ForEachReferenceInRange(player, radius, [&](RE::TESObjectREFR* ref) {
+        tes->ForEachReferenceInRange(actor, radius, [&](RE::TESObjectREFR* ref) {
             if (!ref) {
                 return RE::BSContainer::ForEachResult::kContinue;
             }
@@ -301,21 +301,21 @@ namespace Longwinter::Runtime
         spdlog::info("NEARBY end count={}", count);
     }
 
-    Mapper::Harvest Reader::Harvest(RE::PlayerCharacter* player, const Mapper::MapperParams& params)
+    Mapper::Harvest Reader::Harvest(RE::Actor* actor, const Mapper::MapperParams& params)
     {
         Mapper::Harvest harvest;
-        ReadCell(player, harvest.cell);
-        ReadClothing(player, harvest.clothing);
-        ReadHeat(player, params, harvest.heat, harvest.shelters, harvest.camp_pieces, harvest.campfire_distance_units);
+        ReadCell(actor, harvest.cell);
+        ReadClothing(actor, harvest.clothing);
+        ReadHeat(actor, params, harvest.heat, harvest.shelters, harvest.camp_pieces, harvest.campfire_distance_units);
 
-        if (RE::ActorState* state = player->AsActorState()) {
+        if (RE::ActorState* state = actor->AsActorState()) {
             harvest.activity.sprinting = state->IsSprinting();
             harvest.activity.running = state->IsRunning();
             harvest.activity.swimming = state->IsSwimming();
         }
-        harvest.activity.in_combat = player->IsInCombat();
+        harvest.activity.in_combat = actor->IsInCombat();
 
-        if (const RE::TESRace* race = player->GetRace()) {
+        if (const RE::TESRace* race = actor->GetRace()) {
             const char* id = race->GetFormEditorID();
             harvest.race_editor_id = (id && *id) ? id : "";
             // Vampirismo comum pela keyword "Vampire" da raca (M7). Lida
