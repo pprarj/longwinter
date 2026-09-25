@@ -7,6 +7,7 @@
 // relido quando a data de modificacao muda - o harness liga o despejo de
 // tique sem reiniciar o jogo.
 
+#include "Apply/ConsequenceParams.h"
 #include "Engine/Thermal/ThermalParams.h"
 #include "Mapper/Ini.h"
 #include "Mapper/MapperParams.h"
@@ -26,6 +27,7 @@ namespace Longwinter::Runtime
 
         const Mapper::MapperParams& Mapper() const { return _mapper; }
         const Engine::Thermal::ThermalParams& Thermal() const { return _thermal; }
+        const Apply::ConsequenceParams& Consequences() const { return _consequences; }
         const Mapper::DebugFlags& Debug() const { return _debug; }
 
     private:
@@ -39,6 +41,7 @@ namespace Longwinter::Runtime
 
         Mapper::MapperParams _mapper;
         Engine::Thermal::ThermalParams _thermal;
+        Apply::ConsequenceParams _consequences;
         Mapper::DebugFlags _debug;
     };
 }

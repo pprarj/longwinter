@@ -32,7 +32,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(
     Longwinter
-    VERSION 0.2.1
+    VERSION 0.2.2
     LANGUAGES CXX
 )
 
@@ -71,6 +71,19 @@ target_include_directories(LongwinterEngine PUBLIC
 )
 
 # ---------------------------------------------------------------------------
+# Apply layer (Fase 4): what the thermal output DOES to the actor - damage,
+# death, faint, continuous penalties, cast-time offset - decided as plain
+# numbers. Same rule as the Engine: NO CommonLibSSE header under src/Apply/.
+# The runtime touches the actor; this only says what to touch it with, which
+# is what lets every consequence be tested on the bench.
+# ---------------------------------------------------------------------------
+add_library(LongwinterApply STATIC
+    src/Apply/Consequences.cpp
+)
+target_compile_features(LongwinterApply PUBLIC cxx_std_23)
+target_link_libraries(LongwinterApply PUBLIC LongwinterEngine)
+
+# ---------------------------------------------------------------------------
 # Mapper layer (Fase 2): the pure half of the harvest layer. It receives
 # plain structs the engine-facing reader filled (worn pieces as keyword
 # EditorIDs, a cell snapshot, nearby heat as tier + distance) and turns
@@ -91,7 +104,7 @@ add_library(LongwinterMapper STATIC
     src/Mapper/Rest.cpp
 )
 target_compile_features(LongwinterMapper PUBLIC cxx_std_23)
-target_link_libraries(LongwinterMapper PUBLIC LongwinterEngine)
+target_link_libraries(LongwinterMapper PUBLIC LongwinterEngine LongwinterApply)
 
 # ---------------------------------------------------------------------------
 # Unit tests: standalone executable, no vcpkg/SKSE toolchain required to
@@ -117,6 +130,9 @@ add_executable(LongwinterTests
     tests/test_mapper_camp.cpp
     tests/test_mapper_camp_plan.cpp
     tests/test_rest.cpp
+    tests/test_apply_consequences.cpp
+    tests/test_apply_debt.cpp
+    tests/test_apply_ledger.cpp
 )
 target_link_libraries(LongwinterTests PRIVATE LongwinterMapper)
 # The shipped INI template, so a test can hold it and the binding table in

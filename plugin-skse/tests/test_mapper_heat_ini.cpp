@@ -111,7 +111,8 @@ LW_TEST(Mapper_Ini_Apply_SetsParams_RejectsGarbage_OverridesMaterial)
         "[Modelo]\nfAgravoMolhado = 0.5\n"
         "[Debug]\nbDumpTick = 1\niCustoACadaTiques = 5\n"
         "[Material]\nHide = 50, 0.9, 20\nRuim = 1, 2\n");
-    const auto result = ApplyIni(ini, mapper, thermal, debug);
+    Longwinter::Apply::ConsequenceParams consequences;
+    const auto result = ApplyIni(ini, mapper, thermal, consequences, debug);
     LW_CHECK_NEAR(mapper.vento_max, 40.0, 1e-6);
     LW_CHECK_NEAR(mapper.noite, MapperParams{}.noite, 1e-6); // rejeitado: fica o padrao
     LW_CHECK_NEAR(thermal.agravo_molhado, 0.5, 1e-6);
@@ -198,7 +199,8 @@ LW_TEST(Mapper_Ini_HarnessKeys_MarcaAndNivel)
     MapperParams mapper;
     ThermalParams thermal;
     DebugFlags debug;
-    auto result = ApplyIni(Ini::Parse("[Debug]\nsMarca = r20260924-1/passo 3\niNivel = 0\n"), mapper, thermal, debug);
+    Longwinter::Apply::ConsequenceParams consequences;
+    auto result = ApplyIni(Ini::Parse("[Debug]\nsMarca = r20260924-1/passo 3\niNivel = 0\n"), mapper, thermal, consequences, debug);
     LW_CHECK(debug.marca == "r20260924-1/passo 3");
     LW_CHECK_EQ(mapper.nivel, 0);
     LW_CHECK_EQ(result.applied, 2);
@@ -214,7 +216,7 @@ LW_TEST(Mapper_Ini_HarnessKeys_MarcaAndNivel)
         MapperParams fresh;
         DebugFlags flags;
         const std::string text = std::string("[Debug]\niNivel = ") + bad + "\n";
-        result = ApplyIni(Ini::Parse(text), fresh, thermal, flags);
+        result = ApplyIni(Ini::Parse(text), fresh, thermal, consequences, flags);
         LW_CHECK_EQ(fresh.nivel, 1);
         LW_CHECK_EQ(result.rejected, 1);
     }
@@ -277,8 +279,9 @@ LW_TEST(Mapper_Ini_ShippedTemplate_EveryKeyApplies)
     const auto ini = Ini::Parse(text);
     MapperParams mapper;
     ThermalParams thermal;
+    Longwinter::Apply::ConsequenceParams consequences;
     DebugFlags debug;
-    const auto result = ApplyIni(ini, mapper, thermal, debug);
+    const auto result = ApplyIni(ini, mapper, thermal, consequences, debug);
     LW_CHECK_EQ(result.rejected, 0);
     LW_CHECK_EQ(ini.MalformedLines(), 0);
     LW_CHECK(documented > 40);
@@ -294,5 +297,7 @@ LW_TEST(Mapper_Ini_ShippedTemplate_EveryKeyApplies)
     const ThermalParams thermal_default;
     LW_CHECK(std::memcmp(&mapper, &mapper_default, sizeof(MapperParams)) == 0);
     LW_CHECK(std::memcmp(&thermal, &thermal_default, sizeof(ThermalParams)) == 0);
+    // Este tem um bool, e bool abre preenchimento: comparacao por campo.
+    LW_CHECK(consequences == Longwinter::Apply::ConsequenceParams{});
     ClearMaterialOverrides();
 }

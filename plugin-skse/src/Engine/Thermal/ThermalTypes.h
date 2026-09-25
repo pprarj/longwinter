@@ -94,16 +94,27 @@ namespace Longwinter::Engine::Thermal
         float tempo_de_puxar_arco = 0.0f;
     };
 
+    // O que o calor faz, por nivel. Sao TRES regimes - Basico ignora,
+    // Intermediario desmaia, Realista mata -, e um bool so expressava dois. A ordem do enum e a
+    // ordem da severidade: o invariante "Realista nunca mais brando que o
+    // Basico" se confere por (int).
+    enum class HeatRegime
+    {
+        Ignorado,  // Basico: o calor nao tem consequencia nenhuma
+        SoDesmaio, // Intermediario: desmaia, nunca mata
+        Letal      // Realista: mata
+    };
+
     // Q34 - o conjunto de multiplicadores de um nivel de dificuldade.
-    // `dano` e `calor_letal` nao sao usados pelo Tick() (o nucleo nao
-    // aplica dano nem mata ninguem - isso e Fase 4); ficam aqui porque a
-    // Fase 4 consome a MESMA tabela, e "como conjunto de multiplicadores"
-    // e o proprio texto da Fase 1.
+    // `dano` e `calor` nao sao usados pelo Tick() (o nucleo nao aplica dano
+    // nem mata ninguem); quem os consome e a camada de aplicacao (Apply/),
+    // pela MESMA tabela - "como conjunto de multiplicadores" e o proprio
+    // texto da Fase 1.
     struct DifficultyMultipliers
     {
         float severidade_ambiente = 1.0f;
         float inercia = 1.0f;
         float dano = 1.0f;
-        bool calor_letal = false;
+        HeatRegime calor = HeatRegime::SoDesmaio;
     };
 }

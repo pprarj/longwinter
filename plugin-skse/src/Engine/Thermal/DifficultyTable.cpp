@@ -10,14 +10,14 @@ namespace Longwinter::Engine::Thermal
                 .severidade_ambiente = 0.6f,
                 .inercia = 1.5f,
                 .dano = 0.5f,
-                .calor_letal = false,
+                .calor = HeatRegime::Ignorado,
             };
         case Difficulty::Realista:
             return DifficultyMultipliers{
                 .severidade_ambiente = 1.4f,
                 .inercia = 0.7f,
                 .dano = 1.5f,
-                .calor_letal = true,
+                .calor = HeatRegime::Letal,
             };
         case Difficulty::Intermediario:
         default:
@@ -25,7 +25,7 @@ namespace Longwinter::Engine::Thermal
                 .severidade_ambiente = 1.0f,
                 .inercia = 1.0f,
                 .dano = 1.0f,
-                .calor_letal = false,
+                .calor = HeatRegime::SoDesmaio,
             };
         }
     }

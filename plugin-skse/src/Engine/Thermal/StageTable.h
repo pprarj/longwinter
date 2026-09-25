@@ -20,9 +20,9 @@ namespace Longwinter::Engine::Thermal
     Stage ClassifyStage(float body_temp);
 
     // Q27: "o frio mata, nos tres niveis" - Morte e sempre letal. O calor
-    // so mata no Realista (DifficultyMultipliers::calor_letal). O nucleo
-    // nao aplica a morte; isto so classifica se O ESTAGIO ATUAL, dado o
-    // nivel de dificuldade, deve ser tratado como letal por quem consome
-    // a saida (Fase 4).
-    bool IsLethalStage(Stage stage, bool heat_is_lethal_this_difficulty);
+    // so mata no regime Letal (DifficultyMultipliers::calor). O
+    // nucleo nao aplica a morte; isto so classifica se O ESTAGIO ATUAL,
+    // dado o regime de calor do nivel, deve ser tratado como letal por
+    // quem consome a saida (Apply/).
+    bool IsLethalStage(Stage stage, HeatRegime heat);
 }

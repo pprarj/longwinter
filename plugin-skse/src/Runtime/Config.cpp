@@ -43,11 +43,12 @@ namespace Longwinter::Runtime
         // ao padrao, em vez de ficar com o valor da leitura anterior.
         _mapper = {};
         _thermal = {};
+        _consequences = {};
         _debug = {};
         Mapper::ClearMaterialOverrides();
 
         const auto ini = Mapper::Ini::Parse(buffer.str());
-        const auto result = Mapper::ApplyIni(ini, _mapper, _thermal, _debug);
+        const auto result = Mapper::ApplyIni(ini, _mapper, _thermal, _consequences, _debug);
 
         _stamp = stamp;
         _seen_file = true;

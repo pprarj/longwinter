@@ -49,8 +49,12 @@ namespace Longwinter::Engine::Thermal
         float divida_acumulo_por_grau_segundo = 0.02f;
 
         // Q20: quanto a divida de exposicao decai por segundo, em conforto
-        // (|T_corpo| <= 25). Estimado nesta sessao.
-        float divida_decaimento_por_segundo = 0.01f;
+        // (|T_corpo| <= 25). 0.08 = dez minutos a -80 (divida ~280) se pagam
+        // em ~1 h de conforto, um dia de jogo na escala 20: "ontem foi pesado"
+        // ainda cobra hoje, e nao na semana que vem. O 0.01 original levava
+        // ~8 h reais para a mesma divida - invisivel enquanto ela nao mordia,
+        // e uma penalidade de dias depois que a recuperacao passou a pagar.
+        float divida_decaimento_por_segundo = 0.08f;
 
         // Q24/Q38: queda da contribuicao de uma fonte de calor com a
         // distancia em metros - contribuicao = output / (1 + d*d * este

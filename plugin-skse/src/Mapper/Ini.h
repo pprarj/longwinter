@@ -10,6 +10,7 @@
 // Formato: [Secao], chave = valor, comentario com ; ou #. Chaves e secoes
 // sem distincao de caixa. Linha malformada e ignorada e contada.
 
+#include "Apply/ConsequenceParams.h"
 #include "Engine/Thermal/ThermalParams.h"
 #include "Mapper/MapperParams.h"
 
@@ -71,5 +72,6 @@ namespace Longwinter::Mapper
         int rejected = 0;
     };
 
-    IniApplyResult ApplyIni(const Ini& ini, MapperParams& mapper, Engine::Thermal::ThermalParams& thermal, DebugFlags& debug);
+    IniApplyResult ApplyIni(const Ini& ini, MapperParams& mapper, Engine::Thermal::ThermalParams& thermal,
+        Apply::ConsequenceParams& consequences, DebugFlags& debug);
 }

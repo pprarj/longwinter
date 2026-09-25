@@ -59,10 +59,12 @@ namespace Longwinter::Mapper
             // Para campo dentro de struct aninhada (ShelterValues), que
             // ponteiro-para-membro nao alcanca.
             float* (*nested)(MapperParams&) = nullptr;
+            float Apply::ConsequenceParams::* consequence = nullptr;
         };
 
         using MP = MapperParams;
         using TP = Engine::Thermal::ThermalParams;
+        using CP = Apply::ConsequenceParams;
 
         const FloatBinding kFloats[] = {
             { "Roupa", "fPesoCorpo", &MP::peso_corpo },
@@ -139,6 +141,22 @@ namespace Longwinter::Mapper
             { "Modelo", "fCalorQuedaPorDistancia", nullptr, &TP::calor_queda_por_distancia },
             { "Modelo", "fDescansoBonusAquecer", nullptr, &TP::descanso_bonus_aquecer },
             { "Modelo", "fDescansoReducaoDivida", nullptr, &TP::descanso_reducao_divida },
+            { "Consequencias", "fDanoCongelando", nullptr, nullptr, nullptr, &CP::dano_congelando_por_segundo },
+            { "Consequencias", "fDanoHipotermia", nullptr, nullptr, nullptr, &CP::dano_hipotermia_por_segundo },
+            { "Consequencias", "fDanoPisoVida", nullptr, nullptr, nullptr, &CP::dano_frio_piso_vida },
+            { "Consequencias", "fCongelamentoPenalidadeVida", nullptr, nullptr, nullptr, &CP::congelamento_penalidade_vida },
+            { "Consequencias", "fMagickaFrioInicio", nullptr, nullptr, nullptr, &CP::magicka_frio_inicio },
+            { "Consequencias", "fMagickaFrioPleno", nullptr, nullptr, nullptr, &CP::magicka_frio_pleno },
+            { "Consequencias", "fMagickaFrioMaximo", nullptr, nullptr, nullptr, &CP::magicka_frio_maximo },
+            { "Consequencias", "fConjuracaoCalorInicio", nullptr, nullptr, nullptr, &CP::conjuracao_calor_inicio },
+            { "Consequencias", "fConjuracaoCalorPleno", nullptr, nullptr, nullptr, &CP::conjuracao_calor_pleno },
+            { "Consequencias", "fConjuracaoCalorMaximo", nullptr, nullptr, nullptr, &CP::conjuracao_calor_maximo_segundos },
+            { "Consequencias", "fDividaReferencia", nullptr, nullptr, nullptr, &CP::divida_referencia },
+            { "Consequencias", "fDividaPisoRecuperacao", nullptr, nullptr, nullptr, &CP::divida_recuperacao_piso },
+            { "Consequencias", "fDividaAvisoLeve", nullptr, nullptr, nullptr, &CP::divida_aviso_leve },
+            { "Consequencias", "fDividaAvisoPesada", nullptr, nullptr, nullptr, &CP::divida_aviso_pesada },
+            { "Consequencias", "fDesmaioIntervalo", nullptr, nullptr, nullptr, &CP::desmaio_intervalo_segundos },
+            { "Consequencias", "fVolumeTeto", nullptr, nullptr, nullptr, &CP::volume_teto },
         };
     }
 
@@ -225,7 +243,8 @@ namespace Longwinter::Mapper
         return out;
     }
 
-    IniApplyResult ApplyIni(const Ini& ini, MapperParams& mapper, Engine::Thermal::ThermalParams& thermal, DebugFlags& debug)
+    IniApplyResult ApplyIni(const Ini& ini, MapperParams& mapper, Engine::Thermal::ThermalParams& thermal,
+        Apply::ConsequenceParams& consequences, DebugFlags& debug)
     {
         IniApplyResult result;
 
@@ -240,6 +259,8 @@ namespace Longwinter::Mapper
             }
             if (binding.nested) {
                 *binding.nested(mapper) = *value;
+            } else if (binding.consequence) {
+                consequences.*binding.consequence = *value;
             } else if (binding.mapper) {
                 mapper.*binding.mapper = *value;
             } else {
@@ -248,20 +269,21 @@ namespace Longwinter::Mapper
             ++result.applied;
         }
 
-        const auto apply_bool = [&](std::string_view key, bool& target) {
-            if (!ini.Get("Debug", key)) {
+        const auto apply_bool = [&](std::string_view section, std::string_view key, bool& target) {
+            if (!ini.Get(section, key)) {
                 return;
             }
-            if (const auto value = ini.GetBool("Debug", key)) {
+            if (const auto value = ini.GetBool(section, key)) {
                 target = *value;
                 ++result.applied;
             } else {
                 ++result.rejected;
             }
         };
-        apply_bool("bDumpTick", debug.dump_tick);
-        apply_bool("bScanNearby", debug.scan_nearby);
-        apply_bool("bLogCost", debug.log_cost);
+        apply_bool("Debug", "bDumpTick", debug.dump_tick);
+        apply_bool("Debug", "bScanNearby", debug.scan_nearby);
+        apply_bool("Debug", "bLogCost", debug.log_cost);
+        apply_bool("Consequencias", "bCalorLetal", consequences.calor_letal_ligado);
         if (ini.Get("Debug", "iCustoACadaTiques")) {
             const auto value = ini.GetFloat("Debug", "iCustoACadaTiques");
             if (value && *value >= 1.0f) {

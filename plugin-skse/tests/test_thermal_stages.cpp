@@ -86,10 +86,12 @@ LW_TEST(Tick_NoStageChange_WhenWithinSameBand)
 // Q27: o frio mata nos tres niveis; o calor so mata no Realista.
 LW_TEST(IsLethalStage_ColdAlwaysLethal_HeatOnlyRealista)
 {
-    LW_CHECK(IsLethalStage(Stage::Morte, false));
-    LW_CHECK(IsLethalStage(Stage::Morte, true));
-    LW_CHECK(!IsLethalStage(Stage::Desmaio, false));
-    LW_CHECK(IsLethalStage(Stage::Desmaio, true));
-    LW_CHECK(!IsLethalStage(Stage::Exaustao, true));
-    LW_CHECK(!IsLethalStage(Stage::Hipotermia, true));
+    for (const HeatRegime heat : { HeatRegime::Ignorado, HeatRegime::SoDesmaio, HeatRegime::Letal }) {
+        LW_CHECK(IsLethalStage(Stage::Morte, heat));
+        LW_CHECK(!IsLethalStage(Stage::Exaustao, heat));
+        LW_CHECK(!IsLethalStage(Stage::Hipotermia, heat));
+    }
+    LW_CHECK(!IsLethalStage(Stage::Desmaio, HeatRegime::Ignorado));
+    LW_CHECK(!IsLethalStage(Stage::Desmaio, HeatRegime::SoDesmaio));
+    LW_CHECK(IsLethalStage(Stage::Desmaio, HeatRegime::Letal));
 }

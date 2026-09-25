@@ -52,15 +52,14 @@ LW_TEST(Extreme_Heat_ReachesDesmaio_OnAllThreeDifficulties)
 LW_TEST(Extreme_ColdDeath_IsAlwaysLethal)
 {
     for (const Difficulty difficulty : { Difficulty::Basico, Difficulty::Intermediario, Difficulty::Realista }) {
-        const bool heat_lethal = GetDifficultyMultipliers(difficulty).calor_letal;
-        LW_CHECK(IsLethalStage(Stage::Morte, heat_lethal));
+        LW_CHECK(IsLethalStage(Stage::Morte, GetDifficultyMultipliers(difficulty).calor));
     }
 }
 
 // O Desmaio de calor SO e letal no Realista.
 LW_TEST(Extreme_HeatFaint_IsLethalOnlyOnRealista)
 {
-    LW_CHECK(!IsLethalStage(Stage::Desmaio, GetDifficultyMultipliers(Difficulty::Basico).calor_letal));
-    LW_CHECK(!IsLethalStage(Stage::Desmaio, GetDifficultyMultipliers(Difficulty::Intermediario).calor_letal));
-    LW_CHECK(IsLethalStage(Stage::Desmaio, GetDifficultyMultipliers(Difficulty::Realista).calor_letal));
+    LW_CHECK(!IsLethalStage(Stage::Desmaio, GetDifficultyMultipliers(Difficulty::Basico).calor));
+    LW_CHECK(!IsLethalStage(Stage::Desmaio, GetDifficultyMultipliers(Difficulty::Intermediario).calor));
+    LW_CHECK(IsLethalStage(Stage::Desmaio, GetDifficultyMultipliers(Difficulty::Realista).calor));
 }

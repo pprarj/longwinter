@@ -1,0 +1,99 @@
+#pragma once
+
+// ConsequenceParams.h
+// Longwinter - Apply (camada de aplicacao, pura)
+//
+// Quanto cada consequencia custa. Nenhum numero aqui e decisao de mecanica:
+// e parametro de balanceamento, com a origem ao lado, exposto no .ini
+// ([Consequencias]). Todos se aplicam ANTES do `dano` do nivel - a tabela de
+// dificuldade e uma so (DifficultyTable), e e ela que escala.
+//
+// Unidades: vida e fracao da vida MAXIMA do ator (0..1), para o frio morder
+// igual no nivel 1 e no nivel 60; tempo em segundos reais, o mesmo relogio
+// do tique.
+
+namespace Longwinter::Apply
+{
+    struct ConsequenceParams
+    {
+        // --- Dano de frio (Q23): continuo, por segundo, por estagio ---
+
+        // Congelando: de vida cheia ate o piso em ~7,5 min. Mesma ordem de
+        // grandeza do "conforto -> hipotermia em ~8 min" do modelo: quem fica
+        // parado na faixa tem o tempo de uma descida inteira para reagir.
+        float dano_congelando_por_segundo = 0.002f;
+
+        // Hipotermia: de vida cheia ate o piso em ~2 min. Quatro vezes o de
+        // cima - e o estagio que antecede a Morte, e tem de doer como tal.
+        float dano_hipotermia_por_segundo = 0.008f;
+
+        // O dano de frio nunca leva a vida abaixo desta fracao. Quem mata e
+        // o estagio Morte, e so ele: a letalidade fica legivel pelo estagio,
+        // e ninguem morre de "dor acumulada" numa faixa que diz "doi".
+        float dano_frio_piso_vida = 0.10f;
+
+        // --- Congelamento terminal (Q29) ---
+
+        // Enquanto o marcador estiver aceso, esta fracao da vida maxima fica
+        // fora de alcance - e aquecer nao devolve; so as tres curas. Um
+        // sexto: visivel na barra, sem virar sentenca.
+        float congelamento_penalidade_vida = 0.15f;
+
+        // --- Frio -> regeneracao de magicka (Q37) ---
+
+        // A penalidade comeca na borda da banda de conforto do modelo (25) e
+        // fica plena no limiar da Morte (90), linear entre os dois.
+        float magicka_frio_inicio = 25.0f;
+        float magicka_frio_pleno = 90.0f;
+        // Fracao da regeneracao removida no pleno. Metade: sentido em
+        // combate, sem desligar o mago.
+        float magicka_frio_maximo = 0.5f;
+
+        // --- Calor -> tempo de conjuracao, offset ABSOLUTO (Q37) ---
+
+        // Comeca no Superaquecido (50) e fica pleno no teto do modelo (100).
+        float conjuracao_calor_inicio = 50.0f;
+        float conjuracao_calor_pleno = 100.0f;
+        // Segundos somados a carga no pleno. 0,5 s = uma carga inteira de
+        // Fireball a mais: o motivo de ser offset e nao fracao e justamente
+        // que uma fracao de 0,5 s nao se percebe.
+        float conjuracao_calor_maximo_segundos = 0.5f;
+
+        // --- Divida de exposicao (Q20): paga no tempo de recuperacao ---
+
+        // A divida em que a recuperacao anda na METADE da velocidade.
+        // Recuperacao = aquecer vindo do frio, esfriar vindo do calor.
+        // 100 = ~2 min na borda da Morte (excesso 40 * 0,02 = 0,8 por s).
+        float divida_referencia = 100.0f;
+        // A recuperacao nunca fica mais lenta que esta fracao da normal. E o
+        // piso que garante que o laco "divida -> recuperacao lenta -> mais
+        // tempo fora da banda -> mais divida" converge em vez de disparar.
+        float divida_recuperacao_piso = 0.4f;
+        // Faixas do aviso ao jogador: a divida nao pode ser invisivel.
+        float divida_aviso_leve = 25.0f;
+        float divida_aviso_pesada = 100.0f;
+
+        // --- Desmaio por calor ---
+
+        // Entre dois desmaios seguidos, parado no estagio. Sem isto o
+        // desmaio dispara a cada tique e vira trava.
+        float desmaio_intervalo_segundos = 30.0f;
+
+        // --- Volume (Q31/Q33) ---
+
+        // Teto por eixo. O modelo da ~16% no volume maximo; o teto so
+        // protege contra roupa modada absurda levar a velocidade a zero.
+        float volume_teto = 0.5f;
+
+        // --- Calor letal no Realista ---
+
+        // O Realista mata por calor SO com isto ligado. Desligado, o calor
+        // do Realista se comporta como o do Intermediario (desmaia). Nasce
+        // desligado: hoje o conjunto de inverno sozinho leva um interior
+        // habitado a Superaquecido, e ligar a morte sobre isso publicaria
+        // o defeito com dentes.
+        bool calor_letal_ligado = false;
+
+        bool operator==(const ConsequenceParams&) const = default;
+    };
+}
