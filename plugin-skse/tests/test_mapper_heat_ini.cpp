@@ -290,7 +290,9 @@ LW_TEST(Mapper_Dump_CarriesEveryInputAndOutputField)
              "source=", "cell=", "heat=", "region_share=", "climate_share=", "vento_efetivo=",
              "lugar_mais_vento=",
              // Fase 3a: o abrigo, ou o harness nao consegue testa-lo.
-             "shelter=", "shelter_material=", "shelter_floor=", "sheltered_ambient=", "shelters_near=" }) {
+             "shelter=", "shelter_material=", "shelter_floor=", "sheltered_ambient=", "shelters_near=",
+             // Fase 5: the spell lines, active and applied, are two readings.
+             "magic_skin_tier=", "magic_cooling_tier=", "magic_skin=", "magic_cooling=", "magic_env=" }) {
         if (line.find(std::string(" ") + key) == std::string::npos) {
             std::cerr << "  missing key: " << key << "\n";
             LW_CHECK(false);

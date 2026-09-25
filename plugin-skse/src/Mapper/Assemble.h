@@ -16,6 +16,7 @@
 #include "Mapper/CellClimate.h"
 #include "Mapper/Clothing.h"
 #include "Mapper/HeatSeed.h"
+#include "Mapper/Magic.h"
 
 #include <string>
 #include <vector>
@@ -36,6 +37,8 @@ namespace Longwinter::Mapper
         ActivityState activity;
         std::string race_editor_id;
         bool has_vampire_keyword = false;
+        // Fase 5: our lasting spells active on the actor.
+        ActiveMagic magic;
     };
 
     // O estado por ator que atravessa tiques (so o jogador nesta fase).
@@ -58,6 +61,8 @@ namespace Longwinter::Mapper
         // Inside a shelter: what was added to magic_bonus so the heat
         // received reaches the target unscaled (ShelterHeatOffset). 0 outside.
         float shelter_heat_offset = 0.0f;
+        // What the lasting spells put into magic_bonus, before the offset.
+        MagicHeat magic;
         ClothingTotals clothing;
     };
 

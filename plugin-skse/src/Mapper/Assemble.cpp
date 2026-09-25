@@ -66,11 +66,16 @@ namespace Longwinter::Mapper
         in.race = MapRace(harvest.race_editor_id);
         in.actor_form = MapForm(harvest.race_editor_id, harvest.has_vampire_keyword);
 
-        // --- So encanamento nesta fase (Fase-2, tabela campo a campo):
-        // comida/bebida/magia em zero ---
+        // --- So encanamento (Fase-2, tabela campo a campo): comida e bebida
+        // em zero ---
         in.hot_food_bonus = 0.0f;
         in.hot_drink_bonus = 0.0f;
-        in.magic_bonus = 0.0f;
+
+        // --- The lasting spells. ABOVE the shelter offset: the offset reads
+        // every heat term, and magic filled below it would scale with the
+        // level inside a tent ---
+        out.magic = ComputeMagicHeat(harvest.magic, in, out.sheltered, mapper, thermal);
+        in.magic_bonus = out.magic.bonus;
 
         // --- Inside a shelter the heat received does not scale with the
         // level. Last, because it reads every heat term filled above ---

@@ -103,6 +103,7 @@ add_library(LongwinterMapper STATIC
     src/Mapper/Camp.cpp
     src/Mapper/CampPlan.cpp
     src/Mapper/Rest.cpp
+    src/Mapper/Magic.cpp
 )
 target_compile_features(LongwinterMapper PUBLIC cxx_std_23)
 target_link_libraries(LongwinterMapper PUBLIC LongwinterEngine LongwinterApply)
@@ -133,6 +134,7 @@ add_executable(LongwinterTests
     tests/test_mapper_camp.cpp
     tests/test_mapper_camp_plan.cpp
     tests/test_rest.cpp
+    tests/test_mapper_magic.cpp
     tests/test_apply_axes.cpp
     tests/test_apply_consequences.cpp
     tests/test_apply_debt.cpp

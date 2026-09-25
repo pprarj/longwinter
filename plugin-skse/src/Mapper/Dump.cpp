@@ -99,6 +99,11 @@ namespace Longwinter::Mapper
             assembled.sheltered.shelter_floor, assembled.sheltered.ambient_temp, harvest.shelters.size());
         std::format_to(out, " sunny_day={:d} shelter_sun={:.2f} shelter_heat_offset={:.2f}", assembled.cell.sunny_day,
             assembled.sheltered.shelter_sun, assembled.shelter_heat_offset);
+        // Fase 5: which spell lines were active, and what each one did - the
+        // limits make "active" and "did something" two different readings.
+        std::format_to(out, " magic_skin_tier={} magic_cooling_tier={} magic_skin={:.2f} magic_cooling={:.2f} magic_env={:.2f}",
+            ToString(harvest.magic.skin), ToString(harvest.magic.cooling), assembled.magic.skin,
+            assembled.magic.cooling, assembled.magic.environment);
         std::format_to(out, " w_snow={:d} w_rain={:d} w_pleasant={:d} w_wind={:.3f} hour={:.2f}",
             harvest.cell.weather_snow, harvest.cell.weather_rain, harvest.cell.weather_pleasant,
             harvest.cell.weather_wind_speed, harvest.cell.game_hour);

@@ -55,6 +55,16 @@ namespace Longwinter::Mapper
         float retem_sol = 0.0f;
     };
 
+    // One line of spells, by tier: Novice, Apprentice, Adept. The plugin
+    // record only says WHICH line and WHICH tier is active; the number lives
+    // here, in the .ini, so balancing never needs the plugin regenerated.
+    struct MagicTierValues
+    {
+        float novato = 0.0f;
+        float aprendiz = 0.0f;
+        float adepto = 0.0f;
+    };
+
     struct MapperParams
     {
         // --- Roupa: peso de cada zona do corpo (soma 1.0) ---
@@ -225,6 +235,28 @@ namespace Longwinter::Mapper
         // 1 = o acampamento completo enche em cerca de 3 min reais, na
         // escala de tempo padrao (20).
         float descanso_ganho_por_segundo = 1.0f;
+
+        // --- Magias (Fase 5) ---
+        // Skin (Alteration): degrees added to the environment while active,
+        // but never past the environment's deficit - it protects from the
+        // cold and cannot warm anyone above neutral (Magic.h).
+        MagicTierValues magia_pele{ 10.0f, 20.0f, 30.0f };
+        // Cooling wind (Alteration): the same with the sign flipped - it
+        // removes at most the environment's surplus and never chills.
+        MagicTierValues magia_vento{ 10.0f, 20.0f, 30.0f };
+        // Soothe-like relief (Illusion): degrees the BODY is lifted toward
+        // zero at once, from the cold side, never past zero.
+        MagicTierValues magia_alivio{ 15.0f, 25.0f, 35.0f };
+        // The rebound of that relief: exposure debt added per degree the
+        // body was actually lifted.
+        float magia_alivio_rebote = 1.0f;
+        // Cold drink (Alteration): degrees the body drops at once, from the
+        // warm side, never past zero. Relieves the symptom, not the cause.
+        float magia_bebida = 20.0f;
+        // Conjured shelters, in GAME hours. The greater one never lasts less
+        // than a night (kGreaterShelterMinimumHours, Magic.h).
+        float magia_abrigo_menor_horas = 2.0f;
+        float magia_abrigo_maior_horas = 8.0f;
 
         // --- Tique ---
         float tique_segundos = 3.0f;
