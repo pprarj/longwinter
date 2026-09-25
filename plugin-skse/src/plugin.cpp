@@ -9,6 +9,7 @@
 #include "Runtime/Camp.h"
 #include "Runtime/Config.h"
 #include "Runtime/Reader.h"
+#include "Runtime/Rest.h"
 #include "Runtime/Tick.h"
 #include "Version.h"
 
@@ -51,6 +52,7 @@ namespace
             Longwinter::Runtime::Config::Get().ReloadIfChanged();
             Longwinter::Runtime::Reader::Get().ResolveHeatSeed();
             Longwinter::Runtime::Camp::Initialize();
+            Longwinter::Runtime::Rest::Initialize();
             break;
         case SKSE::MessagingInterface::kPreLoadGame:
             Longwinter::Runtime::Tick::Disarm();

@@ -3,6 +3,7 @@
 #include "Mapper/HeatSeed.h"
 #include "Runtime/Camp.h"
 
+#include <algorithm>
 #include <cmath>
 #include <string_view>
 #include <unordered_set>
@@ -213,17 +214,24 @@ namespace Longwinter::Runtime
     }
 
     void Reader::ReadHeat(RE::PlayerCharacter* player, const Mapper::MapperParams& params, std::vector<Mapper::NearbyHeat>& out,
-        std::vector<Mapper::NearbyShelter>& shelters)
+        std::vector<Mapper::NearbyShelter>& shelters, std::vector<Mapper::PlacedPiece>& camp_pieces, float& campfire_distance)
     {
-        // Uma varredura so para calor e abrigo (Fase 3a): a tenda montada e
-        // achada pelo base form, que e do Longwinter_Core.esp - tenda vanilla ou
-        // de bandido nunca casa. Sem semente de calor, o abrigo ainda conta.
+        // Uma varredura so para calor, abrigo e acampamento (Fases 3a e 3b): a
+        // peca montada e achada pelo base form, que e do Longwinter_Core.esp -
+        // tenda vanilla ou de bandido nunca casa. Sem semente de calor, o
+        // abrigo ainda conta.
         auto* tes = RE::TES::GetSingleton();
         const auto& tents = Camp::TentBases();
-        if (!tes || (_seed.empty() && tents.empty())) {
+        const auto& placed = Camp::PlacedLocals();
+        if (!tes || (_seed.empty() && placed.empty())) {
             return;
         }
-        const float radius = params.raio_busca_metros * Mapper::kUnitsPerMeter;
+        // O raio do descanso e o do acampamento; o do calor e o de busca. Uma
+        // varredura so, no maior dos dois, e cada lista filtra pelo seu - com
+        // os dois em 15 m (o padrao), o calor e o abrigo leem o mesmo de antes.
+        const float heat_radius = params.raio_busca_metros * Mapper::kUnitsPerMeter;
+        const float radius = (std::max)(heat_radius, params.acampamento_raio_metros * Mapper::kUnitsPerMeter);
+        const RE::FormID campfire = Camp::CampfireBase();
         const RE::NiPoint3 origin = player->GetPosition();
         tes->ForEachReferenceInRange(player, radius, [&](RE::TESObjectREFR* ref) {
             if (!ref || ref->IsDisabled()) {
@@ -233,11 +241,22 @@ namespace Longwinter::Runtime
             if (!base) {
                 return RE::BSContainer::ForEachResult::kContinue;
             }
-            const auto it = _seed.find(base->GetFormID());
+            const RE::FormID id = base->GetFormID();
+            const float distance = origin.GetDistance(ref->GetPosition());
+            if (const auto piece = placed.find(id); piece != placed.end()) {
+                camp_pieces.push_back({ piece->second, distance });
+            }
+            if (campfire != 0 && id == campfire && (campfire_distance < 0.0f || distance < campfire_distance)) {
+                campfire_distance = distance;
+            }
+            if (distance > heat_radius) {
+                return RE::BSContainer::ForEachResult::kContinue;
+            }
+            const auto it = _seed.find(id);
             if (it != _seed.end()) {
-                out.push_back({ it->second, origin.GetDistance(ref->GetPosition()) });
-            } else if (const auto tent = tents.find(base->GetFormID()); tent != tents.end()) {
-                shelters.push_back({ tent->second, origin.GetDistance(ref->GetPosition()) });
+                out.push_back({ it->second, distance });
+            } else if (const auto tent = tents.find(id); tent != tents.end()) {
+                shelters.push_back({ tent->second, distance });
             }
             return RE::BSContainer::ForEachResult::kContinue;
         });
@@ -287,7 +306,7 @@ namespace Longwinter::Runtime
         Mapper::Harvest harvest;
         ReadCell(player, harvest.cell);
         ReadClothing(player, harvest.clothing);
-        ReadHeat(player, params, harvest.heat, harvest.shelters);
+        ReadHeat(player, params, harvest.heat, harvest.shelters, harvest.camp_pieces, harvest.campfire_distance_units);
 
         if (RE::ActorState* state = player->AsActorState()) {
             harvest.activity.sprinting = state->IsSprinting();

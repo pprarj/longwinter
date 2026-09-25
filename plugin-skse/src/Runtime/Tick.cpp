@@ -6,6 +6,7 @@
 #include "Runtime/Camp.h"
 #include "Runtime/Config.h"
 #include "Runtime/Reader.h"
+#include "Runtime/Rest.h"
 
 #include <chrono>
 #include <cmath>
@@ -51,8 +52,13 @@ namespace Longwinter::Runtime::Tick
             const auto begin = std::chrono::steady_clock::now();
 
             const Mapper::Harvest harvest = Reader::Get().Harvest(player, mapper);
+            // Fase 3b (D054): descansado, o nucleo roda com dois termos mudados,
+            // e so eles. O descanso le e escreve o efeito do jogo (D053).
+            const Rest::Result rest = Rest::Update(player, harvest, delta_seconds, mapper);
+            const Engine::Thermal::ThermalParams tick_params =
+                rest.rested ? Engine::Thermal::RestedParams(thermal, state.player.body_temp) : thermal;
             const Mapper::Assembled assembled = Mapper::Assemble(harvest, state.player, state.cells, delta_seconds, mapper, thermal);
-            const Engine::Thermal::ThermalOutput output = Engine::Thermal::Tick(assembled.input, thermal);
+            const Engine::Thermal::ThermalOutput output = Engine::Thermal::Tick(assembled.input, tick_params);
             state.player = Mapper::Advance(assembled.input, output);
 
             const auto end = std::chrono::steady_clock::now();
@@ -62,8 +68,14 @@ namespace Longwinter::Runtime::Tick
             // --- O instrumento da Etapa C ---
             if (debug.dump_tick) {
                 const auto settled = Mapper::ProjectSettled(assembled.input, output, thermal);
-                spdlog::info("{} tick_us={:.1f} assenta={:.2f} assenta_stage={}", Mapper::FormatTickDump(harvest, assembled, output), cost_us,
-                    settled.body_temp, Mapper::ToString(settled.stage));
+                // O descanso vai na MESMA linha: o harness le so a ultima TICK
+                // (Dev\runner). Prefixo rest_ para nao colidir com o Dump.cpp.
+                spdlog::info("{} tick_us={:.1f} assenta={:.2f} assenta_stage={} rest_rested={:d} rest_in_camp={:d} rest_comfort={:.1f} "
+                             "rest_pieces={} rest_fire={:d} rest_cap={:.2f} rest_read={:.2f} rest_wrote={:.2f} rest_now={:.2f} "
+                             "rest_effect={:d} rest_elapsed={:.2f} rest_cast={:d} rest_slept={:d} rest_timescale={:.2f} rest_dt={:.3f}",
+                    Mapper::FormatTickDump(harvest, assembled, output), cost_us, settled.body_temp, Mapper::ToString(settled.stage),
+                    rest.rested, rest.camp.in_camp, rest.camp.comfort, rest.camp.pieces, rest.camp.campfire, rest.cap, rest.read,
+                    rest.written, rest.remaining, rest.had_effect, rest.elapsed, rest.cast, rest.slept, rest.timescale, delta_seconds);
             }
             if (output.stage_changed) {
                 spdlog::info("STAGE {} -> {} body_temp={:.2f}", Mapper::ToString(state.last_stage), Mapper::ToString(output.stage), output.body_temp);
@@ -158,6 +170,7 @@ namespace Longwinter::Runtime::Tick
         state.cost_max_us = 0.0;
         state.cost_samples = 0;
         Reader::Get().ClearCaches();
+        Rest::Reset();
         Config::Get().ReloadIfChanged();
         state.armed = true;
         spdlog::info("Tick: state reset ({}), armed.", reason);

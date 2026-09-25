@@ -13,6 +13,7 @@
 
 #include "Mapper/Camp.h"
 
+#include <cstdint>
 #include <string>
 #include <unordered_map>
 
@@ -37,4 +38,10 @@ namespace Longwinter::Runtime::Camp
     // base form da tenda montada -> o abrigo que ela da. O leitor usa isto
     // para achar o abrigo perto do jogador sem conhecer o catalogo.
     const std::unordered_map<RE::FormID, Mapper::Shelter>& TentBases();
+
+    // Fase 3b: base form de TODA peca nossa montavel -> o id local dela no
+    // catalogo, e o base form da fogueira vanilla (0 se nao resolveu). O
+    // leitor usa isto para o descanso somar o acampamento.
+    const std::unordered_map<RE::FormID, std::uint32_t>& PlacedLocals();
+    RE::FormID CampfireBase();
 }

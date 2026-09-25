@@ -172,12 +172,7 @@ namespace Longwinter::Mapper
 
     // --- Levantar ---
 
-    // Uma peca montada perto, como o leitor a achou pelo base form.
-    struct PlacedPiece
-    {
-        std::uint32_t placed_local = 0;
-        float distance_units = 0.0f;
-    };
+    // PlacedPiece - a peca montada perto - mora no Camp.h (Fase 3b).
 
     struct StrikePlanItem
     {

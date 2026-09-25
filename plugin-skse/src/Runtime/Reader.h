@@ -44,7 +44,8 @@ namespace Longwinter::Runtime
         Share RegionSnowShare(RE::TESObjectCELL* cell);
         void ReadClothing(RE::PlayerCharacter* player, std::vector<Mapper::ClothingPiece>& out);
         void ReadHeat(RE::PlayerCharacter* player, const Mapper::MapperParams& params, std::vector<Mapper::NearbyHeat>& out,
-            std::vector<Mapper::NearbyShelter>& shelters);
+            std::vector<Mapper::NearbyShelter>& shelters, std::vector<Mapper::PlacedPiece>& camp_pieces,
+            float& campfire_distance);
 
         std::unordered_map<RE::FormID, Mapper::HeatTier> _seed;
         std::unordered_map<RE::FormID, Share> _region_share_cache; // por celula exterior

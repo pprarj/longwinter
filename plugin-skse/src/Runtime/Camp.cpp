@@ -179,6 +179,17 @@ namespace Longwinter::Runtime::Camp
         return F().tent_bases;
     }
 
+    const std::unordered_map<RE::FormID, std::uint32_t>& PlacedLocals()
+    {
+        return F().placed_local_by_id;
+    }
+
+    RE::FormID CampfireBase()
+    {
+        const auto* campfire = F().campfire;
+        return campfire ? campfire->GetFormID() : 0;
+    }
+
     class SpellCastSink final : public RE::BSTEventSink<RE::TESSpellCastEvent>
     {
     public:

@@ -29,6 +29,10 @@ namespace Longwinter::Mapper
         std::vector<ClothingPiece> clothing;
         std::vector<NearbyHeat> heat;
         std::vector<NearbyShelter> shelters; // Fase 3a: abrigos no alcance
+        // Fase 3b: o que e nosso e esta montado no alcance, e a fogueira
+        // vanilla mais perto (-1: nenhuma) - o descanso decide o raio.
+        std::vector<PlacedPiece> camp_pieces;
+        float campfire_distance_units = -1.0f;
         ActivityState activity;
         std::string race_editor_id;
         bool has_vampire_keyword = false;

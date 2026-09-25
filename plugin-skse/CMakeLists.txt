@@ -32,7 +32,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(
     Longwinter
-    VERSION 0.1.0
+    VERSION 0.2.1
     LANGUAGES CXX
 )
 
@@ -158,6 +158,7 @@ add_commonlibsse_plugin(
         src/Runtime/Camp.cpp
         src/Runtime/Config.cpp
         src/Runtime/Reader.cpp
+        src/Runtime/Rest.cpp
         src/Runtime/Tick.cpp
 )
 

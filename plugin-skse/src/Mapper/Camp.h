@@ -25,6 +25,7 @@
 #include "Mapper/MapperParams.h"
 #include "Mapper/MapperTypes.h"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -98,6 +99,15 @@ namespace Longwinter::Mapper
     // do proprio raio; no empate de grau, o mais perto. Abrigos nao somam -
     // duas basicas nao sao uma especial.
     Shelter ResolveShelter(const std::vector<NearbyShelter>& nearby, const MapperParams& params);
+
+    // Uma peca montada perto, como o leitor a achou pelo base form. Mora
+    // aqui, e nao no CampPlan.h, desde a Fase 3b: a Harvest a carrega para o
+    // descanso, e o Assemble.h nao pode incluir o CampPlan.h, que o inclui.
+    struct PlacedPiece
+    {
+        std::uint32_t placed_local = 0;
+        float distance_units = 0.0f;
+    };
 
     // --- O acampamento (Q15) ---
 
