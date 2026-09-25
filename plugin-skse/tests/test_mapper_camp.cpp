@@ -339,12 +339,13 @@ LW_TEST(Mapper_Shelter_Basico_WorstPlaceAboveBasicaFloor_D040)
     }
 }
 
-// O T022 RESOLVIDO (D040): vestido com o conjunto de inverno, SEM sol, nenhum
-// abrigo leva ao Superaquecido - em nenhum grau, material, nivel ou raca. Na
-// especial o alvo e piso + 64 + raca: Forrada -35 + 64 = +29, Encerada
-// -39 + 64 = +25, e o pior caso (Forrada, Nord) da 32. Antes da D040 eram
-// +55 e +51, Superaquecido nos tres niveis.
-LW_TEST(Mapper_Shelter_DressedNoSun_NeverOverheats_D040)
+// Vestido com o conjunto de inverno, SEM sol, nenhum abrigo leva ao
+// Superaquecido - em nenhum grau, material, nivel ou raca. No frio a roupa
+// recupera no maximo o deficit que o frio tirou: na especial Forrada o piso
+// e -35 e o isolamento 64 fecha a conta inteira, e o alvo e 0 - o mesmo
+// valor da avancada. Para o vestido o grau nao distingue; dois pisos so se
+// separam para uma pele se os dois ficarem abaixo de -isolamento.
+LW_TEST(Mapper_Shelter_DressedNoSun_NeverOverheats)
 {
     MapperParams params;
     const auto winter = MapClothing(WinterSet(), params);
@@ -362,20 +363,22 @@ LW_TEST(Mapper_Shelter_DressedNoSun_NeverOverheats_D040)
     }
     const Shelter especial_forrada{ ShelterGrade::Especial, ShelterMaterial::Forrada };
     const auto out = Settle(Sheltered(especial_forrada, Difficulty::Intermediario), winter, Difficulty::Intermediario);
-    LW_CHECK_NEAR(out.body_temp, ShelterFloor(especial_forrada, params) + 64.0f, 0.01);
-    LW_CHECK(out.stage == ClassifyStage(-35.0f + 64.0f));
+    LW_CHECK(ShelterFloor(especial_forrada, params) + 64.0f > 0.0f);
+    LW_CHECK_NEAR(out.body_temp, 0.0, 0.01);
+    LW_CHECK(out.stage == ClassifyStage(0.0f));
+    const Shelter avancada_forrada{ ShelterGrade::Avancada, ShelterMaterial::Forrada };
+    LW_CHECK_NEAR(Settle(Sheltered(avancada_forrada, Difficulty::Intermediario), winter, Difficulty::Intermediario).body_temp,
+        out.body_temp, 0.01);
 }
 
-// A REGRA DO AUTOR (D041): dentro do abrigo so ha superaquecimento em dia de
-// sol, no Realista, e na Forrada. D046: o sol e POR NIVEL - 0, 0, 20 na
-// escala do lugar -, e chega ao alvo como sol * severidade. Na especial
-// Forrada, com a pele de referencia: Realista -35 + 28 + 64 = 57, racas 55 a
-// 60; Intermediario 29, racas 27 a 32; Basico 36.3 (o lugar vence o piso),
-// racas 34.3 a 39.3. MARGEM DECLARADA DOS DOIS LADOS: o Realista fica 5
-// acima da borda de `Superaquecido` (50) e 10 abaixo da `Exaustao` (70); o
-// Intermediario 18 e o Basico 10.7 abaixo de 50. O caso varre as racas e
-// confere as DUAS bordas.
-LW_TEST(Mapper_Shelter_Sun_OnlyRealistaForradaOverheats_D041)
+// Dressed, no shelter ever overheats - with or without sun, in any grade,
+// material, level or race. A tent is shelter, not comfort: inside, the
+// world is still cold (every floor is negative, and the sun only lifts it
+// part of the way), and clothing in the cold wins back at most what the
+// cold took, never a degree more. The sun term itself still exists - per
+// level, 0 / 0 / 20, only in the Forrada - and still warms whoever is not
+// dressed well enough to have closed the gap on their own.
+LW_TEST(Mapper_Shelter_Sun_NoShelterEverOverheats)
 {
     MapperParams params;
     const auto winter = MapClothing(WinterSet(), params);
@@ -387,14 +390,9 @@ LW_TEST(Mapper_Shelter_Sun_OnlyRealistaForradaOverheats_D041)
             const Shelter shelter{ grade, material };
             for (const auto level : kLevels) {
                 const auto place = ApplyShelter(sunny, shelter, level, params);
-                const bool should = grade == ShelterGrade::Especial && material == ShelterMaterial::Forrada
-                    && level == Difficulty::Realista;
                 for (const auto race : kRaces) {
                     const auto out = Settle(place, winter, level, race);
-                    const bool overheats = static_cast<int>(out.stage) >= static_cast<int>(Stage::Superaquecido);
-                    LW_CHECK(overheats == should);
-                    // A outra borda: o sol nunca leva a tenda a `Exaustao`.
-                    LW_CHECK(out.stage != Stage::Exaustao);
+                    LW_CHECK(static_cast<int>(out.stage) < static_cast<int>(Stage::Superaquecido));
                 }
             }
         }
@@ -403,42 +401,38 @@ LW_TEST(Mapper_Shelter_Sun_OnlyRealistaForradaOverheats_D041)
     const Shelter especial_forrada{ ShelterGrade::Especial, ShelterMaterial::Forrada };
     const auto realista = ApplyShelter(sunny, especial_forrada, Difficulty::Realista, params);
     LW_CHECK_NEAR(realista.shelter_sun, 20.0, 1e-5);
-    LW_CHECK_NEAR(Settle(realista, winter, Difficulty::Realista).body_temp, -35.0 + 20.0 * 1.4 + 64.0, 0.01);
-    // As duas bordas com numero, nas racas dos extremos (-2 e +3).
-    LW_CHECK_NEAR(Settle(realista, winter, Difficulty::Realista, PlayableRace::Redguard).body_temp, 55.0, 0.01);
-    LW_CHECK_NEAR(Settle(realista, winter, Difficulty::Realista, PlayableRace::Nord).body_temp, 60.0, 0.01);
+    // The sun still reaches the naked: on the sunny floor, -35 + 20 * 1.4.
+    const ClothingTotals naked{};
+    LW_CHECK_NEAR(Settle(realista, naked, Difficulty::Realista).body_temp, -35.0 + 20.0 * 1.4, 0.01);
 
-    // Basico e Intermediario nao tem sol nenhum (D046).
+    // Basico and Intermediario have no sun at all.
     LW_CHECK_EQ(ApplyShelter(sunny, especial_forrada, Difficulty::Intermediario, params).shelter_sun, 0.0f);
     LW_CHECK_EQ(ApplyShelter(sunny, especial_forrada, Difficulty::Basico, params).shelter_sun, 0.0f);
-    LW_CHECK_NEAR(Settle(ApplyShelter(sunny, especial_forrada, Difficulty::Intermediario, params), winter,
-                      Difficulty::Intermediario, PlayableRace::Nord).body_temp,
-        32.0, 0.01);
 
-    // A Encerada nao retem: o mesmo dia de sol nao lhe soma nada.
+    // The Encerada does not retain: the same sunny day adds nothing to it.
     const auto encerada = ApplyShelter(sunny, { ShelterGrade::Especial, ShelterMaterial::Encerada }, Difficulty::Realista, params);
     LW_CHECK_EQ(encerada.shelter_sun, 0.0f);
 
-    // Controle negativo: a mesma celula de noite nao e dia de sol.
+    // Negative control: the same cell at night is not a sunny day.
     auto night = ColdSunnyNoon();
     night.game_hour = 23.0f;
     const auto dark = DeriveCellClimate(night, params);
     LW_CHECK(!dark.sunny_day);
     LW_CHECK_EQ(ApplyShelter(dark, especial_forrada, Difficulty::Realista, params).shelter_sun, 0.0f);
-    // E chuva vence o flag de agradavel, como na derivacao do lugar.
+    // And rain beats the pleasant flag, as in the place derivation.
     auto rain = ColdSunnyNoon();
     rain.weather_rain = true;
     LW_CHECK(!DeriveCellClimate(rain, params).sunny_day);
 }
 
-// O sol sobe o PISO, e nao o lugar: onde o lugar ja e mais quente que o
-// piso ensolarado, a tenda nao esquenta nada alem de tirar o vento. No
-// Realista o piso ensolarado da Forrada especial e -35 / 1.4 + 20 = -5; numa
-// regiao pouco nevada (0.25) ao meio dia o lugar fica acima disso, e passa
-// inteiro. Somar o sol ao LUGAR daria o lugar + 20, e com a pele de
-// referencia isso passa de 70 - a tenda criando `Exaustao` onde o lugar la
-// fora nem superaquece. E a alternativa descartada da D041.
-LW_TEST(Mapper_Shelter_Sun_RaisesFloorNotPlace_D041)
+// The sun lifts the FLOOR, not the place: where the place is already warmer
+// than the sunny floor, the tent adds nothing beyond taking the wind away.
+// On Realista the sunny floor of the special Forrada is -35 / 1.4 + 20 = -5;
+// in a lightly snowed region (0.25) at noon the place is above that, and
+// passes whole. Adding the sun to the PLACE instead would warm the tent
+// most where the place is already mild - the tent creating heat the world
+// outside does not have.
+LW_TEST(Mapper_Shelter_Sun_RaisesFloorNotPlace)
 {
     MapperParams params;
     auto mild = ColdSunnyNoon();
@@ -449,10 +443,11 @@ LW_TEST(Mapper_Shelter_Sun_RaisesFloorNotPlace_D041)
     const auto inside = ApplyShelter(place, { ShelterGrade::Especial, ShelterMaterial::Forrada }, Difficulty::Realista, params);
     LW_CHECK_NEAR(inside.ambient_temp, place.ambient_temp, 1e-5);
     const auto winter = MapClothing(WinterSet(), params);
-    LW_CHECK(Settle(inside, winter, Difficulty::Realista).stage != Stage::Exaustao);
+    const auto kept = Settle(inside, winter, Difficulty::Realista);
+    LW_CHECK(static_cast<int>(kept.stage) < static_cast<int>(Stage::Superaquecido));
     auto summed = inside;
     summed.ambient_temp += 20.0f;
-    LW_CHECK(Settle(summed, winter, Difficulty::Realista).stage == Stage::Exaustao);
+    LW_CHECK(Settle(summed, winter, Difficulty::Realista).body_temp > kept.body_temp);
 }
 
 // O abrigo e um dispositivo de FRIO: sobre um lugar quente o `max` deixa o

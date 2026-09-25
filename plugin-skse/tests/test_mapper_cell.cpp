@@ -319,10 +319,10 @@ LW_TEST(Mapper_Ladder_Intermediario_FireRescuesTheEquipped)
     LW_CHECK_NEAR(SumHeatSources(input.heat_sources, thermal), 53.93, 0.01); // D026, tabela
 }
 
-// D024: interior habitado nao presume a lareira. No hall de Heljarchen, sem
+// Interior habitado nao presume a lareira. No hall de Heljarchen, sem
 // fonte no alcance, Intermediario, Nord (+3): pelado assenta em 0 + 3 = 3.0
-// (Morno), e com o kit de inverno medido la (isolamento 22.1), em 25.1. Com
-// o 15 antigo o pelado dava 18 e o kit 40.1 - fogo onde nao havia fogo.
+// (Morno), e com o kit de inverno medido la (isolamento 22.1) continua Morno.
+// Com um ambiente de 15 o pelado dava 18 - fogo onde nao havia fogo.
 LW_TEST(Mapper_Cell_InhabitedInterior_NoHearthAssumed_D024)
 {
     MapperParams params;
@@ -343,9 +343,14 @@ LW_TEST(Mapper_Cell_InhabitedInterior_NoHearthAssumed_D024)
     LW_CHECK_NEAR(naked.body_temp, 3.0, 0.01);
     LW_CHECK(naked.stage == Stage::Morno);
 
+    // Dressed, the clothing only traps the little warmth there is - the
+    // race's own - and adds none: 3 * (1 + retention(22.1)), still Morno.
+    // When clothing was a flat addend this kit gave 25.1, Quente, in a room
+    // with no fire in reach.
     input.clothing_insulation = 22.1f;
     const auto kit = Tick(input, thermal);
-    LW_CHECK_NEAR(kit.body_temp, 25.1, 0.01);
+    LW_CHECK_NEAR(kit.body_temp, 3.0f * (1.0f + HeatRetention(22.1f, thermal)), 0.01);
+    LW_CHECK(kit.stage == Stage::Morno);
 }
 
 // E a outra ponta: a tundra num dia claro fica em conforto sem roupa.

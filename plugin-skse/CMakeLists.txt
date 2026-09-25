@@ -123,6 +123,7 @@ add_executable(LongwinterTests
     tests/test_thermal_degenerate.cpp
     tests/test_thermal_transform.cpp
     tests/test_thermal_wetness.cpp
+    tests/test_thermal_clothing_form.cpp
     tests/test_mapper_clothing.cpp
     tests/test_mapper_cell.cpp
     tests/test_mapper_body.cpp

@@ -3,10 +3,8 @@
 // ThermalModel.h
 // Longwinter - Engine/Thermal (nucleo puro)
 //
-// O modelo termico inteiro, exatamente como o documento da Fase 1 decidiu
-// (_Steward\Projetos\Longwinter\Fase-1-modelo-termico-puro.md). Zero
-// include de engine - nenhuma linha deste arquivo ou do .cpp sabe que
-// Skyrim existe.
+// O modelo termico inteiro. Zero include de engine - nenhuma linha deste
+// arquivo ou do .cpp sabe que Skyrim existe.
 
 #include "Engine/Thermal/ThermalInput.h"
 #include "Engine/Thermal/ThermalOutput.h"
@@ -29,6 +27,29 @@ namespace Longwinter::Engine::Thermal
     // teste isolado; `Tick` a usa internamente como parcela de
     // Calor_recebido.
     float SumHeatSources(const ThermalHeatSources& sources, const ThermalParams& params);
+
+    // The target the body settles at, before activity, from what the world
+    // does to it (`env`, already scaled by difficulty) and what the clothing
+    // does back. Clothing never ADDS heat of its own - that is what made a
+    // warm coat cook the player in a room that was already comfortable:
+    //
+    //   env <  0 : env + min(insulation, -env)
+    //              Insulation wins back at most what the cold took, and not
+    //              a degree more. A fixed amount weighs more where the world
+    //              is milder, so the same coat solves the cold on an easy
+    //              level and only eases it on a hard one.
+    //   env >= 0 : env * (1 + HeatRetention(insulation))
+    //              In the heat the same coat traps it: the dressed player
+    //              feels the fire MORE than the naked one.
+    //
+    // With env = 0 no insulation value can move the target. Both branches
+    // meet at 0, so there is no step between them.
+    float ClothedTarget(float env, float insulation, const ThermalParams& params);
+
+    // How much the clothing multiplies the heat, >= 0: 0 with no clothing,
+    // growing with insulation and saturating at `calor_retido_maximo`, so an
+    // absurd insulation from a modded armor cannot run the heat away.
+    float HeatRetention(float insulation, const ThermalParams& params);
 
     // Os parametros de um tique DESCANSADO. O descanso nao
     // e um termo novo da equacao - ele muda dois termos que o nucleo ja

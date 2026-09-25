@@ -139,6 +139,8 @@ namespace Longwinter::Mapper
             { "Modelo", "fDividaAcumulo", nullptr, &TP::divida_acumulo_por_grau_segundo },
             { "Modelo", "fDividaDecaimento", nullptr, &TP::divida_decaimento_por_segundo },
             { "Modelo", "fCalorQuedaPorDistancia", nullptr, &TP::calor_queda_por_distancia },
+            { "Modelo", "fCalorRetidoMaximo", nullptr, &TP::calor_retido_maximo },
+            { "Modelo", "fCalorRetidoMeia", nullptr, &TP::calor_retido_meia },
             { "Modelo", "fDescansoBonusAquecer", nullptr, &TP::descanso_bonus_aquecer },
             { "Modelo", "fDescansoReducaoDivida", nullptr, &TP::descanso_reducao_divida },
             { "Consequencias", "fDanoCongelando", nullptr, nullptr, nullptr, &CP::dano_congelando_por_segundo },

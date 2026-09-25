@@ -33,11 +33,37 @@ namespace Longwinter::Engine::Thermal
         for (const auto& source : sources) {
             const float distance = std::max(0.0f, SanitizeFinite(source.distance, 0.0f));
             const float output = SanitizeFinite(source.output, 0.0f);
-            // D026: quadratica - igual perto do fogo, sem a cauda longa.
+            // Quadratic: close to the fire it barely differs from a linear
+            // falloff, but the heat dies out far away instead of leaving a
+            // long tail across the room.
             const float falloff = 1.0f + distance * distance * params.calor_queda_por_distancia;
             total += output / falloff;
         }
         return total;
+    }
+
+    float HeatRetention(float insulation, const ThermalParams& params)
+    {
+        const float safe = std::max(0.0f, SanitizeFinite(insulation, 0.0f));
+        const float maximo = std::max(0.0f, SanitizeFinite(params.calor_retido_maximo, 0.0f));
+        const float meia = std::max(0.0f, SanitizeFinite(params.calor_retido_meia, 0.0f));
+        if (safe <= 0.0f || maximo <= 0.0f) {
+            return 0.0f;
+        }
+        if (meia <= 0.0f) {
+            return maximo; // degenerate half-point: any clothing retains the maximum
+        }
+        return maximo * safe / (safe + meia);
+    }
+
+    float ClothedTarget(float env, float insulation, const ThermalParams& params)
+    {
+        const float safe_env = SanitizeFinite(env, 0.0f);
+        const float safe_insulation = std::max(0.0f, SanitizeFinite(insulation, 0.0f));
+        if (safe_env < 0.0f) {
+            return safe_env + std::min(safe_insulation, -safe_env);
+        }
+        return safe_env * (1.0f + HeatRetention(safe_insulation, params));
     }
 
     ThermalParams RestedParams(const ThermalParams& params, float prev_body_temp)
@@ -61,8 +87,7 @@ namespace Longwinter::Engine::Thermal
         const float penalty = excess * params.volume_fator;
 
         // N-2/Q31/Q33: mesma penalidade nos tres eixos - o documento da
-        // Fase 1 da um Limiar e um Fator so, sem peso diferente por eixo
-        // (ver Docs\DECISIONS.md desta fase).
+        // Fase 1 da um Limiar e um Fator so, sem peso diferente por eixo.
         VolumePenalty out;
         out.movimento = penalty;
         out.velocidade_ataque_corpo_a_corpo = penalty;
@@ -94,9 +119,8 @@ namespace Longwinter::Engine::Thermal
         const Stage prev_stage = ClassifyStage(input.prev_body_temp);
 
         // Q40: transformar CESSA a progressao sem curar - o estagio
-        // congela onde esta e volta a andar ao destransformar. Ver
-        // Docs\DECISIONS.md desta fase para a leitura escolhida (pausa
-        // total do tique, nao um multiplicador parcial de severidade).
+        // congela onde esta e volta a andar ao destransformar - pausa
+        // total do tique, nao um multiplicador parcial de severidade.
         if (input.actor_form != ActorForm::None) {
             output.body_temp = input.prev_body_temp;
             output.stage = prev_stage;
@@ -112,11 +136,6 @@ namespace Longwinter::Engine::Thermal
 
         // --- Passo 1: o ambiente efetivo ---
         const float vento_efetivo = input.wind_raw * (1.0f - input.clothing_sealing);
-        const float t_ambiente = (input.ambient_temp + vento_efetivo) * mult.severidade_ambiente;
-
-        // --- Passo 2: o alvo ---
-        const float isolamento_efetivo =
-            input.clothing_insulation * (1.0f - input.wetness * params.perda_por_molhado);
 
         const float calor_recebido = SumHeatSources(input.heat_sources, params)
             + input.hot_food_bonus
@@ -124,12 +143,22 @@ namespace Longwinter::Engine::Thermal
             + input.magic_bonus
             + GetRacialThermalBonus(input.race);
 
-        float t_alvo = t_ambiente + isolamento_efetivo + calor_recebido + input.activity;
+        // The difficulty scales everything the world does to the body - the
+        // place, the wind AND the heat received. Scaling only the place left
+        // every inhabited interior (place = 0) identical on all three levels,
+        // exactly where the fires are.
+        const float env = (input.ambient_temp + vento_efetivo + calor_recebido) * mult.severidade_ambiente;
+
+        // --- Passo 2: o alvo ---
+        const float isolamento_efetivo =
+            input.clothing_insulation * (1.0f - input.wetness * params.perda_por_molhado);
+
+        float t_alvo = ClothedTarget(env, isolamento_efetivo, params) + input.activity;
 
         // --- A umidade agrava o ALVO frio, nao o acumulador (Q25) ---
         // Aplicado ao T_corpo acumulado, o ganho se compunha a cada tique e
-        // divergia para -100 mesmo com alvo em conforto (Docs\DECISIONS.md
-        // D013). No alvo, que se recalcula das entradas e nunca realimenta,
+        // divergia para -100 mesmo com alvo em conforto. No alvo, que se
+        // recalcula das entradas e nunca realimenta,
         // a inercia converge por construcao - a estabilidade e da forma, nao
         // do valor de AgravoMolhado.
         if (t_alvo < 0.0f) {
@@ -147,7 +176,7 @@ namespace Longwinter::Engine::Thermal
         // Forma composta, e nao linear: N tiques de `taxa` equivalem a um
         // tique de fator N. A forma linear (taxa * fator_tempo) passava de 1
         // com delta grande e fazia o corpo ULTRAPASSAR o alvo - oscilando e
-        // divergindo acima de 2 (Docs\DECISIONS.md D014). Com delta real
+        // divergindo acima de 2. Com delta real
         // vindo do jogo, um engasgo de carga bastava.
         const float taxa_por_tique = Clamp(taxa, 0.0f, 1.0f);
         const float fracao = 1.0f - std::pow(1.0f - taxa_por_tique, fator_tempo);

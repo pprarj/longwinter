@@ -3,16 +3,9 @@
 // ThermalParams.h
 // Longwinter - Engine/Thermal (nucleo puro)
 //
-// A tabela de parametros do modelo, com a ORIGEM de cada numero ao lado -
-// entregavel 3 da Fase 1. Nenhum parametro aqui e decisao: "numero de
-// balanceamento nao e decisao, e parametro" (Revisao 5 do levantamento).
-// Todos nascem em arquivo de dado e vao para o .ini na Fase 9 (D-5).
-//
-// Os sete primeiros vem literalmente da tabela do documento da Fase 1
-// ("Os padroes, e de onde saem"). Os demais foram ACRESCENTADOS nesta
-// sessao porque o modelo os exige e o documento nao dava numero para eles
-// - a origem de cada um diz isso explicitamente, e a extensao do proprio
-// documento esta registrada em Docs\DECISIONS.md.
+// A tabela de parametros do modelo, com a ORIGEM de cada numero ao lado.
+// Nenhum parametro aqui e decisao: numero de balanceamento e parametro, e
+// todos podem ser sobrescritos pelo .ini.
 
 namespace Longwinter::Engine::Thermal
 {
@@ -45,7 +38,7 @@ namespace Longwinter::Engine::Thermal
 
         // Q20: quanto a divida de exposicao cresce por segundo de excesso
         // (|T_corpo| acima de 50), por grau de excesso. Nao especificado no
-        // documento da Fase 1 - estimado nesta sessao (ver DECISIONS).
+        // documento da Fase 1 - estimativa inicial.
         float divida_acumulo_por_grau_segundo = 0.02f;
 
         // Q20: quanto a divida de exposicao decai por segundo, em conforto
@@ -58,13 +51,23 @@ namespace Longwinter::Engine::Thermal
 
         // Q24/Q38: queda da contribuicao de uma fonte de calor com a
         // distancia em metros - contribuicao = output / (1 + d*d * este
-        // fator). QUADRATICA desde a D026 (Docs\DECISIONS.md): a forma
+        // fator). QUADRATICA: a forma
         // linear da Fase 1, output / (1 + d * 0.10), tinha cauda longa e
         // deixava metade da saida a 10 m. O NOME do fator ficou, o
         // significado mudou: 0.05 aqui nao e "metade do alcance" do 0.10
         // antigo - perto do fogo as duas curvas quase coincidem, e longe a
         // nova morre (Medium a 13.7 m: 3.85 contra 16.88).
         float calor_queda_por_distancia = 0.05f;
+
+        // --- The clothing in the HEAT ---
+        // Above zero the clothing does not add heat, it traps the heat the
+        // world gives: target = env * (1 + retention), with retention =
+        // maximo * insulation / (insulation + meia). 0 with no clothing,
+        // saturating at `maximo`. `meia` is the insulation that retains half
+        // the maximum; 64 is a full, dry fur set, so that set sits at half.
+        // PROVISIONAL maximo: calibrated against the tavern hearth.
+        float calor_retido_maximo = 0.5f;
+        float calor_retido_meia = 64.0f;
 
         // --- Descanso - o que o descanso FAZ ---
 
