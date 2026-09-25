@@ -127,7 +127,36 @@ namespace Longwinter::Apply
         }
     }
 
-    RestoreBranch ClassifyRestore(float saved, float read)
+    const char* ToString(ModifierPersistence persistence)
+    {
+        switch (persistence) {
+        case ModifierPersistence::Persists:
+            return "persists";
+        case ModifierPersistence::Lost:
+            return "lost";
+        case ModifierPersistence::Unmeasured:
+            return "unmeasured";
+        default:
+            return "?";
+        }
+    }
+
+    ModifierPersistence AxisPersistence(Axis axis)
+    {
+        switch (axis) {
+        case Axis::Health:
+            return ModifierPersistence::Persists;
+        case Axis::Speed:
+        case Axis::WeaponRight:
+        case Axis::WeaponLeft:
+        case Axis::Bow:
+            return ModifierPersistence::Lost;
+        default:
+            return ModifierPersistence::Unmeasured;
+        }
+    }
+
+    RestoreBranch ClassifyRestore(float saved, float read, ModifierPersistence persistence)
     {
         const float s = Finite(saved);
         const float r = Finite(read);
@@ -142,6 +171,11 @@ namespace Longwinter::Apply
             return RestoreBranch::Persisted;
         }
         if (std::fabs(r) <= tolerance) {
+            return RestoreBranch::NotPersisted;
+        }
+        // Someone else writes the slot. On an axis whose modifier the load
+        // is known to drop, what the actor carries is theirs alone.
+        if (persistence == ModifierPersistence::Lost) {
             return RestoreBranch::NotPersisted;
         }
         return RestoreBranch::Ambiguous;

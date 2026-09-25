@@ -387,23 +387,27 @@ namespace Longwinter::Runtime::Consequences
 
         // Each ledger against the modifier the actor carries in the same
         // slot. Only the reading that contradicts the saved state is a warning.
-        const auto restore = [player](Apply::ModifierLedger& ledger, RE::TESGlobal* global, RE::ActorValue av, const char* name) {
+        const auto restore = [player](Apply::ModifierLedger& ledger, RE::TESGlobal* global, RE::ActorValue av, const char* name,
+                                 Apply::ModifierPersistence persistence) {
             const float saved = global->value;
             const float read = player->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kTemporary, av);
-            const Apply::RestoreBranch branch = Apply::ClassifyRestore(saved, read);
+            const Apply::RestoreBranch branch = Apply::ClassifyRestore(saved, read, persistence);
             ledger.Adopt(Apply::RestoredTotal(branch, saved));
             if (branch == Apply::RestoreBranch::NotPersisted) {
-                spdlog::warn("LEDGER restore axis={} saved={:.4f} read={:.4f} branch={} - the actor lost the modifier the save recorded.",
-                    name, saved, read, Apply::ToString(branch));
+                spdlog::warn("LEDGER restore axis={} saved={:.4f} read={:.4f} branch={} persistence={} - the actor lost the modifier the save recorded.",
+                    name, saved, read, Apply::ToString(branch), Apply::ToString(persistence));
             } else {
-                spdlog::info("LEDGER restore axis={} saved={:.4f} read={:.4f} branch={}", name, saved, read, Apply::ToString(branch));
+                spdlog::info("LEDGER restore axis={} saved={:.4f} read={:.4f} branch={} persistence={}", name, saved, read,
+                    Apply::ToString(branch), Apply::ToString(persistence));
             }
         };
         for (std::size_t i = 0; i < kAxisCount; ++i) {
             const Axis axis = static_cast<Axis>(i);
-            restore(s.ledgers[i], s.ledger_global[i], ValueOf(axis), Apply::ToString(axis));
+            restore(s.ledgers[i], s.ledger_global[i], ValueOf(axis), Apply::ToString(axis), Apply::AxisPersistence(axis));
         }
-        restore(s.refresh, s.refresh_global, RE::ActorValue::kCarryWeight, "speed_refresh");
+        // Carry weight is not one of the penalty axes, and it was measured
+        // with them: the save keeps it.
+        restore(s.refresh, s.refresh_global, RE::ActorValue::kCarryWeight, "speed_refresh", Apply::ModifierPersistence::Persists);
         s.refresh_high = s.refresh.Applied() != 0.0f;
 
         const float debt = s.debt->value;

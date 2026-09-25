@@ -136,17 +136,18 @@ LW_TEST(Axes_MinStep_FollowsTheScale)
 // The load: what the actor carries now, against what our global saved.
 LW_TEST(Axes_Restore_ThreeBranchesAndNothing)
 {
+    const ModifierPersistence u = ModifierPersistence::Unmeasured;
     // Nothing saved: nothing to reconcile, whatever the slot reads.
-    LW_CHECK(ClassifyRestore(0.0f, 0.0f) == RestoreBranch::Nothing);
-    LW_CHECK(ClassifyRestore(0.0f, 25.0f) == RestoreBranch::Nothing);
+    LW_CHECK(ClassifyRestore(0.0f, 0.0f, u) == RestoreBranch::Nothing);
+    LW_CHECK(ClassifyRestore(0.0f, 25.0f, u) == RestoreBranch::Nothing);
     // The actor carries exactly what we saved: it persisted.
-    LW_CHECK(ClassifyRestore(-16.0f, -16.0f) == RestoreBranch::Persisted);
-    LW_CHECK(ClassifyRestore(-16.0f, -16.00001f) == RestoreBranch::Persisted);
+    LW_CHECK(ClassifyRestore(-16.0f, -16.0f, u) == RestoreBranch::Persisted);
+    LW_CHECK(ClassifyRestore(-16.0f, -16.00001f, u) == RestoreBranch::Persisted);
     // The actor carries nothing: the modifier did not survive the save.
-    LW_CHECK(ClassifyRestore(-16.0f, 0.0f) == RestoreBranch::NotPersisted);
+    LW_CHECK(ClassifyRestore(-16.0f, 0.0f, u) == RestoreBranch::NotPersisted);
     // Something else in the slot: the reading cannot decide.
-    LW_CHECK(ClassifyRestore(-16.0f, 34.0f) == RestoreBranch::Ambiguous);
-    LW_CHECK(ClassifyRestore(-16.0f, -40.0f) == RestoreBranch::Ambiguous);
+    LW_CHECK(ClassifyRestore(-16.0f, 34.0f, u) == RestoreBranch::Ambiguous);
+    LW_CHECK(ClassifyRestore(-16.0f, -40.0f, u) == RestoreBranch::Ambiguous);
 
     LW_CHECK_EQ(RestoredTotal(RestoreBranch::Persisted, -16.0f), -16.0f);
     LW_CHECK_EQ(RestoredTotal(RestoreBranch::Ambiguous, -16.0f), -16.0f);
@@ -171,7 +172,8 @@ LW_TEST(Axes_Restore_ConvergesWhetherOrNotTheModifierPersisted)
             engine = 0.0f;
         }
         ModifierLedger after;
-        const RestoreBranch branch = ClassifyRestore(saved, engine);
+        const RestoreBranch branch =
+            ClassifyRestore(saved, engine, persisted ? ModifierPersistence::Persists : ModifierPersistence::Lost);
         LW_CHECK(branch == (persisted ? RestoreBranch::Persisted : RestoreBranch::NotPersisted));
         after.Adopt(RestoredTotal(branch, saved));
 
@@ -181,4 +183,72 @@ LW_TEST(Axes_Restore_ConvergesWhetherOrNotTheModifierPersisted)
         engine += after.Zero();
         LW_CHECK_EQ(engine, 0.0f);
     }
+}
+
+// Which axes the save keeps, as measured in game: health and nothing else of
+// the penalty axes; magicka regeneration was never measured.
+LW_TEST(Axes_Persistence_MeasuredTable)
+{
+    LW_CHECK(AxisPersistence(Axis::Health) == ModifierPersistence::Persists);
+    LW_CHECK(AxisPersistence(Axis::Speed) == ModifierPersistence::Lost);
+    LW_CHECK(AxisPersistence(Axis::WeaponRight) == ModifierPersistence::Lost);
+    LW_CHECK(AxisPersistence(Axis::WeaponLeft) == ModifierPersistence::Lost);
+    LW_CHECK(AxisPersistence(Axis::Bow) == ModifierPersistence::Lost);
+    LW_CHECK(AxisPersistence(Axis::Magicka) == ModifierPersistence::Unmeasured);
+}
+
+// The case the suite lacked: a third party (a potion, another mod) shares the
+// slot at load. On an axis the load drops, what the actor carries is theirs
+// alone - ours must be re-applied and, later, removed without touching
+// theirs. On an axis the save keeps, the same reading means ours is still
+// there. Both walk back to "only the third party" once the target is 0.
+LW_TEST(Axes_Restore_ThirdPartyInTheSlot_FollowsTheAxisPersistence)
+{
+    const float target = -14.0f;
+    const float theirs = 30.0f;
+    for (const bool keeps : { true, false }) {
+        ModifierLedger before;
+        float engine = theirs;
+        engine += before.Step(target);
+        const float saved = before.Applied();
+
+        // The load: the axis keeps ours, or drops ours and keeps theirs.
+        if (!keeps) {
+            engine = theirs;
+        }
+        const ModifierPersistence persistence = keeps ? ModifierPersistence::Persists : ModifierPersistence::Lost;
+        const RestoreBranch branch = ClassifyRestore(saved, engine, persistence);
+        LW_CHECK(branch == (keeps ? RestoreBranch::Ambiguous : RestoreBranch::NotPersisted));
+        ModifierLedger after;
+        after.Adopt(RestoredTotal(branch, saved));
+
+        // The next tick holds theirs plus our target; zeroing leaves theirs.
+        engine += after.Step(target);
+        LW_CHECK_EQ(engine, theirs + target);
+        engine += after.Zero();
+        LW_CHECK_EQ(engine, theirs);
+    }
+}
+
+// What the lost axis would do without the measurement: the reading alone is
+// Ambiguous, the ledger adopts a total the actor does not carry, and zeroing
+// then removes what was never applied - the residue the table prevents.
+LW_TEST(Axes_Restore_ThirdPartyInTheSlot_UnmeasuredLeavesResidueOnALostAxis)
+{
+    const float target = -14.0f;
+    const float theirs = 30.0f;
+    ModifierLedger before;
+    float engine = theirs;
+    engine += before.Step(target);
+    const float saved = before.Applied();
+
+    engine = theirs; // the load dropped ours
+    const RestoreBranch branch = ClassifyRestore(saved, engine, ModifierPersistence::Unmeasured);
+    LW_CHECK(branch == RestoreBranch::Ambiguous);
+    ModifierLedger after;
+    after.Adopt(RestoredTotal(branch, saved));
+    engine += after.Step(target);
+    LW_CHECK_EQ(engine, theirs); // our penalty is missing
+    engine += after.Zero();
+    LW_CHECK_EQ(engine, theirs - target); // and +14 that nobody asked for
 }

@@ -21,9 +21,10 @@
 //   Bow          - the draw speed bonus rests at 0 and has no base to scale
 //                  from; the penalty is multiplied by a configured scale.
 //
-// And the load: the game saves the actor's modifiers AND our globals, and the
-// two only agree if the modifier really persisted. ClassifyRestore says what
-// the reading on load can tell, and no more.
+// And the load: the game saves our globals always, and the actor's temporary
+// modifier only on SOME actor values - measured in game, per axis (see
+// AxisPersistence). ClassifyRestore says what the reading on load can tell,
+// plus what that measurement already told.
 
 #include "Apply/ConsequenceParams.h"
 #include "Apply/Consequences.h"
@@ -75,10 +76,35 @@ namespace Longwinter::Apply
 
     const char* ToString(RestoreBranch branch);
 
-    RestoreBranch ClassifyRestore(float saved, float read);
+    // Whether the game keeps what we wrote in an actor value's TEMPORARY
+    // modifier across a save and a load. This is a MEASURED premise, not a
+    // guess: a clean save with our modifiers set (health -15, carry weight
+    // +0.01, speed -14, both weapon speeds +0.86, bow draw -0.14), loaded
+    // twice in the same run - health and carry weight came back, the
+    // speed, weapon and bow axes came back at 0. Magicka regeneration was 0
+    // in that save, so it was never measured.
+    enum class ModifierPersistence
+    {
+        Persists,   // measured: the save keeps it
+        Lost,       // measured: the load drops it
+        Unmeasured  // nobody measured it
+    };
+
+    const char* ToString(ModifierPersistence persistence);
+
+    ModifierPersistence AxisPersistence(Axis axis);
+
+    // The branch for one ledger. With someone else in the slot the reading
+    // alone cannot tell ours apart (Ambiguous) - unless the axis is known to
+    // drop our modifier on load: then whatever the actor carries is someone
+    // else's, and ours is gone (NotPersisted).
+    RestoreBranch ClassifyRestore(float saved, float read, ModifierPersistence persistence);
 
     // The total the ledger restarts with, for a branch. Ambiguous keeps the
-    // saved total: the game saves the actor's modifiers with the rest of the
-    // actor, and the reading gave no reason to think otherwise.
+    // saved total: it only remains on an axis that persists or was never
+    // measured, and there the reading gave no reason to think ours was lost.
+    // Adopting 0 instead is not the safe side - on an axis that did persist
+    // the actor keeps ours, and the next tick would apply the target again
+    // on top of it.
     float RestoredTotal(RestoreBranch branch, float saved);
 }
