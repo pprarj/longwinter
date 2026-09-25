@@ -78,6 +78,7 @@ target_include_directories(LongwinterEngine PUBLIC
 # is what lets every consequence be tested on the bench.
 # ---------------------------------------------------------------------------
 add_library(LongwinterApply STATIC
+    src/Apply/ActorAxes.cpp
     src/Apply/Consequences.cpp
 )
 target_compile_features(LongwinterApply PUBLIC cxx_std_23)
@@ -131,6 +132,7 @@ add_executable(LongwinterTests
     tests/test_mapper_camp.cpp
     tests/test_mapper_camp_plan.cpp
     tests/test_rest.cpp
+    tests/test_apply_axes.cpp
     tests/test_apply_consequences.cpp
     tests/test_apply_debt.cpp
     tests/test_apply_ledger.cpp
@@ -174,6 +176,7 @@ add_commonlibsse_plugin(
         src/plugin.cpp
         src/Runtime/Camp.cpp
         src/Runtime/Config.cpp
+        src/Runtime/Consequences.cpp
         src/Runtime/Reader.cpp
         src/Runtime/Rest.cpp
         src/Runtime/Tick.cpp

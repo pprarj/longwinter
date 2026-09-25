@@ -159,6 +159,10 @@ namespace Longwinter::Mapper
             { "Consequencias", "fDividaAvisoPesada", nullptr, nullptr, nullptr, &CP::divida_aviso_pesada },
             { "Consequencias", "fDesmaioIntervalo", nullptr, nullptr, nullptr, &CP::desmaio_intervalo_segundos },
             { "Consequencias", "fVolumeTeto", nullptr, nullptr, nullptr, &CP::volume_teto },
+            { "Consequencias", "fArcoEscala", nullptr, nullptr, nullptr, &CP::arco_escala },
+            { "Consequencias", "fPassoMinimo", nullptr, nullptr, nullptr, &CP::passo_minimo },
+            { "Consequencias", "fRefrescoCarga", nullptr, nullptr, nullptr, &CP::refresco_carga },
+            { "Consequencias", "fDesmaioEmpurrao", nullptr, nullptr, nullptr, &CP::desmaio_empurrao },
         };
     }
 
@@ -286,6 +290,8 @@ namespace Longwinter::Mapper
         apply_bool("Debug", "bScanNearby", debug.scan_nearby);
         apply_bool("Debug", "bLogCost", debug.log_cost);
         apply_bool("Consequencias", "bCalorLetal", consequences.calor_letal_ligado);
+        apply_bool("Consequencias", "bLigado", consequences.ligado);
+        apply_bool("Consequencias", "bRefrescarVelocidade", consequences.refrescar_velocidade);
         if (ini.Get("Debug", "iCustoACadaTiques")) {
             const auto value = ini.GetFloat("Debug", "iCustoACadaTiques");
             if (value && *value >= 1.0f) {

@@ -57,6 +57,11 @@ namespace Longwinter::Apply
         // em qualquer outro caso, e o jeito de deixar lixo no ator.
         void Forget() { _applied = 0.0f; }
 
+        // Recomeca de um total salvo, sem emitir nada: o motor ja o carrega.
+        // SO na carga de um save, e so com o total que este mesmo ledger
+        // salvou - ver ActorAxes.h, ClassifyRestore.
+        void Adopt(float applied) { _applied = std::isfinite(applied) ? applied : 0.0f; }
+
         float Applied() const { return _applied; }
 
     private:

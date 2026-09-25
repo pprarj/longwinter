@@ -94,6 +94,35 @@ namespace Longwinter::Apply
         // o defeito com dentes.
         bool calor_letal_ligado = false;
 
+        // --- A aplicacao no ator ---
+
+        // Interruptor geral. Desligado, nada morde: os modificadores voltam
+        // a zero, o offset de conjuracao vai a zero, e a divida deixa de
+        // atrasar a recuperacao. O nucleo continua medindo.
+        bool ligado = true;
+
+        // O arco nao tem base de onde escalar - o bonus de puxar descansa em
+        // 0. Quanto vale a penalidade inteira no ActorValue: 1 = a fracao
+        // vai direto, "0,16 mais lento". A escala real do motor se mede em
+        // jogo; este numero e a primeira aposta.
+        float arco_escala = 1.0f;
+
+        // A menor mudanca que vale uma escrita no ator, como fracao da escala
+        // do eixo: 0,002 de 100 de velocidade = 0,2 ponto. Poupa escrita por
+        // tique sem perder a conta (o ledger guarda o total exato).
+        float passo_minimo = 0.002f;
+
+        // A velocidade de movimento so e recalculada pelo motor quando o peso
+        // carregado muda. Ligado, cada troca do modificador de velocidade vem
+        // com um toque de `refresco_carga` na capacidade de carga - pelo
+        // mesmo ledger, entao sai inteiro.
+        bool refrescar_velocidade = true;
+        float refresco_carga = 0.01f;
+
+        // O desmaio: o vigor vai a zero e o corpo cai, com este empurrao a
+        // partir de onde o jogador esta. 0 = cai onde esta, sem ser lancado.
+        float desmaio_empurrao = 0.0f;
+
         bool operator==(const ConsequenceParams&) const = default;
     };
 }

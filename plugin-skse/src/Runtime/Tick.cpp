@@ -5,6 +5,7 @@
 #include "Mapper/Dump.h"
 #include "Runtime/Camp.h"
 #include "Runtime/Config.h"
+#include "Runtime/Consequences.h"
 #include "Runtime/Reader.h"
 #include "Runtime/Rest.h"
 
@@ -35,6 +36,15 @@ namespace Longwinter::Runtime::Tick
             return state;
         }
 
+        // O menu de ferraria (forja, curtume, alquimia, encantamento) nao pausa
+        // o jogo pelo header da CommonLib; o despejo diz se o tique rodou com
+        // ele aberto.
+        bool CraftingMenuOpen()
+        {
+            auto* ui = RE::UI::GetSingleton();
+            return ui && ui->IsMenuOpen(RE::CraftingMenu::MENU_NAME);
+        }
+
         void RunTick(RE::PlayerCharacter* player, float delta_seconds)
         {
             auto& state = S();
@@ -55,11 +65,25 @@ namespace Longwinter::Runtime::Tick
             // Descansado, o nucleo roda com dois termos mudados,
             // e so eles. O descanso le e escreve o efeito do jogo.
             const Rest::Result rest = Rest::Update(player, harvest, delta_seconds, mapper);
-            const Engine::Thermal::ThermalParams tick_params =
+            const Engine::Thermal::ThermalParams rested_params =
                 rest.rested ? Engine::Thermal::RestedParams(thermal, state.player.body_temp) : thermal;
+            // A divida atrasa a volta ao conforto, POR CIMA do descanso.
+            const Engine::Thermal::ThermalParams tick_params =
+                Consequences::TickParams(rested_params, state.player.body_temp, state.player.exposure_debt);
+            // A cura do congelamento entra pela ENTRADA do tique - o nucleo
+            // nunca apaga o marcador sozinho.
+            const Apply::FrostbiteCure cure = Consequences::TakeCure(rest.slept);
+            if (cure != Apply::FrostbiteCure::Nenhuma) {
+                const bool before = state.player.frostbite_marker;
+                state.player.frostbite_marker = Apply::NextFrostbiteMarker(before, cure);
+                static constexpr const char* kCureNames[] = { "Nenhuma", "Cama", "Templo", "Pocao" };
+                spdlog::info("CURE applied cure={} marker_before={:d} marker_after={:d}", kCureNames[static_cast<int>(cure)], before,
+                    state.player.frostbite_marker);
+            }
             const Mapper::Assembled assembled = Mapper::Assemble(harvest, state.player, state.cells, delta_seconds, mapper, thermal);
             const Engine::Thermal::ThermalOutput output = Engine::Thermal::Tick(assembled.input, tick_params);
             state.player = Mapper::Advance(assembled.input, output);
+            const std::string consequences = Consequences::Apply(player, assembled.input, output, delta_seconds);
 
             const auto end = std::chrono::steady_clock::now();
             const double cost_us = std::chrono::duration<double, std::micro>(end - begin).count();
@@ -72,10 +96,12 @@ namespace Longwinter::Runtime::Tick
                 // (Dev\runner). Prefixo rest_ para nao colidir com o Dump.cpp.
                 spdlog::info("{} tick_us={:.1f} assenta={:.2f} assenta_stage={} rest_rested={:d} rest_in_camp={:d} rest_comfort={:.1f} "
                              "rest_pieces={} rest_fire={:d} rest_cap={:.2f} rest_read={:.2f} rest_wrote={:.2f} rest_now={:.2f} "
-                             "rest_effect={:d} rest_elapsed={:.2f} rest_cast={:d} rest_slept={:d} rest_timescale={:.2f} rest_dt={:.3f}",
+                             "rest_effect={:d} rest_elapsed={:.2f} rest_cast={:d} rest_slept={:d} rest_timescale={:.2f} rest_dt={:.3f} "
+                             "menu_crafting={:d}{}",
                     Mapper::FormatTickDump(harvest, assembled, output), cost_us, settled.body_temp, Mapper::ToString(settled.stage),
                     rest.rested, rest.camp.in_camp, rest.camp.comfort, rest.camp.pieces, rest.camp.campfire, rest.cap, rest.read,
-                    rest.written, rest.remaining, rest.had_effect, rest.elapsed, rest.cast, rest.slept, rest.timescale, delta_seconds);
+                    rest.written, rest.remaining, rest.had_effect, rest.elapsed, rest.cast, rest.slept, rest.timescale, delta_seconds,
+                    CraftingMenuOpen(), consequences);
             }
             if (output.stage_changed) {
                 spdlog::info("STAGE {} -> {} body_temp={:.2f}", Mapper::ToString(state.last_stage), Mapper::ToString(output.stage), output.body_temp);
@@ -157,10 +183,15 @@ namespace Longwinter::Runtime::Tick
         spdlog::info("Tick: hooked PlayerCharacter::Update (vfunc 0xAD).");
     }
 
-    void Reset(const char* reason)
+    void Reset(const char* reason, bool new_game)
     {
         auto& state = S();
         state.player = {};
+        // A temperatura se refaz do mundo em segundos e zera; a divida e o
+        // marcador sao historia - nada no mundo os recalcula -, e voltam do save.
+        const Consequences::Restored restored = Consequences::OnGameLoaded(new_game);
+        state.player.exposure_debt = restored.exposure_debt;
+        state.player.frostbite_marker = restored.frostbite_marker;
         state.cells.Clear();
         state.accumulated = 0.0f;
         state.ticks = 0;

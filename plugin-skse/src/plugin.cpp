@@ -1,13 +1,14 @@
 // plugin.cpp
 // Longwinter
 //
-// Fase 2: the harvest layer. The player's thermal tick runs from a
-// PlayerCharacter::Update hook (Runtime/Tick), reads the game through
-// Runtime/Reader, maps through the pure Mapper and runs the Engine. No
-// consequence is applied yet (Fase 4) - this phase only measures and logs.
+// The player's thermal tick runs from a PlayerCharacter::Update hook
+// (Runtime/Tick), reads the game through Runtime/Reader, maps through the
+// pure Mapper, runs the Engine, and applies what the pure Apply layer decides
+// through Runtime/Consequences.
 
 #include "Runtime/Camp.h"
 #include "Runtime/Config.h"
+#include "Runtime/Consequences.h"
 #include "Runtime/Reader.h"
 #include "Runtime/Rest.h"
 #include "Runtime/Tick.h"
@@ -53,16 +54,17 @@ namespace
             Longwinter::Runtime::Reader::Get().ResolveHeatSeed();
             Longwinter::Runtime::Camp::Initialize();
             Longwinter::Runtime::Rest::Initialize();
+            Longwinter::Runtime::Consequences::Initialize();
             break;
         case SKSE::MessagingInterface::kPreLoadGame:
             Longwinter::Runtime::Tick::Disarm();
             break;
         case SKSE::MessagingInterface::kPostLoadGame:
-            Longwinter::Runtime::Tick::Reset("post load game");
+            Longwinter::Runtime::Tick::Reset("post load game", false);
             Longwinter::Runtime::Camp::OnGameLoaded("post load game");
             break;
         case SKSE::MessagingInterface::kNewGame:
-            Longwinter::Runtime::Tick::Reset("new game");
+            Longwinter::Runtime::Tick::Reset("new game", true);
             Longwinter::Runtime::Camp::OnGameLoaded("new game");
             break;
         default:

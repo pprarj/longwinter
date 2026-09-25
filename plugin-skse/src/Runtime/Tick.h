@@ -18,8 +18,10 @@ namespace Longwinter::Runtime
     {
         void Install();
 
-        // kPostLoadGame / kNewGame: zera o estado (D017) e arma o tique.
-        void Reset(const char* reason);
+        // kPostLoadGame / kNewGame: zera o estado e arma o tique. A divida e
+        // o marcador de congelamento voltam do save, e o jogo novo comeca
+        // limpo.
+        void Reset(const char* reason, bool new_game);
 
         // kPreLoadGame: desarma ate a carga terminar.
         void Disarm();
