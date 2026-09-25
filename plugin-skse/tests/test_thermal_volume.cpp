@@ -20,7 +20,7 @@ LW_TEST(VolumePenalty_BelowThreshold_IsZero)
 }
 
 // Acima do limiar, a penalidade cresce e e IDENTICA nos tres eixos (o
-// documento da Fase 1 nao da peso diferente por eixo - ver Docs\DECISIONS.md).
+// documento da Fase 1 nao da peso diferente por eixo - ver o registro de decisoes).
 LW_TEST(VolumePenalty_AboveThreshold_IsPositive_AndEqualAcrossAxes)
 {
     ThermalParams params;

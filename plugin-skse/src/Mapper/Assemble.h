@@ -46,7 +46,7 @@ namespace Longwinter::Mapper
 
     // O estado por ator que atravessa tiques (so o jogador nesta fase).
     // Vive em memoria; o formato no co-save e decisao cara e fica para
-    // quando houver o que guardar (Docs\DECISIONS.md D017).
+    // quando houver o que guardar (decisao D017).
     struct ActorThermalState
     {
         float body_temp = 0.0f;
@@ -84,7 +84,7 @@ namespace Longwinter::Mapper
     // E a forma que a suite ja usa para ler o alvo sem esperar
     // (Mapper_Ladder_*), exposta para o despejo - a escada de T011 se le no
     // primeiro tique de cada caso, e nao depois de 15 min de inercia em jogo
-    // (Docs\DECISIONS.md D021). Nao muda estado nenhum.
+    // (decisao D021). Nao muda estado nenhum.
     Engine::Thermal::ThermalOutput ProjectSettled(const Engine::Thermal::ThermalInput& input,
         const Engine::Thermal::ThermalOutput& output,
         const Engine::Thermal::ThermalParams& thermal);

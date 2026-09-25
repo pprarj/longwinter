@@ -6,7 +6,7 @@
 // Todo numero de balanceamento da camada de colheita. Valor de
 // balanceamento e PARAMETRO, nao decisao (CLAUDE.md secao 3): cada um tem
 // um padrao defensavel escrito ao lado, e o .ini sobrescreve qualquer um
-// sem recompilar. A origem de cada padrao esta em Docs\DECISIONS.md D015,
+// sem recompilar. A origem de cada padrao esta na decisao D015,
 // com as correcoes medidas em jogo da D023 (amplitude de neve) e da D024
 // (interior habitado).
 //
@@ -93,7 +93,7 @@ namespace Longwinter::Mapper
 
         // --- Celula: exterior ---
         // A escala do AMBIENTE nao e a do corpo: ambient_temp nao tem piso.
-        // Ela e ancorada na ESCADA que o autor decidiu (Docs\DECISIONS.md
+        // Ela e ancorada na ESCADA que o autor decidiu (decisao
         // D015): no pior lugar vanilla, com um conjunto de inverno completo e
         // seco (Hide nas quatro zonas: isolamento 64, vedacao 0.40),
         // T_lugar + Vento_efetivo = -143.6. Pior caso: regiao de neve (fracao
@@ -269,7 +269,7 @@ namespace Longwinter::Mapper
         float tique_segundos = 3.0f;
         float tique_delta_maximo = 30.0f; // engasgo maior que isto conta como isto
 
-        // --- So de depuracao nesta fase (Docs\DECISIONS.md D021) ---
+        // --- So de depuracao nesta fase (decisao D021) ---
         // O nivel que o encanamento entrega ao nucleo: 0 Basico, 1
         // Intermediario, 2 Realista. O seletor do jogador e de fase futura;
         // ate la so o harness o troca, por [Debug] iNivel, para rodar a
@@ -278,7 +278,7 @@ namespace Longwinter::Mapper
     };
 
     // 1 unidade do jogo = 1.428 cm (UESP, "Units"): 70 unidades por metro.
-    // A distancia do nucleo e em METROS - Docs\DECISIONS.md D016. (A D011
+    // A distancia do nucleo e em METROS - decisao D016. (A D011
     // dizia "a 10 de distancia cai a metade"; a queda quadratica da D026
     // deixa ~1/6 a 10 m.)
     constexpr float kUnitsPerMeter = 70.0f;

@@ -12,7 +12,7 @@ namespace Longwinter::Mapper
         // Padroes por material, nomes do proprio jogo (o sufixo da keyword).
         // Criterio, e nao curadoria peca a peca: pele e la isolam mais;
         // couro isola e veda medio; metal conduz o frio e pesa. Origem e
-        // escala em Docs\DECISIONS.md D015. Valores = {isolamento, vedacao,
+        // escala na decisao D015. Valores = {isolamento, vedacao,
         // volume}. O isolamento foi multiplicado por 64/90 na D040 (pele de
         // 90 para 64), com o ambiente frio subindo os mesmos 26: a ordem
         // relativa e a escada da D015 ficaram, e o excesso de calor de quem

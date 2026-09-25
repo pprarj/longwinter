@@ -3,7 +3,7 @@
 // Tick.h
 // Longwinter - Runtime (Fase 2)
 //
-// O tique termico do jogador. Mecanismo (Docs\DECISIONS.md D018): gancho no
+// O tique termico do jogador. Mecanismo (decisao D018): gancho no
 // slot virtual Actor::Update (0xAD) da vtable do PlayerCharacter. O delta de
 // quadro se acumula ate ThermalParams::tique_segundos, e so entao roda a
 // colheita, o mapeador e o nucleo. Nao depende de Papyrus, nao conta tempo

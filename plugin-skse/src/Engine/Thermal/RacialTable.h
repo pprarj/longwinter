@@ -12,7 +12,7 @@
 // como dado"). Positivo puxa o alvo para cima (ajuda no frio, atrapalha no
 // calor); negativo faz o oposto. Todos pequenos de proposito: e um bonus
 // racial, nao um substituto para roupa. Parametro, ajustavel no .ini da
-// Fase 9 - ver Docs\DECISIONS.md desta fase.
+// Fase 9 - ver o registro de decisoes desta fase.
 
 #include "Engine/Thermal/ThermalTypes.h"
 

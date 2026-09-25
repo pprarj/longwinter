@@ -152,7 +152,7 @@ LW_TEST(Mapper_Cell_Exterior_NightAndWind)
     LW_CHECK_NEAR(DeriveCellClimate(inside, params).wind_raw, 0.0, 1e-6);
 }
 
-// A ESCADA do autor (2026-09-24, Docs\DECISIONS.md D015), os SEIS casos:
+// A ESCADA do autor (2026-09-24, decisao D015), os SEIS casos:
 // no pior lugar vanilla - regiao de neve (0.990, medida em jogo na Fase 2;
 // a D015 supunha 0.85, e a D023 baixou a amplitude de 100 para 86 para o
 // produto voltar a ~85: 86 * 0.99 = 85.14), a nevasca SkyrimStormSnow

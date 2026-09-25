@@ -1,7 +1,7 @@
 // test_thermal_transform.cpp
 // Q40 - a transformacao (lobisomem, vampiro comum, Vampire Lord) CESSA a
 // progressao da hipotermia sem curar: o estagio congela onde esta e volta
-// a andar ao destransformar. Ver Docs\DECISIONS.md desta fase para a
+// a andar ao destransformar. Ver o registro de decisoes desta fase para a
 // leitura escolhida (pausa total do tique).
 
 #include "TestFramework.h"

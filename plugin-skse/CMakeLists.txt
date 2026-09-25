@@ -3,9 +3,9 @@ cmake_minimum_required(VERSION 3.21)
 # ---------------------------------------------------------------------------
 # Longwinter - SKSE plugin (CommonLibSSE-NG)
 #
-# Build layout follows the sibling projects Lodestone, Soul Ledger and
-# Dwemer Logistics (same submodule consumption pattern, same vcpkg toolchain
-# wiring, same VS2022 + x64-windows-static-md triplet). See CLAUDE.md
+# Build layout follows this author's other SKSE plugins (same submodule
+# consumption pattern, same vcpkg toolchain wiring, same VS2022 +
+# x64-windows-static-md triplet). See CLAUDE.md
 # section 3 ("O nucleo de simulacao e PURO") for why this project needs the
 # same separation with an extra guarantee the siblings don't have: a test
 # target that proves it.
@@ -55,8 +55,8 @@ configure_file(
 # no include path into extern/commonlibsse-ng at all - the separation is
 # structural, not a promise.
 #
-# Fase 1 (Engine/Thermal/): the pure thermal model, decided in full by
-# _Steward\Projetos\Longwinter\Fase-1-modelo-termico-puro.md. Fase 0's
+# Fase 1 (Engine/Thermal/): the pure thermal model, decided in full before
+# it was written, in the private workspace. Fase 0's
 # Placeholder.* is gone - this is the real model it stood in for.
 # ---------------------------------------------------------------------------
 add_library(LongwinterEngine STATIC
@@ -174,7 +174,7 @@ set(BUILD_TESTS OFF CACHE BOOL "Disable CommonLibSSE-NG tests in consumer" FORCE
 # Longwinter targets SE/AE only (CLAUDE.md - nenhuma mencao a VR no
 # levantamento). The submodule defaults ENABLE_SKYRIM_VR to ON, which
 # requires a vendored openvr.h this project has no reason to carry - same
-# rationale as Dwemer Logistics (Docs\DECISIONS.md la).
+# rationale as this author's other plugins.
 set(ENABLE_SKYRIM_VR OFF CACHE BOOL "Longwinter does not target VR" FORCE)
 
 add_subdirectory(extern/commonlibsse-ng EXCLUDE_FROM_ALL)
@@ -206,12 +206,12 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
 )
 
 # ---------------------------------------------------------------------------
-# Reproducible build of the shipped DLL (Docs\DECISIONS.md D102; the sibling
-# Soul Ledger measured the mechanism first, its D051).
+# Reproducible build of the shipped DLL (decision D102, recorded in the
+# private workspace; a sibling project measured the mechanism first).
 #
 # Without /Brepro the linker stamps the wall clock into the PE TimeDateStamp -
 # once in the COFF header and once more in the IMAGE_DEBUG_DIRECTORY entry
-# that mirrors it. Soul Ledger's D051 measured exactly that: two clean builds
+# that mirrors it. That was measured exactly: two clean builds
 # of identical source differed by 4 bytes out of 724992, every one of them
 # timestamp, which is enough to break any comparison by hash.
 #
@@ -249,7 +249,8 @@ target_precompile_headers(${PROJECT_NAME} PRIVATE src/PCH.h)
 # ---------------------------------------------------------------------------
 # Copies the DLL to the deploy mod folder after each build. Mirrors the
 # LODESTONE_OUTPUT_FOLDER pattern, but Longwinter is a two-repository project
-# (Docs\DECISIONS.md D001): the artifact MO2 reads lives in the PRIVATE root
+# (decision D001, in the private workspace): the artifact MO2 reads lives in
+# the PRIVATE root
 # (..\..\SKSE\Plugins from here - plugin-skse -> longwinter-src -> root), not
 # in this public repository's own SKSE\ folder.
 # ---------------------------------------------------------------------------

@@ -7,7 +7,7 @@
 // acampamento montado oferece, o que sobra no chao ao levantar, e quem do
 // grupo doa material ao montar. Vive no Mapper, e nao num alvo proprio,
 // porque o abrigo e termo do LUGAR - um passo a mais sobre o CellClimate que
-// o Mapper ja deriva (Docs\DECISIONS.md D028). Nenhum header de engine.
+// o Mapper ja deriva (decisao D028). Nenhum header de engine.
 //
 // O abrigo tem dois eixos (D030, D031): o GRAU, que e um piso no ambiente,
 // e o MATERIAL, que troca chuva por calor. Ele age em tres termos:

@@ -7,7 +7,7 @@
 // vida, poe debuff, mata, ou mexe em ActorValue e a Fase 4 (nao-escopo
 // desta fase).
 //
-// "Conforto somado do lugar" (Q19/N-5) NAO esta aqui - ver Docs\DECISIONS.md
+// "Conforto somado do lugar" (Q19/N-5) NAO esta aqui - ver o registro de decisoes
 // desta fase: a soma depende de estado de acampamento que so a Fase 3b
 // conhece, e o proprio documento da Fase 1 manda mover nesse caso.
 
