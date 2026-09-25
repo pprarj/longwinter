@@ -807,3 +807,107 @@ LW_TEST(Mapper_Assemble_ShelterHeat_SameOnEveryLevel)
     LW_CHECK_EQ(open.shelter_heat_offset, 0.0f);
     LW_CHECK_EQ(open.input.magic_bonus, 0.0f);
 }
+
+namespace
+{
+    // The whole fur set in Bear Stormcloak, the most insulating material in
+    // the table (70): the retention's worst case, since it grows with the
+    // insulation.
+    std::vector<ClothingPiece> BearSet()
+    {
+        auto set = WinterSet();
+        for (auto& piece : set) {
+            piece.keyword_editor_ids = { "ArmorMaterialBearStormcloak" };
+        }
+        return set;
+    }
+
+    // A mild sunny noon: a lightly snowed region (0.25), pleasant weather,
+    // midday. The place sits just below zero, so a camp fire inside the tent
+    // pushes the target into the warm branch - where the clothing retains.
+    CellClimate MildSunnyNoon(const MapperParams& params)
+    {
+        auto mild = ColdSunnyNoon();
+        mild.region_snow_share = 0.25f;
+        return DeriveCellClimate(mild, params);
+    }
+
+    // Dressed in a tent, a Large camp fire at the tent's radius plus the
+    // slack, through the offset the Assemble applies. The retention maximum
+    // is a parameter so the positive control can raise it.
+    ThermalOutput DressedByCampFire(const CellClimate& world, const ClothingTotals& clothing, ShelterGrade grade,
+        ShelterMaterial material, Difficulty level, PlayableRace race, float retention_max)
+    {
+        MapperParams params;
+        ThermalParams thermal;
+        thermal.calor_retido_maximo = retention_max;
+        const auto place = ApplyShelter(world, { grade, material }, level, params);
+        ThermalInput input;
+        input.ambient_temp = place.ambient_temp;
+        input.wind_raw = place.wind_raw;
+        input.heat_sources = { { params.calor_grande,
+            GradeValuesOf(grade, params).raio_metros + params.acampamento_fogueira_folga_metros } };
+        input.clothing_insulation = clothing.insulation;
+        input.clothing_sealing = clothing.sealing;
+        input.clothing_volume = clothing.volume;
+        input.race = race;
+        input.difficulty = level;
+        input.delta_seconds = 3.0f * 100000.0f;
+        input.magic_bonus = ShelterHeatOffset(HeatReceived(input, thermal), place, level);
+        return Tick(input, thermal);
+    }
+}
+
+// Dressed, with a camp fire, in a tent, on a mild day, nobody overheats -
+// in any grade, material, level or race, in the fur set (64) or in the most
+// insulating one (70). Without a fire a tent cannot overheat the dressed:
+// every place inside is at or below zero, the cold branch, and clothing
+// there wins back at most the deficit. WITH a fire on a mild day the target
+// turns positive, and the clothing's heat retention is what keeps it under
+// Superaquecido. The worst measured pairing - basica or avancada, Forrada,
+// Nord, Basico, insulation 70 - reaches 37.93 at the default retention
+// (0.5); the guarantee holds up to a maximum of about 1.27.
+//
+// The probe that picked these numbers measured two pairings only (Encerada
+// with Redguard, Forrada with Nord). The sweep over every race happens
+// here: a race warmer than the Nord in the heat would show up in this test,
+// and it would be a new finding, not a regression.
+LW_TEST(Mapper_Shelter_CampFire_MildDay_DressedNeverOverheats)
+{
+    MapperParams params;
+    const auto mild = MildSunnyNoon(params);
+    LW_CHECK(mild.sunny_day);
+    LW_CHECK(mild.ambient_temp < 0.0f);
+    const auto winter = MapClothing(WinterSet(), params);
+    const auto bear = MapClothing(BearSet(), params);
+    LW_CHECK_NEAR(winter.insulation, 64.0, 1e-4);
+    LW_CHECK_NEAR(bear.insulation, 70.0, 1e-4);
+    const ThermalParams defaults;
+    for (const auto& clothing : { winter, bear }) {
+        for (const auto grade : kGrades) {
+            for (const auto material : kMaterials) {
+                for (const auto level : kLevels) {
+                    for (const auto race : kRaces) {
+                        const auto out =
+                            DressedByCampFire(mild, clothing, grade, material, level, race, defaults.calor_retido_maximo);
+                        LW_CHECK(static_cast<int>(out.stage) < static_cast<int>(Stage::Superaquecido));
+                    }
+                }
+            }
+        }
+    }
+
+    // The fire does warm the dressed: the worst pairing sits in Quente, not
+    // at the 0.00 a tent gives without a fire.
+    const auto pinned = DressedByCampFire(mild, winter, ShelterGrade::Basica, ShelterMaterial::Forrada,
+        Difficulty::Basico, PlayableRace::Nord, defaults.calor_retido_maximo);
+    LW_CHECK_NEAR(pinned.body_temp, 37.59, 0.01);
+    LW_CHECK(pinned.stage == Stage::Quente);
+
+    // Positive control, so this test cannot pass empty: the same case with a
+    // retention maximum of 1.5 does overheat.
+    const auto overheated = DressedByCampFire(mild, winter, ShelterGrade::Basica, ShelterMaterial::Forrada,
+        Difficulty::Basico, PlayableRace::Nord, 1.5f);
+    LW_CHECK_NEAR(overheated.body_temp, 52.63, 0.01);
+    LW_CHECK(overheated.stage == Stage::Superaquecido);
+}
