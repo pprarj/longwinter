@@ -28,6 +28,11 @@ namespace Longwinter::Runtime::Magic
 
         // TESSpellCastEvent: `spell` is a FormID and `object` the caster
         // (TESSpellCastEvent.h:13-14, commonlib-scout 2026-09-25).
+        //
+        // LOG ONLY - it acts on nothing, so a cast that raises both events
+        // applies once. It stays beside the effect sink as the witness of D107:
+        // with it, a cast of ours by hand logs 'MAGIC cast' AND 'MAGIC applied',
+        // and a Papyrus Spell.Cast logs only the second.
         class CastSink final : public RE::BSTEventSink<RE::TESSpellCastEvent>
         {
         public:
@@ -43,16 +48,55 @@ namespace Longwinter::Runtime::Magic
                 if (!a_event || !forms.ready || !a_event->object) {
                     return RE::BSEventNotifyControl::kContinue;
                 }
-                auto* player = RE::PlayerCharacter::GetSingleton();
-                if (a_event->object.get() != player) {
-                    return RE::BSEventNotifyControl::kContinue;
-                }
+                const RE::FormID caster = a_event->object->GetFormID();
                 const auto it = forms.by_spell.find(a_event->spell);
                 if (it == forms.by_spell.end()) {
                     return RE::BSEventNotifyControl::kContinue;
                 }
                 const Mapper::MagicCatalogEntry* entry = it->second;
-                spdlog::info("MAGIC cast spell={} form={:08X} line={} tier={}", entry->editor_id, a_event->spell,
+                spdlog::info("MAGIC cast caster={:08X} spell={} form={:08X} line={} tier={}", caster, entry->editor_id,
+                    a_event->spell, Mapper::ToString(entry->line), Mapper::ToString(entry->tier));
+                return RE::BSEventNotifyControl::kContinue;
+            }
+        };
+
+        // TESMagicEffectApplyEvent: `target` and `caster` are references and
+        // `magicEffect` a FormID (TESMagicEffectApplyEvent.h:13-15).
+        //
+        // The instant lines act on the EFFECT reaching the player, and not on
+        // the spell cast event, and that was measured (Fase 5, Etapa C, D107):
+        // a Spell.Cast from Papyrus applied the effect and no 'MAGIC cast' line
+        // came out in five casts (the cast sink above is kept to tell that apart
+        // from a sink that never receives). Anything that casts through
+        // a script (another mod, a hotkey, the harness) would have left the
+        // relief, the drink and the shelters silent. Every effect of ours is
+        // Self, so the one who receives is the one who cast.
+        class EffectSink final : public RE::BSTEventSink<RE::TESMagicEffectApplyEvent>
+        {
+        public:
+            static EffectSink* GetSingleton()
+            {
+                static EffectSink sink;
+                return &sink;
+            }
+
+            RE::BSEventNotifyControl ProcessEvent(const RE::TESMagicEffectApplyEvent* a_event,
+                RE::BSTEventSource<RE::TESMagicEffectApplyEvent>*) override
+            {
+                auto& forms = F();
+                if (!a_event || !forms.ready || !a_event->target) {
+                    return RE::BSEventNotifyControl::kContinue;
+                }
+                auto* player = RE::PlayerCharacter::GetSingleton();
+                if (a_event->target.get() != player) {
+                    return RE::BSEventNotifyControl::kContinue;
+                }
+                const auto it = forms.by_effect.find(a_event->magicEffect);
+                if (it == forms.by_effect.end()) {
+                    return RE::BSEventNotifyControl::kContinue;
+                }
+                const Mapper::MagicCatalogEntry* entry = it->second;
+                spdlog::info("MAGIC applied spell={} effect={:08X} line={} tier={}", entry->editor_id, a_event->magicEffect,
                     Mapper::ToString(entry->line), Mapper::ToString(entry->tier));
 
                 switch (entry->line) {
@@ -113,8 +157,9 @@ namespace Longwinter::Runtime::Magic
             Mapper::MagicCatalog().size(), forms.ready ? "ready" : "DISABLED");
 
         if (auto* events = RE::ScriptEventSourceHolder::GetSingleton()) {
+            events->AddEventSink<RE::TESMagicEffectApplyEvent>(EffectSink::GetSingleton());
             events->AddEventSink<RE::TESSpellCastEvent>(CastSink::GetSingleton());
-            spdlog::info("Magic: TESSpellCastEvent sink registered.");
+            spdlog::info("Magic: TESMagicEffectApplyEvent and TESSpellCastEvent sinks registered.");
         }
     }
 

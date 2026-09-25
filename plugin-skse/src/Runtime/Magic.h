@@ -10,10 +10,12 @@
 //  - the lasting lines (skin, wind) are read off the actor's active effects
 //    every tick, and fill Harvest::magic; Mapper::ComputeMagicHeat does the
 //    rest (D097);
-//  - the instant ones are seen in the spell cast event. Relief and the cold
-//    drink are queued and applied by the tick to the carried state, the way
-//    the frostbite cure is (D098); a shelter spell hands over to
-//    Camp::ConjureShelter (D099).
+//  - the instant ones are seen when their effect reaches the player
+//    (TESMagicEffectApplyEvent - not the spell cast event, which a scripted
+//    cast was measured not to raise, D107; a log-only cast sink stays beside
+//    it as the witness). Relief and the cold drink are queued and
+//    applied by the tick to the carried state, the way the frostbite cure is
+//    (D098); a shelter spell hands over to Camp::ConjureShelter (D099).
 
 #include "Mapper/MagicCatalog.h"
 
@@ -22,7 +24,7 @@
 namespace Longwinter::Runtime::Magic
 {
     // kDataLoaded: resolve every effect and spell of the catalog in
-    // Longwinter_Core.esp, and register the spell cast sink.
+    // Longwinter_Core.esp, and register the effect apply and spell cast sinks.
     void Initialize();
 
     // kPostLoadGame / kNewGame: drop relief queued before the load.
