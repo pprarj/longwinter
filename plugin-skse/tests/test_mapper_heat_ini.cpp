@@ -62,11 +62,11 @@ LW_TEST(Mapper_Heat_UnitsToMeters_AndRadius)
     LW_CHECK_NEAR(sources[0].output, params.calor_grande, 1e-6);
 }
 
-// D026: a queda e quadratica, saida / (1 + 0.05 * d2), em metros (D016). Os
-// esperados sao a linha "k=0,05, quadratica" da tabela da D026 - e nao o que
-// o codigo imprime: 40 a 2.70 m, 10.08 m e 13.7 m, e a Large a 1.5 m. A 10 m
-// sobra 1/6 da saida (era metade na forma linear da D011).
-LW_TEST(Mapper_Heat_QuadraticFalloff_D026)
+// The falloff is quadratic, output / (1 + 0.125 * d2), in meters. The
+// expected values are worked by hand from that formula - not what the code
+// prints: a Medium at 2.70 m, 10.08 m and 13.7 m, and the Large at 1.5 m.
+// At 10 m a source keeps 1/13.5 of its output.
+LW_TEST(Mapper_Heat_QuadraticFalloff)
 {
     MapperParams params;
     ThermalParams thermal;
@@ -74,11 +74,52 @@ LW_TEST(Mapper_Heat_QuadraticFalloff_D026)
         return SumHeatSources(BuildHeatSources({ { tier, 70.0f * meters } }, params), thermal);
     };
     LW_CHECK_NEAR(at(HeatTier::Medium, 0.0f), 40.0, 1e-4);
-    LW_CHECK_NEAR(at(HeatTier::Medium, 2.70f), 29.31, 0.01);
-    LW_CHECK_NEAR(at(HeatTier::Medium, 10.08f), 6.58, 0.01);
-    LW_CHECK_NEAR(at(HeatTier::Medium, 13.7f), 3.85, 0.01);
-    LW_CHECK_NEAR(at(HeatTier::Large, 1.5f), 53.93, 0.01);
-    LW_CHECK_NEAR(at(HeatTier::Medium, 10.0f), 40.0 / 6.0, 1e-3);
+    LW_CHECK_NEAR(at(HeatTier::Medium, 2.70f), 20.93, 0.01);
+    LW_CHECK_NEAR(at(HeatTier::Medium, 10.08f), 2.92, 0.01);
+    LW_CHECK_NEAR(at(HeatTier::Medium, 13.7f), 1.64, 0.01);
+    LW_CHECK_NEAR(at(HeatTier::Large, 1.5f), 46.83, 0.01);
+    LW_CHECK_NEAR(at(HeatTier::Medium, 10.0f), 40.0 / 13.5, 1e-3);
+}
+
+// The calibration criterion of the falloff: naked, beside a tavern hearth,
+// no race on no level reaches Superaquecido. The three sources are the ones
+// measured at a real tavern table - the Large hearth at 4.0 m and two
+// Mediums at 8.1 m and 6.9 m. An inhabited interior is not a shelter, so the
+// level still scales the heat: the hardest level is the warmest, and the
+// warmest race there sits at (30.10 + 3) * 1.4 = 46.34, Quente.
+LW_TEST(Mapper_Heat_TavernHearth_NakedNeverOverheats)
+{
+    MapperParams params;
+    ThermalParams thermal;
+    const auto sources = BuildHeatSources({ { HeatTier::Large, 70.0f * 4.0f },
+                                              { HeatTier::Medium, 70.0f * 8.1f },
+                                              { HeatTier::Medium, 70.0f * 6.9f } },
+        params);
+    LW_CHECK_EQ(sources.size(), static_cast<std::size_t>(3));
+    LW_CHECK_NEAR(SumHeatSources(sources, thermal), 30.10, 0.01);
+    const PlayableRace races[] = { PlayableRace::None, PlayableRace::Nord, PlayableRace::Redguard,
+        PlayableRace::Khajiit, PlayableRace::Argonian, PlayableRace::Breton, PlayableRace::Imperial,
+        PlayableRace::Altmer, PlayableRace::Bosmer, PlayableRace::Dunmer, PlayableRace::Orc };
+    const Difficulty levels[] = { Difficulty::Basico, Difficulty::Intermediario, Difficulty::Realista };
+    for (const auto level : levels) {
+        for (const auto race : races) {
+            ThermalInput input;
+            input.heat_sources = sources;
+            input.race = race;
+            input.difficulty = level;
+            input.delta_seconds = 3.0f * 100000.0f;
+            const auto out = Tick(input, thermal);
+            LW_CHECK(static_cast<int>(out.stage) < static_cast<int>(Stage::Superaquecido));
+        }
+    }
+    ThermalInput nord;
+    nord.heat_sources = sources;
+    nord.race = PlayableRace::Nord;
+    nord.difficulty = Difficulty::Realista;
+    nord.delta_seconds = 3.0f * 100000.0f;
+    const auto warmest = Tick(nord, thermal);
+    LW_CHECK_NEAR(warmest.body_temp, 46.34, 0.01);
+    LW_CHECK(warmest.stage == Stage::Quente);
 }
 
 LW_TEST(Mapper_Ini_ParsesSectionsCommentsAndTypes)

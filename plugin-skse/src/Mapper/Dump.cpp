@@ -97,7 +97,8 @@ namespace Longwinter::Mapper
             ToString(assembled.shelter.grade),
             assembled.shelter.grade == ShelterGrade::None ? "None" : ToString(assembled.shelter.material),
             assembled.sheltered.shelter_floor, assembled.sheltered.ambient_temp, harvest.shelters.size());
-        std::format_to(out, " sunny_day={:d} shelter_sun={:.2f}", assembled.cell.sunny_day, assembled.sheltered.shelter_sun);
+        std::format_to(out, " sunny_day={:d} shelter_sun={:.2f} shelter_heat_offset={:.2f}", assembled.cell.sunny_day,
+            assembled.sheltered.shelter_sun, assembled.shelter_heat_offset);
         std::format_to(out, " w_snow={:d} w_rain={:d} w_pleasant={:d} w_wind={:.3f} hour={:.2f}",
             harvest.cell.weather_snow, harvest.cell.weather_rain, harvest.cell.weather_pleasant,
             harvest.cell.weather_wind_speed, harvest.cell.game_hour);

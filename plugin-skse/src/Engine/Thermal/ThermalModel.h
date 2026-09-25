@@ -28,6 +28,12 @@ namespace Longwinter::Engine::Thermal
     // Calor_recebido.
     float SumHeatSources(const ThermalHeatSources& sources, const ThermalParams& params);
 
+    // Everything the body receives as heat, before the difficulty scales it:
+    // the sources, hot food, hot drink, magic and the racial bonus. `Tick`
+    // adds exactly this to the place; exposed so the Mapper can read the
+    // same sum when a shelter changes how it is scaled.
+    float HeatReceived(const ThermalInput& input, const ThermalParams& params);
+
     // The target the body settles at, before activity, from what the world
     // does to it (`env`, already scaled by difficulty) and what the clothing
     // does back. Clothing never ADDS heat of its own - that is what made a

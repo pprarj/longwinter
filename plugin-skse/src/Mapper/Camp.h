@@ -77,6 +77,16 @@ namespace Longwinter::Mapper
     CellClimate ApplyShelter(const CellClimate& place, const Shelter& shelter, Engine::Thermal::Difficulty level,
         const MapperParams& params);
 
+    // Inside a shelter the heat received - fire, hot food and drink, magic,
+    // race - does NOT scale with the level; the place still does. The
+    // difficulty keeps weighing on what the player brought and on the world
+    // outside, and the three levels give the same number from what the camp
+    // itself provides. The core multiplies the whole environment by the
+    // severity, so this returns what to ADD to the heat received for it to
+    // reach the target unscaled: heat * (1 / severity - 1). Zero outside a
+    // shelter and for non-finite input.
+    float ShelterHeatOffset(float heat_received, const CellClimate& place, Engine::Thermal::Difficulty level);
+
     // O que o abrigo faz com a umidade: quanto da chuva e da neve ele barra
     // [0,1], e quanto seca por si, por segundo. None e tudo zero.
     struct ShelterWetness

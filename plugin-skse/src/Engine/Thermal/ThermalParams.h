@@ -49,15 +49,14 @@ namespace Longwinter::Engine::Thermal
         // e uma penalidade de dias depois que a recuperacao passou a pagar.
         float divida_decaimento_por_segundo = 0.08f;
 
-        // Q24/Q38: queda da contribuicao de uma fonte de calor com a
-        // distancia em metros - contribuicao = output / (1 + d*d * este
-        // fator). QUADRATICA: a forma
-        // linear da Fase 1, output / (1 + d * 0.10), tinha cauda longa e
-        // deixava metade da saida a 10 m. O NOME do fator ficou, o
-        // significado mudou: 0.05 aqui nao e "metade do alcance" do 0.10
-        // antigo - perto do fogo as duas curvas quase coincidem, e longe a
-        // nova morre (Medium a 13.7 m: 3.85 contra 16.88).
-        float calor_queda_por_distancia = 0.05f;
+        // How a heat source's contribution falls with distance in meters:
+        // contribution = output / (1 + d*d * this factor). QUADRATIC, so the
+        // heat dies away from the fire instead of leaving a long tail across
+        // a hall. Calibrated so that, naked beside a tavern hearth, the
+        // hardest level is warm and not overheated. What it gives: a Medium
+        // at 2.7 m 20.93, at 10 m 1/13.5 of its output; a Large camp fire at
+        // 1.5 m 46.83, at 3 m 28.24, at 4.5 m 16.99.
+        float calor_queda_por_distancia = 0.125f;
 
         // --- The clothing in the HEAT ---
         // Above zero the clothing does not add heat, it traps the heat the

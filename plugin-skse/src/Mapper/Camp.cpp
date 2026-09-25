@@ -87,20 +87,30 @@ namespace Longwinter::Mapper
         const float severity = GetDifficultyMultipliers(level).severidade_ambiente;
         const float sev = (std::isfinite(severity) && severity > 0.0f) ? severity : 1.0f;
         const float floor = ShelterFloor(shelter, params);
-        // D041: a tenda esquenta ao sol, e o sol sobe o PISO, nao o lugar.
-        // Somado depois da divisao, chega ao alvo como sol * severidade. D046:
-        // QUANTO sol, quem decide e o nivel - so o Realista tem sol, e e isso
-        // que o faz, e so ele, cruzar para `Superaquecido`. E por ser piso,
-        // a tenda nunca fica mais quente que o lugar la fora onde o piso nao
-        // segura.
+        // The tent warms in the sun, and the sun lifts the FLOOR, not the
+        // place. Added after the division, it reaches the target as
+        // sun * severity. How MUCH sun is the level's call. Being a floor,
+        // the tent is never warmer than the place outside where the floor
+        // does not hold.
         const float sun = place.sunny_day ? ShelterSunOf(shelter, level, params) : 0.0f;
         out.wind_raw = 0.0f;
+        out.sheltered = true;
         if (std::isfinite(floor)) {
             out.ambient_temp = (std::max)(place.ambient_temp, floor / sev + sun);
             out.shelter_floor = floor;
             out.shelter_sun = sun;
         }
         return out;
+    }
+
+    float ShelterHeatOffset(float heat_received, const CellClimate& place, Difficulty level)
+    {
+        if (!place.sheltered || !std::isfinite(heat_received)) {
+            return 0.0f;
+        }
+        const float severity = GetDifficultyMultipliers(level).severidade_ambiente;
+        const float sev = (std::isfinite(severity) && severity > 0.0f) ? severity : 1.0f;
+        return heat_received * (1.0f / sev - 1.0f);
     }
 
     ShelterWetness ShelterWetnessOf(const Shelter& shelter, const MapperParams& params)

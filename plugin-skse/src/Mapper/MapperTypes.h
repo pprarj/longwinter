@@ -114,6 +114,9 @@ namespace Longwinter::Mapper
         // O que o sol somou ao piso do abrigo, na escala do lugar (antes da
         // severidade). 0 fora de abrigo, de noite, ou em material sem `sol`.
         float shelter_sun = 0.0f;
+        // Inside a shelter of any grade. The heat received is not scaled by
+        // the level there (ShelterHeatOffset), so the Mapper needs to know.
+        bool sheltered = false;
     };
 
     struct ClothingTotals

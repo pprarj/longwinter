@@ -99,6 +99,9 @@ namespace
         input.race = race;
         input.difficulty = difficulty;
         input.delta_seconds = 3.0f * 100000.0f;
+        // As the Assemble does: inside a shelter the heat received - here,
+        // the race - reaches the target unscaled.
+        input.magic_bonus = ShelterHeatOffset(HeatReceived(input, thermal), place, difficulty);
         return Tick(input, thermal);
     }
 
@@ -648,4 +651,159 @@ LW_TEST(Mapper_Assemble_AppliesShelter_AfterCellState)
 
     const std::string line_out = FormatTickDump(harvest, outside, Tick(outside.input, thermal));
     LW_CHECK(line_out.find(" shelter=None shelter_material=None shelter_floor=0.00 ") != std::string::npos);
+}
+
+// Inside a shelter the heat received does not scale with the level. The
+// core scales the whole environment, so the Mapper hands the heat over
+// pre-divided - the same move as the floor. This is that arithmetic: what
+// to add so that, after the core multiplies by the severity, the heat is
+// itself again. Nothing outside a shelter, nothing from garbage.
+LW_TEST(Mapper_Shelter_HeatOffset_UndoesTheSeverity)
+{
+    MapperParams params;
+    const CellClimate open;
+    LW_CHECK(!open.sheltered);
+    LW_CHECK_EQ(ShelterHeatOffset(10.0f, open, Difficulty::Basico), 0.0f);
+    const auto inside = ApplyShelter(open, { ShelterGrade::Basica, ShelterMaterial::Encerada }, Difficulty::Basico, params);
+    LW_CHECK(inside.sheltered);
+    LW_CHECK_NEAR(ShelterHeatOffset(10.0f, inside, Difficulty::Basico), 10.0 / 0.6 - 10.0, 1e-4);
+    LW_CHECK_NEAR(ShelterHeatOffset(10.0f, inside, Difficulty::Intermediario), 0.0, 1e-6);
+    LW_CHECK_NEAR(ShelterHeatOffset(10.0f, inside, Difficulty::Realista), 10.0 / 1.4 - 10.0, 1e-4);
+    LW_CHECK_EQ(ShelterHeatOffset(std::nanf(""), inside, Difficulty::Basico), 0.0f);
+    LW_CHECK(!ApplyShelter(open, Shelter{}, Difficulty::Basico, params).sheltered);
+}
+
+namespace
+{
+    // Naked in a tent in the worst vanilla blizzard, a Large camp fire at
+    // the tent's radius plus the slack - through the same offset the
+    // Assemble applies.
+    ThermalOutput NakedByCampFire(ShelterGrade grade, ShelterMaterial material, Difficulty level, PlayableRace race)
+    {
+        MapperParams params;
+        ThermalParams thermal;
+        const auto blizzard = DeriveCellClimate(WorstVanillaBlizzard(), params);
+        const auto place = ApplyShelter(blizzard, { grade, material }, level, params);
+        ThermalInput input;
+        input.ambient_temp = place.ambient_temp;
+        input.wind_raw = place.wind_raw;
+        input.heat_sources = { { params.calor_grande,
+            GradeValuesOf(grade, params).raio_metros + params.acampamento_fogueira_folga_metros } };
+        input.race = race;
+        input.difficulty = level;
+        input.delta_seconds = 3.0f * 100000.0f;
+        input.magic_bonus = ShelterHeatOffset(HeatReceived(input, thermal), place, level);
+        return Tick(input, thermal);
+    }
+}
+
+// "The fire closes the account" means the fire STOPS THE DAMAGE - damage
+// only exists from Congelando down - and the grade ladder shows up where it
+// still means something, naked. Three steps, naked, camp fire, blizzard:
+//
+//   especial: Fresco on every level - closes with room to spare. The floor
+//             was already the same on every level, and the fire and the race
+//             now reach the target unscaled too, so the three levels give
+//             the same number. The coldest pairing, Encerada and Redguard,
+//             sits at -39 + 16.99 - 2 = -24.01, the threshold of ComFrio
+//             being -25.
+//   avancada: ComFrio on every level (-35.76 in the coldest pairing, fire
+//             at 3 m giving 28.24) - no damage.
+//   basica:   closes only on Basico. There the blizzard (-112.14) is above
+//             the floor / 0.6, passes whole and is scaled 0.6, while the
+//             fire is not: -41.05. On Intermediario and Realista the floor
+//             holds, -84 + 28.24 = -55.76, Congelando: naked in the bare
+//             tent on a hard level, the damage is right.
+LW_TEST(Mapper_Shelter_CampFire_ClosesTheSpecialOnEveryLevel)
+{
+    const auto settle = [](ShelterMaterial material, Difficulty level, PlayableRace race) {
+        return NakedByCampFire(ShelterGrade::Especial, material, level, race);
+    };
+    for (const auto material : kMaterials) {
+        for (const auto race : kRaces) {
+            const float reference = settle(material, Difficulty::Intermediario, race).body_temp;
+            for (const auto level : kLevels) {
+                const auto out = settle(material, level, race);
+                LW_CHECK(out.body_temp > -25.0f);
+                LW_CHECK(out.stage == Stage::Fresco);
+                LW_CHECK_NEAR(out.body_temp, reference, 1e-3);
+            }
+        }
+    }
+    for (const auto level : kLevels) {
+        LW_CHECK_NEAR(settle(ShelterMaterial::Encerada, level, PlayableRace::Redguard).body_temp, -24.01, 0.01);
+    }
+}
+
+LW_TEST(Mapper_Shelter_CampFire_StopsTheDamageInTheAdvanced)
+{
+    for (const auto material : kMaterials) {
+        for (const auto race : kRaces) {
+            const float reference =
+                NakedByCampFire(ShelterGrade::Avancada, material, Difficulty::Intermediario, race).body_temp;
+            for (const auto level : kLevels) {
+                const auto out = NakedByCampFire(ShelterGrade::Avancada, material, level, race);
+                LW_CHECK(static_cast<int>(out.stage) > static_cast<int>(Stage::Congelando));
+                LW_CHECK_NEAR(out.body_temp, reference, 1e-3);
+            }
+        }
+    }
+    for (const auto level : kLevels) {
+        const auto coldest = NakedByCampFire(ShelterGrade::Avancada, ShelterMaterial::Encerada, level, PlayableRace::Redguard);
+        LW_CHECK_NEAR(coldest.body_temp, -35.76, 0.01);
+        LW_CHECK(coldest.stage == Stage::ComFrio);
+    }
+}
+
+LW_TEST(Mapper_Shelter_CampFire_BasicClosesOnlyOnBasico)
+{
+    const auto at = [](Difficulty level) {
+        return NakedByCampFire(ShelterGrade::Basica, ShelterMaterial::Encerada, level, PlayableRace::Redguard);
+    };
+    const auto basico = at(Difficulty::Basico);
+    LW_CHECK_NEAR(basico.body_temp, -41.05, 0.01);
+    LW_CHECK(basico.stage == Stage::ComFrio);
+    for (const auto level : { Difficulty::Intermediario, Difficulty::Realista }) {
+        const auto out = at(level);
+        LW_CHECK_NEAR(out.body_temp, -55.76, 0.01);
+        LW_CHECK(out.stage == Stage::Congelando);
+    }
+}
+
+// The Assemble does it on its own: the same tent, the same fire, the same
+// race, on the three levels, and the core receives the offset in the magic
+// term - the settled body is the same number on all three.
+LW_TEST(Mapper_Assemble_ShelterHeat_SameOnEveryLevel)
+{
+    ThermalParams thermal;
+    constexpr float m = kUnitsPerMeter;
+    Harvest harvest;
+    harvest.cell = WorstVanillaBlizzard();
+    harvest.shelters = { { { ShelterGrade::Especial, ShelterMaterial::Encerada }, 1.0f * m } };
+    harvest.heat = { { HeatTier::Large, 4.5f * m } };
+    harvest.race_editor_id = "RedguardRace";
+    float settled[3] = {};
+    for (int nivel = 0; nivel < 3; ++nivel) {
+        MapperParams mapper;
+        mapper.nivel = nivel;
+        CellTemperatureState cells;
+        const auto a = Assemble(harvest, {}, cells, 3.0f, mapper, thermal);
+        LW_CHECK(a.sheltered.sheltered);
+        const float heat = SumHeatSources(a.input.heat_sources, thermal) + GetRacialThermalBonus(PlayableRace::Redguard);
+        const float sev = GetDifficultyMultipliers(a.input.difficulty).severidade_ambiente;
+        LW_CHECK_NEAR(a.shelter_heat_offset, heat * (1.0f / sev - 1.0f), 1e-4);
+        LW_CHECK_NEAR(a.input.magic_bonus, a.shelter_heat_offset, 1e-6);
+        settled[nivel] = ProjectSettled(a.input, Tick(a.input, thermal), thermal).body_temp;
+    }
+    LW_CHECK_NEAR(settled[0], -24.01, 0.01);
+    LW_CHECK_NEAR(settled[1], settled[0], 1e-3);
+    LW_CHECK_NEAR(settled[2], settled[0], 1e-3);
+
+    // Outside the shelter nothing is added, and the level scales the heat.
+    harvest.shelters.clear();
+    MapperParams mapper;
+    CellTemperatureState cells;
+    const auto open = Assemble(harvest, {}, cells, 3.0f, mapper, thermal);
+    LW_CHECK_EQ(open.shelter_heat_offset, 0.0f);
+    LW_CHECK_EQ(open.input.magic_bonus, 0.0f);
 }

@@ -297,9 +297,9 @@ LW_TEST(Mapper_ProjectSettled_IsWhereTheSeriesStops)
 }
 
 // E o "precisa de fogo" do Intermediario tem de ser verdade: uma fogueira
-// grande ao lado tira o equipado da Hipotermia. Com a queda quadratica
-// (D026) a Large a 1.5 m entrega 60 / (1 + 0.05 * 2.25) = 53.93, e o
-// equipado assenta em -79.6 + 53.9 = -25.6: ComFrio.
+// grande ao lado tira o equipado da Hipotermia. Com a queda quadratica a
+// Large a 1.5 m entrega 60 / (1 + 0.125 * 2.25) = 46.83, e o equipado
+// assenta em -79.55 + 46.83 = -32.72: ComFrio.
 LW_TEST(Mapper_Ladder_Intermediario_FireRescuesTheEquipped)
 {
     MapperParams params;
@@ -316,7 +316,8 @@ LW_TEST(Mapper_Ladder_Intermediario_FireRescuesTheEquipped)
     input.delta_seconds = 3.0f * 100000.0f;
     const auto out = Tick(input, thermal);
     LW_CHECK(static_cast<int>(out.stage) > static_cast<int>(Stage::Congelando));
-    LW_CHECK_NEAR(SumHeatSources(input.heat_sources, thermal), 53.93, 0.01); // D026, tabela
+    LW_CHECK_NEAR(SumHeatSources(input.heat_sources, thermal), 46.83, 0.01);
+    LW_CHECK_NEAR(out.body_temp, -32.72, 0.01);
 }
 
 // Interior habitado nao presume a lareira. No hall de Heljarchen, sem

@@ -95,6 +95,15 @@ namespace Longwinter::Engine::Thermal
         return out;
     }
 
+    float HeatReceived(const ThermalInput& input, const ThermalParams& params)
+    {
+        return SumHeatSources(input.heat_sources, params)
+            + input.hot_food_bonus
+            + input.hot_drink_bonus
+            + input.magic_bonus
+            + GetRacialThermalBonus(input.race);
+    }
+
     ThermalOutput Tick(const ThermalInput& raw_input, const ThermalParams& params)
     {
         // Degenerado: sanear tudo que pode chegar NaN/Inf antes de
@@ -137,16 +146,14 @@ namespace Longwinter::Engine::Thermal
         // --- Passo 1: o ambiente efetivo ---
         const float vento_efetivo = input.wind_raw * (1.0f - input.clothing_sealing);
 
-        const float calor_recebido = SumHeatSources(input.heat_sources, params)
-            + input.hot_food_bonus
-            + input.hot_drink_bonus
-            + input.magic_bonus
-            + GetRacialThermalBonus(input.race);
+        const float calor_recebido = HeatReceived(input, params);
 
         // The difficulty scales everything the world does to the body - the
         // place, the wind AND the heat received. Scaling only the place left
         // every inhabited interior (place = 0) identical on all three levels,
-        // exactly where the fires are.
+        // exactly where the fires are. Inside a shelter the heat received is
+        // NOT scaled; the Mapper hands it over pre-divided (Camp.h), so this
+        // line stays one formula for every case.
         const float env = (input.ambient_temp + vento_efetivo + calor_recebido) * mult.severidade_ambiente;
 
         // --- Passo 2: o alvo ---

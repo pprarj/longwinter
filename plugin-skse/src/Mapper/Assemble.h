@@ -55,6 +55,9 @@ namespace Longwinter::Mapper
         CellClimate cell;          // a derivada, antes do estado por celula e do abrigo
         Shelter shelter;           // o abrigo aplicado neste tique
         CellClimate sheltered;     // o lugar que o nucleo recebeu: estado + abrigo
+        // Inside a shelter: what was added to magic_bonus so the heat
+        // received reaches the target unscaled (ShelterHeatOffset). 0 outside.
+        float shelter_heat_offset = 0.0f;
         ClothingTotals clothing;
     };
 

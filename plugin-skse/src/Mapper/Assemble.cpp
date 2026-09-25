@@ -72,6 +72,11 @@ namespace Longwinter::Mapper
         in.hot_drink_bonus = 0.0f;
         in.magic_bonus = 0.0f;
 
+        // --- Inside a shelter the heat received does not scale with the
+        // level. Last, because it reads every heat term filled above ---
+        out.shelter_heat_offset = ShelterHeatOffset(HeatReceived(in, thermal), out.sheltered, in.difficulty);
+        in.magic_bonus += out.shelter_heat_offset;
+
         // --- Estado anterior e o tique ---
         in.prev_body_temp = state.body_temp;
         in.prev_exposure_debt = state.exposure_debt;
