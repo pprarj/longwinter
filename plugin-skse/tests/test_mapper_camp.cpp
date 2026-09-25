@@ -868,6 +868,13 @@ namespace
 // Nord, Basico, insulation 70 - reaches 37.93 at the default retention
 // (0.5); the guarantee holds up to a maximum of about 1.27.
 //
+// The threshold is Superaquecido (50) on purpose, NOT Desmaio (90), even
+// though nothing below Desmaio costs the player health. The two answer
+// different questions: 90 is "does this hurt me?", a consequence; 50 is
+// "do I have to take my coat off inside the tent?", a promise about what
+// the player feels - and that promise breaks at 50. Raising this check to
+// 90 would pass and silently drop the promise.
+//
 // The probe that picked these numbers measured two pairings only (Encerada
 // with Redguard, Forrada with Nord). The sweep over every race happens
 // here: a race warmer than the Nord in the heat would show up in this test,
