@@ -158,7 +158,7 @@ namespace Longwinter::Mapper
     // Deslocamento em unidades do jogo a partir do jogador, e o angulo Z em
     // radianos. `heading` e o angulo Z do jogador (0 = norte, cresce para
     // leste, a convencao do Skyrim). A tenda vai CENTRADA no jogador - ele
-    // monta onde esta, e ja fica dentro (TESTPLAN T026).
+    // monta onde esta, e ja fica dentro - item de teste T026.
     struct Placement
     {
         float dx = 0.0f;

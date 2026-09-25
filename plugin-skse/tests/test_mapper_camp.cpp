@@ -235,7 +235,7 @@ LW_TEST(Mapper_Shelter_SameGuarantee_AllThreeLevels)
 // vedacao, sem freio) mais o do abrigo -, e o estagio converge para a faixa
 // do grau. E o corpo, partindo de -75, NAO chega a Morte enquanto seca: a
 // secagem vence a inercia com estes parametros. Isso e aritmetica; o ritmo
-// em jogo e item de TESTPLAN (T024).
+// em jogo e item de teste em jogo (T024).
 LW_TEST(Mapper_Shelter_NakedSoaked_Basica_DriesAndConverges)
 {
     MapperParams mapper;
