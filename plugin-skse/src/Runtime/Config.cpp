@@ -45,10 +45,11 @@ namespace Longwinter::Runtime
         _thermal = {};
         _consequences = {};
         _debug = {};
+        _visual = {};
         Mapper::ClearMaterialOverrides();
 
         const auto ini = Mapper::Ini::Parse(buffer.str());
-        const auto result = Mapper::ApplyIni(ini, _mapper, _thermal, _consequences, _debug);
+        const auto result = Mapper::ApplyIni(ini, _mapper, _thermal, _consequences, _debug, _visual);
 
         _stamp = stamp;
         _seen_file = true;

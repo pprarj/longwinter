@@ -8,6 +8,7 @@
 // tique sem reiniciar o jogo.
 
 #include "Apply/ConsequenceParams.h"
+#include "Apply/Visual.h"
 #include "Engine/Thermal/ThermalParams.h"
 #include "Mapper/Ini.h"
 #include "Mapper/MapperParams.h"
@@ -29,6 +30,7 @@ namespace Longwinter::Runtime
         const Engine::Thermal::ThermalParams& Thermal() const { return _thermal; }
         const Apply::ConsequenceParams& Consequences() const { return _consequences; }
         const Mapper::DebugFlags& Debug() const { return _debug; }
+        const Apply::VisualParams& Visual() const { return _visual; }
 
     private:
         Config() = default;
@@ -43,5 +45,6 @@ namespace Longwinter::Runtime
         Engine::Thermal::ThermalParams _thermal;
         Apply::ConsequenceParams _consequences;
         Mapper::DebugFlags _debug;
+        Apply::VisualParams _visual;
     };
 }

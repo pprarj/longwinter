@@ -2,6 +2,7 @@
 
 #include "Mapper/CampPluginIds.inc"
 #include "Runtime/Camp.h"
+#include "Runtime/Visual.h"
 
 #include <mutex>
 #include <unordered_map>
@@ -105,6 +106,11 @@ namespace Longwinter::Runtime::Magic
                     {
                         std::scoped_lock lock(forms.relief_lock);
                         forms.relief.push_back(entry);
+                    }
+                    // The relief waits for the tick; the drinking animation
+                    // plays when the effect lands, or it would come seconds late.
+                    if (entry->line == Mapper::MagicLine::Drink) {
+                        Visual::QueueDrink();
                     }
                     break;
                 case Mapper::MagicLine::Shelter:

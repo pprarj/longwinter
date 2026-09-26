@@ -3,6 +3,7 @@
 #include "Apply/ActorAxes.h"
 #include "Apply/ModifierLedger.h"
 #include "Runtime/Config.h"
+#include "Runtime/Visual.h"
 
 #include <array>
 #include <atomic>
@@ -319,6 +320,7 @@ namespace Longwinter::Runtime::Consequences
                 process->KnockExplosion(player, player->GetPosition(), std::isfinite(push) ? push : 0.0f);
             }
             spdlog::info("FAINT stamina_before={:.2f} knocked={:d} push={:.2f}", stamina, process != nullptr, push);
+            Visual::OnFaint();
         }
     }
 

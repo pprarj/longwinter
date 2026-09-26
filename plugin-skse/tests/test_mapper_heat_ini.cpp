@@ -153,7 +153,8 @@ LW_TEST(Mapper_Ini_Apply_SetsParams_RejectsGarbage_OverridesMaterial)
         "[Debug]\nbDumpTick = 1\niCustoACadaTiques = 5\n"
         "[Material]\nHide = 50, 0.9, 20\nRuim = 1, 2\n");
     Longwinter::Apply::ConsequenceParams consequences;
-    const auto result = ApplyIni(ini, mapper, thermal, consequences, debug);
+    Longwinter::Apply::VisualParams visual;
+    const auto result = ApplyIni(ini, mapper, thermal, consequences, debug, visual);
     LW_CHECK_NEAR(mapper.vento_max, 40.0, 1e-6);
     LW_CHECK_NEAR(mapper.noite, MapperParams{}.noite, 1e-6); // rejeitado: fica o padrao
     LW_CHECK_NEAR(thermal.agravo_molhado, 0.5, 1e-6);
@@ -241,7 +242,8 @@ LW_TEST(Mapper_Ini_HarnessKeys_MarcaAndNivel)
     ThermalParams thermal;
     DebugFlags debug;
     Longwinter::Apply::ConsequenceParams consequences;
-    auto result = ApplyIni(Ini::Parse("[Debug]\nsMarca = r20260924-1/passo 3\niNivel = 0\n"), mapper, thermal, consequences, debug);
+    Longwinter::Apply::VisualParams visual;
+    auto result = ApplyIni(Ini::Parse("[Debug]\nsMarca = r20260924-1/passo 3\niNivel = 0\n"), mapper, thermal, consequences, debug, visual);
     LW_CHECK(debug.marca == "r20260924-1/passo 3");
     LW_CHECK_EQ(mapper.nivel, 0);
     LW_CHECK_EQ(result.applied, 2);
@@ -257,7 +259,7 @@ LW_TEST(Mapper_Ini_HarnessKeys_MarcaAndNivel)
         MapperParams fresh;
         DebugFlags flags;
         const std::string text = std::string("[Debug]\niNivel = ") + bad + "\n";
-        result = ApplyIni(Ini::Parse(text), fresh, thermal, consequences, flags);
+        result = ApplyIni(Ini::Parse(text), fresh, thermal, consequences, flags, visual);
         LW_CHECK_EQ(fresh.nivel, 1);
         LW_CHECK_EQ(result.rejected, 1);
     }
@@ -311,7 +313,7 @@ LW_TEST(Mapper_Ini_ShippedTemplate_EveryKeyApplies)
     std::string raw;
     int documented = 0;
     while (std::getline(file, raw)) {
-        if (raw.size() > 2 && raw[0] == ';' && (raw[1] == 'f' || raw[1] == 'i' || raw[1] == 'b')
+        if (raw.size() > 2 && raw[0] == ';' && (raw[1] == 'f' || raw[1] == 'i' || raw[1] == 'b' || raw[1] == 's')
             && raw.find('=') != std::string::npos) {
             raw.erase(0, 1);
             ++documented;
@@ -324,7 +326,8 @@ LW_TEST(Mapper_Ini_ShippedTemplate_EveryKeyApplies)
     ThermalParams thermal;
     Longwinter::Apply::ConsequenceParams consequences;
     DebugFlags debug;
-    const auto result = ApplyIni(ini, mapper, thermal, consequences, debug);
+    Longwinter::Apply::VisualParams visual;
+    const auto result = ApplyIni(ini, mapper, thermal, consequences, debug, visual);
     LW_CHECK_EQ(result.rejected, 0);
     LW_CHECK_EQ(ini.MalformedLines(), 0);
     LW_CHECK(documented > 40);
@@ -342,5 +345,6 @@ LW_TEST(Mapper_Ini_ShippedTemplate_EveryKeyApplies)
     LW_CHECK(std::memcmp(&thermal, &thermal_default, sizeof(ThermalParams)) == 0);
     // Este tem um bool, e bool abre preenchimento: comparacao por campo.
     LW_CHECK(consequences == Longwinter::Apply::ConsequenceParams{});
+    LW_CHECK(visual == Longwinter::Apply::VisualParams{});
     ClearMaterialOverrides();
 }

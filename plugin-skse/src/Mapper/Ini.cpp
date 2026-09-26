@@ -179,6 +179,82 @@ namespace Longwinter::Mapper
             { "Consequencias", "fRefrescoCarga", nullptr, nullptr, nullptr, &CP::refresco_carga },
             { "Consequencias", "fDesmaioEmpurrao", nullptr, nullptr, nullptr, &CP::desmaio_empurrao },
         };
+
+        using VP = Apply::VisualParams;
+
+        struct VisualFloat
+        {
+            std::string_view key;
+            float VP::* field;
+        };
+
+        constexpr VisualFloat kVisualFloats[] = {
+            { "fMensagemIntervaloSeg", &VP::mensagem_intervalo_segundos },
+            { "fTelaForca1", &VP::tela_forca_1 },
+            { "fTelaForca2", &VP::tela_forca_2 },
+            { "fTelaForca3", &VP::tela_forca_3 },
+            { "fTremorForca", &VP::tremor_forca },
+            { "fTremorDuracaoSeg", &VP::tremor_duracao_segundos },
+            { "fTremorIntervaloSeg", &VP::tremor_intervalo_segundos },
+        };
+
+        struct VisualForm
+        {
+            std::string_view key;
+            Apply::FormRef VP::* field;
+        };
+
+        constexpr VisualForm kVisualForms[] = {
+            { "sTelaFrio", &VP::tela_frio },
+            { "sTelaCalor", &VP::tela_calor },
+            { "sDesmaioImod", &VP::desmaio_imod },
+            { "sBeberIdle", &VP::beber_idle },
+        };
+
+        // [Visual]: the numbers, the forms as "Plugin.esm|HEX", and one text
+        // per stage and trend. The switches are read with the other bools.
+        void ApplyVisual(const Ini& ini, Apply::VisualParams& visual, IniApplyResult& result)
+        {
+            for (const auto& binding : kVisualFloats) {
+                if (!ini.Get("Visual", binding.key)) {
+                    continue;
+                }
+                const auto value = ini.GetFloat("Visual", binding.key);
+                if (!value || *value < 0.0f) {
+                    ++result.rejected;
+                    continue;
+                }
+                visual.*binding.field = *value;
+                ++result.applied;
+            }
+            for (const auto& binding : kVisualForms) {
+                const auto raw = ini.Get("Visual", binding.key);
+                if (!raw) {
+                    continue;
+                }
+                if (const auto ref = Apply::ParseFormRef(*raw)) {
+                    visual.*binding.field = *ref;
+                    ++result.applied;
+                } else {
+                    ++result.rejected;
+                }
+            }
+            for (std::size_t i = 0; i < Apply::kStageCount; ++i) {
+                const auto stage = static_cast<Engine::Thermal::Stage>(i);
+                for (const auto trend : { Apply::MessageTrend::Worse, Apply::MessageTrend::Better }) {
+                    const auto raw = ini.Get("Visual", Apply::MessageKey(stage, trend));
+                    if (!raw) {
+                        continue;
+                    }
+                    if (raw->empty()) {
+                        ++result.rejected;
+                        continue;
+                    }
+                    visual.mensagem_texto[i][trend == Apply::MessageTrend::Worse ? 0 : 1] = *raw;
+                    ++result.applied;
+                }
+            }
+        }
     }
 
     Ini Ini::Parse(std::string_view text)
@@ -265,7 +341,7 @@ namespace Longwinter::Mapper
     }
 
     IniApplyResult ApplyIni(const Ini& ini, MapperParams& mapper, Engine::Thermal::ThermalParams& thermal,
-        Apply::ConsequenceParams& consequences, DebugFlags& debug)
+        Apply::ConsequenceParams& consequences, DebugFlags& debug, Apply::VisualParams& visual)
     {
         IniApplyResult result;
 
@@ -308,6 +384,13 @@ namespace Longwinter::Mapper
         apply_bool("Consequencias", "bLigado", consequences.ligado);
         apply_bool("Consequencias", "bRefrescarVelocidade", consequences.refrescar_velocidade);
         apply_bool("NPCs", "bLigado", consequences.npc_ligado);
+        apply_bool("Visual", "bMensagem", visual.mensagem_ligada);
+        apply_bool("Visual", "bMensagemCor", visual.mensagem_cor);
+        apply_bool("Visual", "bTela", visual.tela_ligada);
+        apply_bool("Visual", "bTremor", visual.tremor_ligado);
+        apply_bool("Visual", "bDesmaioFade", visual.desmaio_fade);
+        apply_bool("Visual", "bBeber", visual.beber_ligado);
+        ApplyVisual(ini, visual, result);
         // Whole numbers in a range; anything else is rejected, not rounded.
         const auto apply_int = [&](std::string_view section, std::string_view key, int low, int high, int& target) {
             if (!ini.Get(section, key)) {

@@ -10,6 +10,7 @@
 #include "Runtime/Npcs.h"
 #include "Runtime/Reader.h"
 #include "Runtime/Rest.h"
+#include "Runtime/Visual.h"
 
 #include <chrono>
 #include <cmath>
@@ -141,6 +142,9 @@ namespace Longwinter::Runtime::Tick
                 spdlog::info("STAGE {} -> {} body_temp={:.2f}", Mapper::ToString(state.last_stage), Mapper::ToString(output.stage), output.body_temp);
             }
             state.last_stage = output.stage;
+            // What the player sees of it: the message on a change, the tint
+            // and the shake while the stage lasts.
+            Visual::OnTick(player, output, delta_seconds);
 
             if (harvest.cell.cell_id != state.last_cell) {
                 spdlog::info("CELL {:08X} -> {:08X} interior={:d} source={} ambient={:.2f} wind={:.2f} region_share={:.3f} climate_share={:.3f}",
@@ -238,6 +242,7 @@ namespace Longwinter::Runtime::Tick
         Rest::Reset();
         Magic::Reset();
         Npcs::Reset();
+        Visual::Reset(reason);
         Config::Get().ReloadIfChanged();
         state.armed = true;
         spdlog::info("Tick: state reset ({}), armed.", reason);
