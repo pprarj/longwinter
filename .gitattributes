@@ -35,7 +35,7 @@ LICENSE           text eol=lf
 
 # Texto em CRLF - exigencia de ferramenta, nao preferencia. O compilador
 # Papyrus e o cmd.exe leem estes; .psc em CRLF e regra do nucleo Papyrus
-# compartilhado deste autor.
+# compartilhado entre os projetos da serie.
 *.psc             text eol=crlf
 *.bat             text eol=crlf
 

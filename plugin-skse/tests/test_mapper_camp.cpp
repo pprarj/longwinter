@@ -48,7 +48,7 @@ namespace
         PlayableRace::Breton, PlayableRace::Redguard, PlayableRace::Altmer, PlayableRace::Bosmer,
         PlayableRace::Dunmer, PlayableRace::Orc, PlayableRace::Khajiit, PlayableRace::Argonian };
 
-    // A faixa que o autor pediu para cada grau, pelado e seco (D030).
+    // A faixa pedida para cada grau, pelado e seco (D030).
     Stage IntendedStage(ShelterGrade grade)
     {
         switch (grade) {

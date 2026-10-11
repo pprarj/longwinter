@@ -42,7 +42,7 @@ namespace Longwinter::Mapper
         bool from_override = false;
     };
 
-    // D042 (a D025 estreitada pelo autor): havendo lista com flag Override,
+    // D042 (a D025 estreitada): havendo lista com flag Override,
     // manda a de MAIOR prioridade entre elas - empate soma as empatadas. Sem
     // Override nenhuma, soma todas, como antes. O wiki do Creation Kit so
     // documenta a prioridade ENTRE Regions com Override; onde nao ha, a soma

@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.21)
 # ---------------------------------------------------------------------------
 # Longwinter - SKSE plugin (CommonLibSSE-NG)
 #
-# Build layout follows this author's other SKSE plugins (same submodule
+# Build layout follows the other SKSE plugins of this series (same submodule
 # consumption pattern, same vcpkg toolchain wiring, same VS2022 +
 # x64-windows-static-md triplet). See CLAUDE.md
 # section 3 ("O nucleo de simulacao e PURO") for why this project needs the
@@ -176,7 +176,7 @@ set(BUILD_TESTS OFF CACHE BOOL "Disable CommonLibSSE-NG tests in consumer" FORCE
 # Longwinter targets SE/AE only (CLAUDE.md - nenhuma mencao a VR no
 # levantamento). The submodule defaults ENABLE_SKYRIM_VR to ON, which
 # requires a vendored openvr.h this project has no reason to carry - same
-# rationale as this author's other plugins.
+# rationale as the other plugins of this series.
 set(ENABLE_SKYRIM_VR OFF CACHE BOOL "Longwinter does not target VR" FORCE)
 
 add_subdirectory(extern/commonlibsse-ng EXCLUDE_FROM_ALL)

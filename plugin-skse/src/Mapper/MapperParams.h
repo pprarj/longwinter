@@ -11,7 +11,7 @@
 // (interior habitado).
 //
 // Escala: T_corpo em [-100, 100], o ambiente sem piso. Ancorada na escada
-// do autor (D015): um conjunto de pele completo e seco isola 64, e o pior
+// da D015: um conjunto de pele completo e seco isola 64, e o pior
 // lugar vanilla, para quem o veste, e -144. Equipado basta no Basico,
 // precisa de fogo no Intermediario, e mata no Realista. A D015 fixou 90 e
 // -170; a D040 moveu os DOIS lados em 26, casados - a soma, que e o que
@@ -93,7 +93,7 @@ namespace Longwinter::Mapper
 
         // --- Celula: exterior ---
         // A escala do AMBIENTE nao e a do corpo: ambient_temp nao tem piso.
-        // Ela e ancorada na ESCADA que o autor decidiu (decisao
+        // Ela e ancorada na ESCADA (decisao
         // D015): no pior lugar vanilla, com um conjunto de inverno completo e
         // seco (Hide nas quatro zonas: isolamento 64, vedacao 0.40),
         // T_lugar + Vento_efetivo = -143.6. Pior caso: regiao de neve (fracao
@@ -177,7 +177,7 @@ namespace Longwinter::Mapper
 
         // --- Abrigo: o sol, POR NIVEL (D046, substitui a escala da D041) ---
         // Na escala do LUGAR, somado ao piso depois da divisao pela
-        // severidade: no alvo vale sol * severidade. A regra do autor e que
+        // severidade: no alvo vale sol * severidade. A regra e que
         // so o Realista superaquece dentro da tenda, e a D041 chegava a ela
         // pela severidade com 17 - margem de 0.8 no Realista (Redguard 50.8)
         // e 1.0 no Intermediario (Nord 49), apertada demais para uma regra.
@@ -262,7 +262,7 @@ namespace Longwinter::Mapper
         // campfire adds conforto_fogueira on top, as in any camp. A whole
         // built camp gives 20. THIS NUMBER IS THE TENSION, not a detail: at
         // 20 a mage skips the camping system - weight, inventory, materials -
-        // entirely, and the author calibrates it with the game in front.
+        // entirely, and it is calibrated in game.
         float magia_conforto_maior = 8.0f;
 
         // --- Tique ---
