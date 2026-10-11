@@ -32,11 +32,11 @@ If the mod grows a dependency on another framework's scripts, that framework's
 CMake against CommonLibSSE-NG, and the build writes the `.dll` where you point it rather
 than into this repository - compiled output is not versioned here.
 
-## What the author's own tree does differently, and why you do not need it
+## What the original development tree does differently, and why you do not need it
 
-The author develops inside a Mod Organizer 2 instance, where this repository sits inside
+Development happens inside a Mod Organizer 2 instance, where this repository sits inside
 the mod folder and the compiler writes `.pex` up into it, so the game loads a build
 immediately. That arrangement is convenient and entirely optional: it is one way of
 pointing `-o=` and nothing in the source depends on it.
 
-You do not need Mod Organizer, that layout, or any of the author's paths to build this.
+You do not need Mod Organizer, that layout, or any of those paths to build this.
