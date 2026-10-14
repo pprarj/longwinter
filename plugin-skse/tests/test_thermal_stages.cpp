@@ -95,3 +95,40 @@ LW_TEST(IsLethalStage_ColdAlwaysLethal_HeatOnlyRealista)
     LW_CHECK(!IsLethalStage(Stage::Desmaio, HeatRegime::SoDesmaio));
     LW_CHECK(IsLethalStage(Stage::Desmaio, HeatRegime::Letal));
 }
+
+// D126: relief moves the body before the core runs; the caller keeps the
+// stage from before it and the change is judged against that.
+LW_TEST(ReconcileStageAcrossRelief_RelieveCrossesBorder_ReportsChange)
+{
+    ThermalOutput out;
+    out.stage = Stage::ComFrio;
+    out.stage_changed = false; // the core saw ComFrio -> ComFrio
+    out.stage_direction = StageDirection::Nenhuma;
+    ReconcileStageAcrossRelief(out, Stage::Congelando);
+    LW_CHECK(out.stage_changed);
+    LW_CHECK(out.stage_direction == StageDirection::Aquecendo);
+}
+
+LW_TEST(ReconcileStageAcrossRelief_SameStage_ClearsChange)
+{
+    // Relief up one stage and the core back down to where it began: nothing
+    // to announce.
+    ThermalOutput out;
+    out.stage = Stage::Congelando;
+    out.stage_changed = true;
+    out.stage_direction = StageDirection::Esfriando;
+    ReconcileStageAcrossRelief(out, Stage::Congelando);
+    LW_CHECK(!out.stage_changed);
+    LW_CHECK(out.stage_direction == StageDirection::Nenhuma);
+}
+
+LW_TEST(ReconcileStageAcrossRelief_NoRelief_KeepsCoreAnswer)
+{
+    ThermalOutput out;
+    out.stage = Stage::Congelando;
+    out.stage_changed = true;
+    out.stage_direction = StageDirection::Esfriando;
+    ReconcileStageAcrossRelief(out, Stage::ComFrio);
+    LW_CHECK(out.stage_changed);
+    LW_CHECK(out.stage_direction == StageDirection::Esfriando);
+}

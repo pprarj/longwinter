@@ -42,6 +42,20 @@ namespace Longwinter::Engine::Thermal
         return Stage::Desmaio;
     }
 
+    void ReconcileStageAcrossRelief(ThermalOutput& output, Stage stage_before_relief)
+    {
+        output.stage_changed = (output.stage != stage_before_relief);
+        const int before = static_cast<int>(stage_before_relief);
+        const int now = static_cast<int>(output.stage);
+        if (now < before) {
+            output.stage_direction = StageDirection::Esfriando;
+        } else if (now > before) {
+            output.stage_direction = StageDirection::Aquecendo;
+        } else {
+            output.stage_direction = StageDirection::Nenhuma;
+        }
+    }
+
     bool IsLethalStage(Stage stage, HeatRegime heat)
     {
         if (stage == Stage::Morte) {

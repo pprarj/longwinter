@@ -13,11 +13,20 @@
 // de implementacao, nao mecanica: o documento da Fase 1 nao fixa de que
 // lado o zero exato cai.
 
+#include "Engine/Thermal/ThermalOutput.h"
 #include "Engine/Thermal/ThermalTypes.h"
 
 namespace Longwinter::Engine::Thermal
 {
     Stage ClassifyStage(float body_temp);
+
+    // D126: the relief (a drink, a Soothe) moves the carried body BEFORE the
+    // core runs, so the core compares against an already-relieved previous
+    // stage and reports no change when the relief crossed the border itself.
+    // The caller passes the stage the player was in BEFORE the relief; the
+    // change and its direction are then judged against that one. A no-op
+    // when the relief crossed nothing.
+    void ReconcileStageAcrossRelief(ThermalOutput& output, Stage stage_before_relief);
 
     // Q27: "o frio mata, nos tres niveis" - Morte e sempre letal. O calor
     // so mata no regime Letal (DifficultyMultipliers::calor). O

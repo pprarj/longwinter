@@ -1,5 +1,6 @@
 #include "Runtime/Tick.h"
 
+#include "Engine/Thermal/StageTable.h"
 #include "Engine/Thermal/ThermalModel.h"
 #include "Mapper/Assemble.h"
 #include "Mapper/Dump.h"
@@ -88,6 +89,9 @@ namespace Longwinter::Runtime::Tick
             // reads it - the rest and the debt below read the body of the
             // previous tick (D098).
             Camp::UpdateConjured();
+            // D126: the stage the player was in BEFORE the relief - the core
+            // below only sees the relieved body.
+            const Engine::Thermal::Stage stage_before_relief = Engine::Thermal::ClassifyStage(state.player.body_temp);
             ApplyRelief(state.player, mapper);
             // Descansado, o nucleo roda com dois termos mudados,
             // e so eles. O descanso le e escreve o efeito do jogo.
@@ -111,7 +115,12 @@ namespace Longwinter::Runtime::Tick
             // moves once, however many actors stand in it.
             state.cells.BeginTick();
             const Mapper::Assembled assembled = Mapper::Assemble(harvest, state.player, state.cells, delta_seconds, mapper, thermal);
-            const Engine::Thermal::ThermalOutput output = Engine::Thermal::Tick(assembled.input, tick_params);
+            Engine::Thermal::ThermalOutput output = Engine::Thermal::Tick(assembled.input, tick_params);
+            // A transformed body does not move (Q40): there is no change to
+            // announce, relief or not.
+            if (assembled.input.actor_form == Engine::Thermal::ActorForm::None) {
+                Engine::Thermal::ReconcileStageAcrossRelief(output, stage_before_relief);
+            }
             state.player = Mapper::Advance(assembled.input, output);
             const std::string consequences = Consequences::Apply(player, assembled.input, output, delta_seconds);
 
