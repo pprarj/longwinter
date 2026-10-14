@@ -53,6 +53,7 @@ namespace
         case SKSE::MessagingInterface::kDataLoaded:
             Longwinter::Runtime::Config::Get().ReloadIfChanged();
             Longwinter::Runtime::Reader::Get().ResolveHeatSeed();
+            Longwinter::Runtime::Reader::Get().ResolvePerks();
             Longwinter::Runtime::Camp::Initialize();
             Longwinter::Runtime::Rest::Initialize();
             Longwinter::Runtime::Consequences::Initialize();

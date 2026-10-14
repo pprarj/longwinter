@@ -42,6 +42,14 @@ namespace Longwinter::Mapper
         bool has_vampire_keyword = false;
         // Fase 5: our lasting spells active on the actor.
         ActiveMagic magic;
+        // Fase 8: perk bonuses read by Reader, applied by Assemble (D136).
+        struct PerkBonus
+        {
+            float insulation = 0.0f; // +clothing_insulation (cold side)
+            float sealing = 0.0f;    // +clothing_sealing [0,1]
+            float hot_drink = 0.0f;  // +hot_drink_bonus
+            float magic = 0.0f;      // +magic_bonus
+        } perk;
     };
 
     // O estado por ator que atravessa tiques (so o jogador nesta fase).

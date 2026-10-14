@@ -119,6 +119,36 @@ namespace Longwinter::Runtime
         spdlog::info("HeatSeed: {} resolved, {} missing, of {} seed entries.", resolved, missing, Mapper::HeatSeed().size());
     }
 
+    void Reader::ResolvePerks()
+    {
+        _perk_survival_tenacity = _perk_survival_sealing = _perk_survival_warm_sip = nullptr;
+        _perk_camping_hearth = _perk_camping_rest = _perk_camping_conjure = nullptr;
+        auto* handler = RE::TESDataHandler::GetSingleton();
+        if (!handler) {
+            spdlog::warn("CSF perks: TESDataHandler unavailable.");
+            return;
+        }
+        static constexpr const char* kCsf = "Longwinter_CSF.esp";
+        _perk_survival_tenacity = handler->LookupForm<RE::BGSPerk>(0x810, kCsf);
+        _perk_survival_sealing = handler->LookupForm<RE::BGSPerk>(0x811, kCsf);
+        _perk_survival_warm_sip = handler->LookupForm<RE::BGSPerk>(0x812, kCsf);
+        _perk_camping_hearth = handler->LookupForm<RE::BGSPerk>(0x813, kCsf);
+        _perk_camping_rest = handler->LookupForm<RE::BGSPerk>(0x814, kCsf);
+        _perk_camping_conjure = handler->LookupForm<RE::BGSPerk>(0x815, kCsf);
+        int resolved = 0;
+        for (RE::BGSPerk* p : { _perk_survival_tenacity, _perk_survival_sealing, _perk_survival_warm_sip,
+                                _perk_camping_hearth, _perk_camping_rest, _perk_camping_conjure }) {
+            if (p) {
+                ++resolved;
+            }
+        }
+        if (resolved == 0) {
+            spdlog::info("CSF perks: 0 resolved - Longwinter_CSF.esp not in the load order (expected when the module is off).");
+        } else {
+            spdlog::info("CSF perks: {} resolved of 6.", resolved);
+        }
+    }
+
     Reader::Share Reader::RegionSnowShare(RE::TESObjectCELL* cell)
     {
         const RE::FormID key = cell->GetFormID();
@@ -371,6 +401,27 @@ namespace Longwinter::Runtime
         ReadHeat(actor, params, harvest.heat, harvest.shelters, harvest.camp_pieces, harvest.conjured,
             harvest.campfire_distance_units);
         harvest.magic = Magic::ReadActive(actor);
+        // Fase 8 (D136(a)): perks - so se o modulo CSF estiver ligado.
+        if (params.csf_ligado) {
+            if (_perk_survival_tenacity && actor->HasPerk(_perk_survival_tenacity)) {
+                harvest.perk.insulation += params.perk_survival_tenacity;
+            }
+            if (_perk_survival_sealing && actor->HasPerk(_perk_survival_sealing)) {
+                harvest.perk.sealing += params.perk_survival_sealing;
+            }
+            if (_perk_survival_warm_sip && actor->HasPerk(_perk_survival_warm_sip)) {
+                harvest.perk.hot_drink += params.perk_survival_warm_sip;
+            }
+            if (_perk_camping_hearth && actor->HasPerk(_perk_camping_hearth)) {
+                harvest.perk.insulation += params.perk_camping_hearth;
+            }
+            if (_perk_camping_rest && actor->HasPerk(_perk_camping_rest)) {
+                harvest.perk.sealing += params.perk_camping_rest;
+            }
+            if (_perk_camping_conjure && actor->HasPerk(_perk_camping_conjure)) {
+                harvest.perk.magic += params.perk_camping_conjure;
+            }
+        }
 
         if (RE::ActorState* state = actor->AsActorState()) {
             harvest.activity.sprinting = state->IsSprinting();

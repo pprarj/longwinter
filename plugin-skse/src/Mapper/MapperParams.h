@@ -269,6 +269,25 @@ namespace Longwinter::Mapper
         float tique_segundos = 3.0f;
         float tique_delta_maximo = 30.0f; // engasgo maior que isto conta como isto
 
+        // --- CSF - perks (Fase 8, D136/D137) ---
+        // Bonus por perk (1 rank na v1), lido do Runtime pelo perk id. Cada
+        // campo cai no axis que o G4 permite: isolamento/vedacao em
+        // ThermalInput, nunca volume (G4/Q33). Valores sao parametro, nao
+        // decisao - expostos em [CSF] no .ini. Modulo nasce desligado [CSF]
+        // bLigado=0 (D113/D138) - perk so morde se ligado.
+        float perk_survival_tenacity = 6.0f; // +isolamento (Survival Tenacidade)
+        float perk_survival_sealing = 0.08f; // +vedacao (Survival Costura Vedada)
+        float perk_survival_warm_sip = 8.0f; // +hot_drink_bonus (Survival Gole Aquecido)
+        float perk_camping_hearth = 4.0f;    // +isolamento (Camping Fogueira Duradoura)
+        float perk_camping_rest = 0.06f;     // +vedacao (Camping Descanso Revigorante)
+        float perk_camping_conjure = 12.0f;  // +magic_bonus (Camping Abrigo Conjurado)
+
+        // O interruptor do modulo CSF, depois dos floats para nao quebrar
+        // o layout trivial do header (o teste de .ini compara MapperParams por
+        // memcmp). Valor fora do bloco de floats, la embaixo, preserva a
+        // comparacao existente.
+        bool csf_ligado = false; // [CSF] bLigado
+
         // --- So de depuracao nesta fase (decisao D021) ---
         // O nivel que o encanamento entrega ao nucleo: 0 Basico, 1
         // Intermediario, 2 Realista. O seletor do jogador e de fase futura;

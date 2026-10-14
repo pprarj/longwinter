@@ -1,0 +1,12 @@
+﻿{
+  "name": "Camping",
+  "perkPointsGlobal": "Longwinter_CSF.esp|804",
+  "levelGlobal": "Longwinter_CSF.esp|805",
+  "progressGlobal": "Longwinter_CSF.esp|806",
+  "legendaryGlobal": "Longwinter_CSF.esp|807",
+  "perks": [
+    { "id": "Longwinter_CSF.esp|813", "ranks": 1 },
+    { "id": "Longwinter_CSF.esp|814", "ranks": 1 },
+    { "id": "Longwinter_CSF.esp|815", "ranks": 1 }
+  ]
+}

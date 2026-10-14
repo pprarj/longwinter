@@ -40,10 +40,12 @@ namespace Longwinter::Mapper
         in.ambient_temp = out.sheltered.ambient_temp;
         in.wind_raw = out.sheltered.wind_raw;
 
-        // --- Roupa ---
+        // --- Roupa + perks de sobrevivencia (Fase 8, D136) ---
         out.clothing = MapClothing(harvest.clothing, mapper);
-        in.clothing_insulation = out.clothing.insulation;
-        in.clothing_sealing = out.clothing.sealing;
+        // O custo nao toca volume (G4/Q33) - repassado pela rua errada seria o
+        // modo silencioso desta fase quebrar.
+        in.clothing_insulation = out.clothing.insulation + std::max(0.0f, harvest.perk.insulation);
+        in.clothing_sealing = std::clamp(out.clothing.sealing + harvest.perk.sealing, 0.0f, 1.0f);
         in.clothing_volume = out.clothing.volume;
 
         // --- Calor ---
@@ -66,16 +68,15 @@ namespace Longwinter::Mapper
         in.race = MapRace(harvest.race_editor_id);
         in.actor_form = MapForm(harvest.race_editor_id, harvest.has_vampire_keyword);
 
-        // --- So encanamento (Fase-2, tabela campo a campo): comida e bebida
-        // em zero ---
+        // --- Comida e bebida: hot_drink cresce com perk (Fase 8) ---
         in.hot_food_bonus = 0.0f;
-        in.hot_drink_bonus = 0.0f;
+        in.hot_drink_bonus = std::max(0.0f, harvest.perk.hot_drink);
 
-        // --- The lasting spells. ABOVE the shelter offset: the offset reads
-        // every heat term, and magic filled below it would scale with the
-        // level inside a tent ---
+        // --- The lasting spells + perk de magia (Fase 8). ABOVE the shelter
+        // offset: the offset reads every heat term, and magic filled below it
+        // would scale with the level inside a tent ---
         out.magic = ComputeMagicHeat(harvest.magic, in, out.sheltered, mapper, thermal);
-        in.magic_bonus = out.magic.bonus;
+        in.magic_bonus = out.magic.bonus + std::max(0.0f, harvest.perk.magic);
 
         // --- Inside a shelter the heat received does not scale with the
         // level. Last, because it reads every heat term filled above ---

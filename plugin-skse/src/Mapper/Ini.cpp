@@ -142,6 +142,13 @@ namespace Longwinter::Mapper
             { "Magia", "fAbrigoMenorHoras", &MP::magia_abrigo_menor_horas },
             { "Magia", "fAbrigoMaiorHoras", &MP::magia_abrigo_maior_horas },
             { "Magia", "fConfortoMaior", &MP::magia_conforto_maior },
+            // Fase 8: CSF perks - ligado e valores por perk.
+            { "CSF", "fPerkTenacidade", &MP::perk_survival_tenacity },
+            { "CSF", "fPerkVedacaoSurv", &MP::perk_survival_sealing },
+            { "CSF", "fPerkGoleAquecido", &MP::perk_survival_warm_sip },
+            { "CSF", "fPerkFogueira", &MP::perk_camping_hearth },
+            { "CSF", "fPerkDescanso", &MP::perk_camping_rest },
+            { "CSF", "fPerkAbrigo", &MP::perk_camping_conjure },
             { "Tique", "fSegundos", &MP::tique_segundos },
             { "Tique", "fDeltaMaximo", &MP::tique_delta_maximo },
             { "Modelo", "fTaxaEsfriar", nullptr, &TP::taxa_esfriar },
@@ -390,6 +397,7 @@ namespace Longwinter::Mapper
         apply_bool("Visual", "bTremor", visual.tremor_ligado);
         apply_bool("Visual", "bDesmaioFade", visual.desmaio_fade);
         apply_bool("Visual", "bBeber", visual.beber_ligado);
+        apply_bool("CSF", "bLigado", mapper.csf_ligado);
         ApplyVisual(ini, visual, result);
         // Whole numbers in a range; anything else is rejected, not rounded.
         const auto apply_int = [&](std::string_view section, std::string_view key, int low, int high, int& target) {

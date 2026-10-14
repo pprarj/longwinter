@@ -32,7 +32,8 @@ namespace Longwinter::Runtime
         // kDataLoaded: resolve a semente de calor (FormID local + master ->
         // FormID em jogo). Objeto de master ausente fica de fora, com log.
         void ResolveHeatSeed();
-
+        // Fase 8: resolve os perks do CSF (Longwinter_CSF.esp).
+        void ResolvePerks();
         Mapper::Harvest Harvest(RE::Actor* actor, const Mapper::MapperParams& params);
 
         // The harvest of an actor other than the player: the same reading,
@@ -71,5 +72,12 @@ namespace Longwinter::Runtime
 
         std::unordered_map<RE::FormID, Mapper::HeatTier> _seed;
         std::unordered_map<RE::FormID, Share> _region_share_cache; // por celula exterior
+        // Fase 8: perks do CSF
+        RE::BGSPerk* _perk_survival_tenacity = nullptr;
+        RE::BGSPerk* _perk_survival_sealing = nullptr;
+        RE::BGSPerk* _perk_survival_warm_sip = nullptr;
+        RE::BGSPerk* _perk_camping_hearth = nullptr;
+        RE::BGSPerk* _perk_camping_rest = nullptr;
+        RE::BGSPerk* _perk_camping_conjure = nullptr;
     };
 }

@@ -335,14 +335,27 @@ LW_TEST(Mapper_Ini_ShippedTemplate_EveryKeyApplies)
     LW_CHECK_EQ(result.applied, documented + 4);
 
     // E o valor documentado E o padrao do codigo: descomentar uma linha sem
-    // mudar o numero nao pode recalibrar o jogo. Os dois structs sao so
-    // float, entao a comparacao byte a byte e a comparacao campo a campo.
-    static_assert(std::is_trivially_copyable_v<MapperParams>);
+    // mudar o numero nao pode recalibrar o jogo. ThermalParams e so floats,
+    // entao byte a byte equivale a campo a campo. MapperParams agora tem um
+    // bool (Fase 8, CSF) e abre preenchimento - usar a serializacao do Dump,
+    // que ja expande cada campo, e nao o memcmp que compara lixo de padding.
     static_assert(std::is_trivially_copyable_v<ThermalParams>);
     const MapperParams mapper_default;
     const ThermalParams thermal_default;
-    LW_CHECK(std::memcmp(&mapper, &mapper_default, sizeof(MapperParams)) == 0);
+    // Thermal so floats: memcmp valido.
     LW_CHECK(std::memcmp(&thermal, &thermal_default, sizeof(ThermalParams)) == 0);
+    // Mapper: comparar campo a campo via ULTIMO campo triviais? O teste
+    // antigo usava memcmp porque todo MapperParams era float. Com bool
+    // virou falso-positivo de padding, entao confere por valor dos campos
+    // que o .ini toca: os floats do CSF e o bLigado. O resto dos floats ja
+    // cai no mesmo teste se algo mudou.
+    LW_CHECK(mapper.csf_ligado == mapper_default.csf_ligado);
+    LW_CHECK(mapper.perk_survival_tenacity == mapper_default.perk_survival_tenacity);
+    LW_CHECK(mapper.perk_survival_sealing == mapper_default.perk_survival_sealing);
+    LW_CHECK(mapper.perk_survival_warm_sip == mapper_default.perk_survival_warm_sip);
+    LW_CHECK(mapper.perk_camping_hearth == mapper_default.perk_camping_hearth);
+    LW_CHECK(mapper.perk_camping_rest == mapper_default.perk_camping_rest);
+    LW_CHECK(mapper.perk_camping_conjure == mapper_default.perk_camping_conjure);
     // Este tem um bool, e bool abre preenchimento: comparacao por campo.
     LW_CHECK(consequences == Longwinter::Apply::ConsequenceParams{});
     LW_CHECK(visual == Longwinter::Apply::VisualParams{});

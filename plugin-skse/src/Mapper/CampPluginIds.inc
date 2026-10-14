@@ -24,6 +24,23 @@
 #define LW_GLOB_LEDGER_BOW 0x853
 #define LW_GLOB_LEDGER_SPEED_REFRESH 0x854
 
+// CSF (Fase 8, D138): o plugin e os perks. So existe se o plugin CSF estiver carregado.
+#define LW_CSF_PLUGIN_NAME "Longwinter_CSF.esp"
+#define LW_GLOB_CSF_SURVIVAL_LEVEL 0x800
+#define LW_GLOB_CSF_SURVIVAL_PROGRESS 0x801
+#define LW_GLOB_CSF_SURVIVAL_PERKPOINTS 0x802
+#define LW_GLOB_CSF_SURVIVAL_LEGENDARY 0x803
+#define LW_GLOB_CSF_CAMPING_LEVEL 0x804
+#define LW_GLOB_CSF_CAMPING_PROGRESS 0x805
+#define LW_GLOB_CSF_CAMPING_PERKPOINTS 0x806
+#define LW_GLOB_CSF_CAMPING_LEGENDARY 0x807
+#define LW_PERK_SURVIVALTENACITY 0x810
+#define LW_PERK_SURVIVALSEALING 0x811
+#define LW_PERK_SURVIVALWARMSIP 0x812
+#define LW_PERK_CAMPINGHEARTH 0x813
+#define LW_PERK_CAMPINGREST 0x814
+#define LW_PERK_CAMPINGCONJURE 0x815
+
 // As magias (Fase 5): o estado do abrigo conjurado que sobrevive ao save
 // (D079, D099) - a hora de jogo da colocacao e os 24 bits baixos do FormID
 // de cada referencia criada. Um float tem 24 bits de mantissa, entao um
