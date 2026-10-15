@@ -99,10 +99,10 @@ Event OnConfigOpen()
 EndEvent
 
 Event OnPageReset(String a_page)
-	SetCursorFillMode(TOP_TO_BOTTOM)
 	SetCursorPosition(0)
 
 	If a_page == "" || a_page == PAGE_GENERAL
+		SetCursorPosition(0)
 		AddHeaderOption("Longwinter")
 		_infoVersionHandle = AddTextOption("Version", "0.2.12 (" + Longwinter.GetVersion() + ")")
 		_infoMessageHandle = AddTextOption("Status", "Running", OPTION_FLAG_DISABLED)
