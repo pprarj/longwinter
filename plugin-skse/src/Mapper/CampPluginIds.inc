@@ -23,6 +23,7 @@
 #define LW_GLOB_LEDGER_WEAPON_LEFT 0x852
 #define LW_GLOB_LEDGER_BOW 0x853
 #define LW_GLOB_LEDGER_SPEED_REFRESH 0x854
+#define LW_GLOB_VERSION 0x882
 
 // CSF (Fase 8, D138): o plugin e os perks. So existe se o plugin CSF estiver carregado.
 #define LW_CSF_PLUGIN_NAME "Longwinter_CSF.esp"
@@ -40,6 +41,9 @@
 #define LW_PERK_CAMPINGHEARTH 0x813
 #define LW_PERK_CAMPINGREST 0x814
 #define LW_PERK_CAMPINGCONJURE 0x815
+
+// MCM quest (Fase 9C, corrige 9B - SKI_ConfigBase host)
+#define LW_MCM_QUEST 0x883
 
 // As magias (Fase 5): o estado do abrigo conjurado que sobrevive ao save
 // (D079, D099) - a hora de jogo da colocacao e os 24 bits baixos do FormID
