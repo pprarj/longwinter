@@ -82,6 +82,7 @@ Bool _bDbgLogCost = False
 ; -- SKI_ConfigBase overrides ----------------------------------------------
 
 Event OnConfigInit()
+	ModName = "Longwinter"
 	Pages = new String[8]
 	Pages[0] = PAGE_GENERAL
 	Pages[1] = PAGE_COLD
