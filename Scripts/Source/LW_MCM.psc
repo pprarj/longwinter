@@ -82,6 +82,7 @@ Bool _bDbgLogCost = False
 ; -- SKI_ConfigBase overrides ----------------------------------------------
 
 Event OnConfigInit()
+	ModName = "Longwinter"
 	Pages = new String[8]
 	Pages[0] = PAGE_GENERAL
 	Pages[1] = PAGE_COLD
@@ -112,23 +113,30 @@ Event OnPageReset(String a_page)
 		_generalTickHandle = AddSliderOption("Tick seconds", 3.0, "{1}")
 
 	ElseIf a_page == PAGE_COLD
+		SetCursorFillMode(TOP_TO_BOTTOM)
+		SetCursorPosition(0)
 		AddHeaderOption("Cold & Clothing")
-		AddTextOption("Note", "Clothing warmth derives from material keywords.", OPTION_FLAG_DISABLED)
+		AddTextOption("Note", "", OPTION_FLAG_DISABLED)
+		AddTextOption("Clothing warmth derives from", "", OPTION_FLAG_DISABLED)
+		AddTextOption("material keywords.", "", OPTION_FLAG_DISABLED)
 		_coldVolumeHandle = AddSliderOption("Volume threshold", 100.0, "{0}")
 		_coldVolFactorHandle = AddSliderOption("Volume factor", 0.30, "{2}")
 		_coldWetAggHandle = AddSliderOption("Wet aggravation", 0.50, "{2}")
-		AddEmptyOption()
+		SetCursorPosition(1)
 		AddHeaderOption("Tip")
 		AddTextOption("Fine-tuning", "Edit Longwinter.ini [Roupa]/[Material]", OPTION_FLAG_DISABLED)
 
 	ElseIf a_page == PAGE_CAMP
+		SetCursorFillMode(TOP_TO_BOTTOM)
+		SetCursorPosition(0)
 		AddHeaderOption("Camp & Shelter")
 		_campFireComfortHandle = AddSliderOption("Fire comfort", 4.0, "{1}")
 		_campRestGainHandle = AddSliderOption("Rest gain per comfort", 0.10, "{2}")
 		_campGroupRadiusHandle = AddSliderOption("Group scan radius (m)", 12.0, "{1}")
-		AddEmptyOption()
+		SetCursorPosition(1)
 		AddHeaderOption("Shelter grades")
-		AddTextOption("Basic / Sturdy / Expedition", "see Longwinter.ini [Abrigo]", OPTION_FLAG_DISABLED)
+		AddTextOption("Basic / Sturdy / Expedition", "", OPTION_FLAG_DISABLED)
+		AddTextOption("see Longwinter.ini [Abrigo]", "", OPTION_FLAG_DISABLED)
 
 	ElseIf a_page == PAGE_SPELLS
 		AddHeaderOption("Spells (hours)")
@@ -139,6 +147,8 @@ Event OnPageReset(String a_page)
 		_spellShelterHandle = AddSliderOption("Conjured shelter", 8.0, "{1}")
 
 	ElseIf a_page == PAGE_VISUAL
+		SetCursorFillMode(TOP_TO_BOTTOM)
+		SetCursorPosition(0)
 		AddHeaderOption("Visual")
 		_visualMessagesHandle = AddToggleOption("Stage messages", True)
 		_visualTintHandle = AddToggleOption("Screen tint", True)
@@ -146,11 +156,13 @@ Event OnPageReset(String a_page)
 		_visualShakeForceHandle = AddSliderOption("Shake force", 0.2, "{2}")
 		_visualShakeDurHandle = AddSliderOption("Shake duration (s)", 1.5, "{1}")
 		_visualShakeIntervalHandle = AddSliderOption("Shake interval (s)", 15.0, "{0}")
+		SetCursorPosition(1)
 		_visualFaintHandle = AddToggleOption("Faint fade", True)
 		_visualDrinkAnimHandle = AddToggleOption("Drink animation (Chilled Draught)", True)
 		AddEmptyOption()
 		AddHeaderOption("Note")
-		AddTextOption("IMODs & messages", "Full list in Longwinter.ini [Visual]", OPTION_FLAG_DISABLED)
+		AddTextOption("IMODs & messages", "", OPTION_FLAG_DISABLED)
+		AddTextOption("Full list in Longwinter.ini [Visual]", "", OPTION_FLAG_DISABLED)
 
 	ElseIf a_page == PAGE_NPCS
 		AddHeaderOption("NPCs feel cold")
@@ -162,12 +174,17 @@ Event OnPageReset(String a_page)
 		AddTextOption("NPC cold is off until measured.", "", OPTION_FLAG_DISABLED)
 
 	ElseIf a_page == PAGE_PERKS
+		SetCursorFillMode(TOP_TO_BOTTOM)
+		SetCursorPosition(0)
 		AddHeaderOption("Perks (Custom Skills Framework)")
-		AddTextOption("Requires:", "Custom Skills Framework + Longwinter_CSF.esp", OPTION_FLAG_DISABLED)
+		AddTextOption("Requires:", "", OPTION_FLAG_DISABLED)
+		AddTextOption("Custom Skills Framework", "", OPTION_FLAG_DISABLED)
+		AddTextOption("+ Longwinter_CSF.esp", "", OPTION_FLAG_DISABLED)
 		_csfEnabledHandle = AddToggleOption("Enable CSF perks", False)
 		_csfTenacityHandle = AddSliderOption("Tenacity (insulation)", 6.0, "{1}")
 		_csfSealingSurvHandle = AddSliderOption("Sealed stitching (sealing)", 0.08, "{2}")
 		_csfWarmSipHandle = AddSliderOption("Warm sip (drink warmth)", 8.0, "{1}")
+		SetCursorPosition(1)
 		_csfHearthHandle = AddSliderOption("Lasting hearth (insulation)", 4.0, "{1}")
 		_csfRestHandle = AddSliderOption("Reviving rest (sealing)", 0.06, "{2}")
 		_csfConjHandle = AddSliderOption("Conjured shelter (magic)", 12.0, "{1}")
