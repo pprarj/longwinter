@@ -42,6 +42,9 @@
 #define LW_PERK_CAMPINGREST 0x814
 #define LW_PERK_CAMPINGCONJURE 0x815
 
+// MCM quest (Fase 9C, corrige 9B - SKI_ConfigBase host)
+#define LW_MCM_QUEST 0x883
+
 // As magias (Fase 5): o estado do abrigo conjurado que sobrevive ao save
 // (D079, D099) - a hora de jogo da colocacao e os 24 bits baixos do FormID
 // de cada referencia criada. Um float tem 24 bits de mantissa, entao um
