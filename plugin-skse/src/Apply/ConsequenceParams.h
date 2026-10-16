@@ -85,6 +85,16 @@ namespace Longwinter::Apply
         // protege contra roupa modada absurda levar a velocidade a zero.
         float volume_teto = 0.5f;
 
+        // --- D133 - Lentidao por estagio (frio e calor) ---
+
+        // Fracao removida da velocidade em cada estagio profundo, em
+        // [0,1]. Composicao com o volume e multiplicativa no eixo Speed:
+        // (1 - volume) * (1 - termico). Valores defensaveis, parametro.
+        float lentidao_congelando = 0.15f;
+        float lentidao_hipotermia = 0.30f;
+        float lentidao_superaquecido = 0.15f;
+        float lentidao_exaustao = 0.30f;
+
         // --- Calor letal no Realista ---
 
         // O Realista mata por calor SO com isto ligado. Desligado, o calor

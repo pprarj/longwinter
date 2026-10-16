@@ -28,10 +28,10 @@ namespace Longwinter::Engine::Thermal
     // when the relief crossed nothing.
     void ReconcileStageAcrossRelief(ThermalOutput& output, Stage stage_before_relief);
 
-    // Q27: "o frio mata, nos tres niveis" - Morte e sempre letal. O calor
-    // so mata no regime Letal (DifficultyMultipliers::calor). O
-    // nucleo nao aplica a morte; isto so classifica se O ESTAGIO ATUAL,
-    // dado o regime de calor do nivel, deve ser tratado como letal por
-    // quem consome a saida (Apply/).
-    bool IsLethalStage(Stage stage, HeatRegime heat);
+    // D134: frio e calor tem regimes separados. Morte e letal so quando
+    // ColdRegime==Letal (Realista); Desmaio so quando HeatRegime==Letal.
+    // O nucleo nao aplica a morte; isto so classifica se O ESTAGIO ATUAL,
+    // dado os regimes do nivel, deve ser tratado como letal por quem consome
+    // a saida (Apply/).
+    bool IsLethalStage(Stage stage, HeatRegime heat, ColdRegime cold);
 }

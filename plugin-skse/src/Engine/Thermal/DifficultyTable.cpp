@@ -11,6 +11,7 @@ namespace Longwinter::Engine::Thermal
                 .inercia = 1.5f,
                 .dano = 0.5f,
                 .calor = HeatRegime::Ignorado,
+                .frio = ColdRegime::Ignorado,
             };
         case Difficulty::Realista:
             return DifficultyMultipliers{
@@ -18,6 +19,7 @@ namespace Longwinter::Engine::Thermal
                 .inercia = 0.7f,
                 .dano = 1.5f,
                 .calor = HeatRegime::Letal,
+                .frio = ColdRegime::Letal,
             };
         case Difficulty::Intermediario:
         default:
@@ -26,6 +28,7 @@ namespace Longwinter::Engine::Thermal
                 .inercia = 1.0f,
                 .dano = 1.0f,
                 .calor = HeatRegime::SoDesmaio,
+                .frio = ColdRegime::Ignorado,
             };
         }
     }

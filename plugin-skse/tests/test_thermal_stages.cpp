@@ -83,17 +83,27 @@ LW_TEST(Tick_NoStageChange_WhenWithinSameBand)
     LW_CHECK(out.stage_direction == StageDirection::Nenhuma);
 }
 
-// Q27: o frio mata nos tres niveis; o calor so mata no Realista.
-LW_TEST(IsLethalStage_ColdAlwaysLethal_HeatOnlyRealista)
+// D134: frio e calor tem regimes separados. Morte so letal com ColdRegime::Letal (Realista).
+LW_TEST(IsLethalStage_ColdAndHeat_RegimesAreIndependent)
 {
-    for (const HeatRegime heat : { HeatRegime::Ignorado, HeatRegime::SoDesmaio, HeatRegime::Letal }) {
-        LW_CHECK(IsLethalStage(Stage::Morte, heat));
-        LW_CHECK(!IsLethalStage(Stage::Exaustao, heat));
-        LW_CHECK(!IsLethalStage(Stage::Hipotermia, heat));
+    // Cada eixo so mata o seu extremo: frio->Morte, calor->Desmaio.
+    for (const ColdRegime cold : { ColdRegime::Ignorado, ColdRegime::Letal }) {
+        for (const HeatRegime heat : { HeatRegime::Ignorado, HeatRegime::SoDesmaio, HeatRegime::Letal }) {
+            LW_CHECK(!IsLethalStage(Stage::Exaustao, heat, cold));
+            LW_CHECK(!IsLethalStage(Stage::Hipotermia, heat, cold));
+            LW_CHECK(!IsLethalStage(Stage::Superaquecido, heat, cold));
+            LW_CHECK(!IsLethalStage(Stage::Congelando, heat, cold));
+        }
     }
-    LW_CHECK(!IsLethalStage(Stage::Desmaio, HeatRegime::Ignorado));
-    LW_CHECK(!IsLethalStage(Stage::Desmaio, HeatRegime::SoDesmaio));
-    LW_CHECK(IsLethalStage(Stage::Desmaio, HeatRegime::Letal));
+    for (const HeatRegime heat : { HeatRegime::Ignorado, HeatRegime::SoDesmaio, HeatRegime::Letal }) {
+        LW_CHECK(!IsLethalStage(Stage::Morte, heat, ColdRegime::Ignorado));
+        LW_CHECK(IsLethalStage(Stage::Morte, heat, ColdRegime::Letal));
+    }
+    for (const ColdRegime cold : { ColdRegime::Ignorado, ColdRegime::Letal }) {
+        LW_CHECK(!IsLethalStage(Stage::Desmaio, HeatRegime::Ignorado, cold));
+        LW_CHECK(!IsLethalStage(Stage::Desmaio, HeatRegime::SoDesmaio, cold));
+        LW_CHECK(IsLethalStage(Stage::Desmaio, HeatRegime::Letal, cold));
+    }
 }
 
 // D126: relief moves the body before the core runs; the caller keeps the

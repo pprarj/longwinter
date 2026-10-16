@@ -59,6 +59,7 @@ namespace Longwinter::Apply
         float magicka_regen_penalty = 0.0f;    // fracao da regeneracao removida, [0, 1]
         float cast_time_offset = 0.0f;         // segundos somados a carga, >= 0
         Engine::Thermal::VolumePenalty volume; // os tres eixos, e so eles
+        float thermal_slowness = 0.0f;         // D133: lentidao por estagio [0,1], compoe multiplicativa com volume no Speed
 
         DebtBand debt_band = DebtBand::Nenhuma;
         // O regime de calor que valeu neste tique, depois do interruptor do

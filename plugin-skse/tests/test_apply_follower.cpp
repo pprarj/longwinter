@@ -53,9 +53,9 @@ LW_TEST(Apply_Follower_NeverKilled_GoesDownWhereThePlayerWouldDie)
             downs += follower.down ? 1 : 0;
         }
     }
-    // Death by cold on all three levels, death by heat on Realista with the
-    // switch on: the ceiling was actually reached, not just never tested.
-    LW_CHECK_EQ(downs, 4);
+    // D134: death by cold only on Realista (ColdRegime::Letal), death by
+    // heat on Realista with the switch on: 1 cold + 1 heat.
+    LW_CHECK_EQ(downs, 2);
 }
 
 // Everything that is not death and not held across a save is the player's,

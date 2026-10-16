@@ -56,10 +56,10 @@ namespace Longwinter::Engine::Thermal
         }
     }
 
-    bool IsLethalStage(Stage stage, HeatRegime heat)
+    bool IsLethalStage(Stage stage, HeatRegime heat, ColdRegime cold)
     {
         if (stage == Stage::Morte) {
-            return true; // Q27: o frio mata, nos tres niveis
+            return cold == ColdRegime::Letal; // D134: so Realista mata por frio
         }
         if (stage == Stage::Desmaio) {
             return heat == HeatRegime::Letal; // so o Realista mata por calor

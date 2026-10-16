@@ -82,19 +82,24 @@ LW_TEST(ClothingForm_InhabitedInterior_DressedStaysComfortable)
 }
 
 // Cold branch: the clothing never lifts the target above zero, never below
-// what the world alone gives, and below the deficit it is the plain sum.
+// what the world alone gives, and below the cap it is the plain sum;
+// above the cap the D129 ceiling keeps 12% of the cold (teto 0.88).
 LW_TEST(ClothingForm_Cold_WinsBackAtMostTheDeficit)
 {
-    const ThermalParams params;
+    ThermalParams params; params.isolamento_teto = 0.88f;
     for (const float env : { -200.0f, -143.55f, -64.0f, -30.0f, -0.5f }) {
         for (const float insulation : { 0.0f, 10.0f, 64.0f, 500.0f }) {
             const float target = ClothedTarget(env, insulation, params);
+            const float cap = -env * params.isolamento_teto;
+            const float blocked = std::min(insulation, cap);
             LW_CHECK(target <= 0.0f);
             LW_CHECK(target >= env);
-            if (insulation <= -env) {
+            LW_CHECK_NEAR(target, env + blocked, 1e-4);
+            if (insulation <= cap) {
                 LW_CHECK_NEAR(target, env + insulation, 1e-4);
             } else {
-                LW_CHECK_EQ(target, 0.0f);
+                LW_CHECK_NEAR(target, env + cap, 1e-4);
+                LW_CHECK(target < 0.0f);
             }
         }
     }

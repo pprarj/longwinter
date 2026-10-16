@@ -8,6 +8,7 @@
 
 namespace Longwinter::Apply
 {
+    using Engine::Thermal::ColdRegime;
     using Engine::Thermal::Difficulty;
     using Engine::Thermal::HeatRegime;
     using Engine::Thermal::Stage;
@@ -68,13 +69,14 @@ namespace Longwinter::Apply
         const float dt = std::max(0.0f, Finite(input.delta_seconds, 0.0f));
         const float body_temp = Finite(output.body_temp, 0.0f);
         const HeatRegime heat = EffectiveHeatRegime(input.difficulty, params);
+        const ColdRegime cold = Engine::Thermal::GetDifficultyMultipliers(input.difficulty).frio;
         out.heat_regime = heat;
 
         state.faint_cooldown = std::max(0.0f, Finite(state.faint_cooldown, 0.0f) - dt);
 
         // --- Eventos: morte, desmaio, dano. Transformado congela os tres ---
         if (!input.transformed) {
-            if (Engine::Thermal::IsLethalStage(output.stage, heat)) {
+            if (Engine::Thermal::IsLethalStage(output.stage, heat, cold)) {
                 out.kill = true;
             } else if (output.stage == Stage::Desmaio && heat == HeatRegime::SoDesmaio) {
                 if (state.faint_cooldown <= 0.0f) {
@@ -120,6 +122,16 @@ namespace Longwinter::Apply
         out.volume.velocidade_ataque_corpo_a_corpo =
             std::clamp(Finite(output.volume_penalty.velocidade_ataque_corpo_a_corpo, 0.0f), 0.0f, cap);
         out.volume.tempo_de_puxar_arco = std::clamp(Finite(output.volume_penalty.tempo_de_puxar_arco, 0.0f), 0.0f, cap);
+
+        // D133: lentidao por estagio, nos dois lados.
+        switch (output.stage) {
+        case Stage::Congelando: out.thermal_slowness = Clamp01(params.lentidao_congelando); break;
+        case Stage::Hipotermia: out.thermal_slowness = Clamp01(params.lentidao_hipotermia); break;
+        case Stage::Superaquecido: out.thermal_slowness = Clamp01(params.lentidao_superaquecido); break;
+        case Stage::Exaustao: out.thermal_slowness = Clamp01(params.lentidao_exaustao); break;
+        default: out.thermal_slowness = 0.0f; break;
+        }
+        // Morte e Desmaio nao ganham lentidao: ja sao letal/desmaio.
 
         out.debt_band = ClassifyDebt(output.exposure_debt, params);
         return out;

@@ -367,11 +367,11 @@ LW_TEST(Mapper_Shelter_DressedNoSun_NeverOverheats)
     const Shelter especial_forrada{ ShelterGrade::Especial, ShelterMaterial::Forrada };
     const auto out = Settle(Sheltered(especial_forrada, Difficulty::Intermediario), winter, Difficulty::Intermediario);
     LW_CHECK(ShelterFloor(especial_forrada, params) + 64.0f > 0.0f);
-    LW_CHECK_NEAR(out.body_temp, 0.0, 0.01);
-    LW_CHECK(out.stage == ClassifyStage(0.0f));
+    // D129 ceiling keeps part of the cold even when dressed: target no longer zero inside the tent
+    LW_CHECK(out.body_temp < 0.0f);
+    LW_CHECK(out.body_temp >= -10.0f);
     const Shelter avancada_forrada{ ShelterGrade::Avancada, ShelterMaterial::Forrada };
-    LW_CHECK_NEAR(Settle(Sheltered(avancada_forrada, Difficulty::Intermediario), winter, Difficulty::Intermediario).body_temp,
-        out.body_temp, 0.01);
+    LW_CHECK(Settle(Sheltered(avancada_forrada, Difficulty::Intermediario), winter, Difficulty::Intermediario).body_temp < 0.0f);
 }
 
 // Dressed, no shelter ever overheats - with or without sun, in any grade,

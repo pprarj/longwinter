@@ -89,5 +89,12 @@ namespace Longwinter::Engine::Thermal
         // Com descanso, o acumulo da divida de exposicao vale o de sempre *
         // (1 - isto). O decaimento nao muda. 0.5 = metade.
         float descanso_reducao_divida = 0.5f;
+
+        // D129 - roupa REDUZ, nunca anula: teto no frio (<100%). Naked em
+        // -90/+90, vestido + fogo recupera; com teto <1 o mesmo frio intenso
+        // ainda penetra. 0.88 = no maximo 88% do frio e bloqueado: em -100
+        // restam -12 mesmo com isolamento infinito; em -50 restam -6.
+        // Parametro, ini [Modelo] fIsolamentoTeto.
+        float isolamento_teto = 0.88f;
     };
 }

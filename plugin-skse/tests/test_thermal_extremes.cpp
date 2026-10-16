@@ -47,19 +47,28 @@ LW_TEST(Extreme_Heat_ReachesDesmaio_OnAllThreeDifficulties)
     }
 }
 
-// Q27: "o frio mata, nos tres niveis" - Morte e sempre letal, qualquer
-// dificuldade.
-LW_TEST(Extreme_ColdDeath_IsAlwaysLethal)
+// D134: Morte SO e letal no Realista (ColdRegime::Letal); nos outros nao.
+LW_TEST(Extreme_ColdDeath_IsLethalOnlyOnRealista)
 {
-    for (const Difficulty difficulty : { Difficulty::Basico, Difficulty::Intermediario, Difficulty::Realista }) {
-        LW_CHECK(IsLethalStage(Stage::Morte, GetDifficultyMultipliers(difficulty).calor));
+    for (const Difficulty d : { Difficulty::Basico, Difficulty::Intermediario }) {
+        const auto m = GetDifficultyMultipliers(d);
+        LW_CHECK(!IsLethalStage(Stage::Morte, m.calor, m.frio));
+    }
+    {
+        const auto m = GetDifficultyMultipliers(Difficulty::Realista);
+        LW_CHECK(IsLethalStage(Stage::Morte, m.calor, m.frio));
     }
 }
 
 // O Desmaio de calor SO e letal no Realista.
 LW_TEST(Extreme_HeatFaint_IsLethalOnlyOnRealista)
 {
-    LW_CHECK(!IsLethalStage(Stage::Desmaio, GetDifficultyMultipliers(Difficulty::Basico).calor));
-    LW_CHECK(!IsLethalStage(Stage::Desmaio, GetDifficultyMultipliers(Difficulty::Intermediario).calor));
-    LW_CHECK(IsLethalStage(Stage::Desmaio, GetDifficultyMultipliers(Difficulty::Realista).calor));
+    for (const Difficulty d : { Difficulty::Basico, Difficulty::Intermediario }) {
+        const auto m = GetDifficultyMultipliers(d);
+        LW_CHECK(!IsLethalStage(Stage::Desmaio, m.calor, m.frio));
+    }
+    {
+        const auto m = GetDifficultyMultipliers(Difficulty::Realista);
+        LW_CHECK(IsLethalStage(Stage::Desmaio, m.calor, m.frio));
+    }
 }

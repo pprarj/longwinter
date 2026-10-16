@@ -105,7 +105,9 @@ namespace Longwinter::Engine::Thermal
         const float safe_env = SanitizeFinite(env, 0.0f);
         const float safe_insulation = std::max(0.0f, SanitizeFinite(insulation, 0.0f));
         if (safe_env < 0.0f) {
-            return safe_env + std::min(safe_insulation, -safe_env);
+            const float teto = Clamp(SanitizeFinite(params.isolamento_teto, 0.88f), 0.0f, 1.0f);
+            const float max_block = -safe_env * teto;
+            return safe_env + std::min(safe_insulation, max_block);
         }
         return safe_env * (1.0f + HeatRetention(safe_insulation, params));
     }

@@ -24,6 +24,8 @@ namespace Longwinter::Apply
             return value > 0.0f ? value : 1.0f;
         }
 
+        float Clamp01(float v) { return std::clamp(Finite(v), 0.0f, 1.0f); }
+
         float PenaltyOf(Axis axis, const Consequences& c)
         {
             switch (axis) {
@@ -32,7 +34,12 @@ namespace Longwinter::Apply
             case Axis::Magicka:
                 return c.magicka_regen_penalty;
             case Axis::Speed:
-                return c.volume.movimento;
+                {
+                    // D133: volume e lentidao termica no MESMO eixo, multiplicativa.
+                    const float v = Clamp01(c.volume.movimento);
+                    const float t = Clamp01(c.thermal_slowness);
+                    return 1.0f - (1.0f - v) * (1.0f - t);
+                }
             case Axis::WeaponRight:
             case Axis::WeaponLeft:
                 return c.volume.velocidade_ataque_corpo_a_corpo;

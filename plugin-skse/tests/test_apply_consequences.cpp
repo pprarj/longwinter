@@ -118,18 +118,23 @@ LW_TEST(Apply_HeatSide_NeverDamages)
     }
 }
 
-// Morte mata, nos tres niveis, com o calor letal ligado ou nao.
-LW_TEST(Apply_Morte_KillsOnEveryLevel)
+// D134: Morte so mata no Realista (ColdRegime::Letal). Basico/Intermediario nao.
+LW_TEST(Apply_Morte_KillsOnlyOnRealista_D134)
 {
     ConsequenceParams lethal;
     lethal.calor_letal_ligado = true;
-    for (const Difficulty level : kLevels) {
+    for (const Difficulty level : { Difficulty::Basico, Difficulty::Intermediario }) {
         for (const auto& params : { ConsequenceParams{}, lethal }) {
             const auto out = Once(At(Stage::Morte), level, params);
-            LW_CHECK(out.kill);
+            LW_CHECK(!out.kill);
             LW_CHECK(!out.faint);
-            LW_CHECK_EQ(out.health_damage, 0.0f); // quem mata e a morte, nao um tique de dano
         }
+    }
+    for (const auto& params : { ConsequenceParams{}, lethal }) {
+        const auto out = Once(At(Stage::Morte), Difficulty::Realista, params);
+        LW_CHECK(out.kill);
+        LW_CHECK(!out.faint);
+        LW_CHECK_EQ(out.health_damage, 0.0f);
     }
 }
 
