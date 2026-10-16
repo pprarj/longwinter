@@ -19,6 +19,8 @@ namespace Longwinter::Runtime::Rest
             // So o SONO entrega o teto; a espera dispara o mesmo
             // TESSleepStopEvent. -1 = nenhum inicio visto, 0 = espera, 1 = sono.
             std::atomic<int> started_kind = -1;
+            std::atomic<int> started_hours = -1;
+            std::atomic<int> last_nonzero_hours = -1;
         };
 
         Forms& F()
@@ -131,6 +133,14 @@ namespace Longwinter::Runtime::Rest
                 const SleepSignals signals = ReadSleepSignals();
                 const int kind = SleepKind(signals);
                 F().started_kind = kind;
+                F().started_hours = signals.hours;
+                if (signals.hours > 0) {
+                    F().last_nonzero_hours = signals.hours;
+                }
+                if (signals.hours == 0 && kind == 1) {
+                    spdlog::warn("REST hoursToSleep=0 at sleep start - engine may clear it after menu close; last_nonzero={}",
+                        F().last_nonzero_hours.load());
+                }
                 LogSleepSignals("start", signals, kind);
                 return RE::BSEventNotifyControl::kContinue;
             }
@@ -194,6 +204,8 @@ namespace Longwinter::Runtime::Rest
     {
         F().pending_sleep = false;
         F().started_kind = -1;
+        F().started_hours = -1;
+        F().last_nonzero_hours = -1;
     }
 
     Result Update(RE::PlayerCharacter* player, const Mapper::Harvest& harvest, float dt, const Mapper::MapperParams& params)

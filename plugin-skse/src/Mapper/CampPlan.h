@@ -167,6 +167,7 @@ namespace Longwinter::Mapper
     };
 
     Placement PlaceTent(float heading);
+    Placement PlaceBed(float heading, const Shelter& tent, const MapperParams& params);
     Placement PlaceCampfire(float heading, const Shelter& tent, const MapperParams& params);
     Placement PlaceStation(float heading, int index, const Shelter& tent, const MapperParams& params);
 

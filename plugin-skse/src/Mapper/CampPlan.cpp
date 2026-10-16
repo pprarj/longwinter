@@ -252,6 +252,17 @@ namespace Longwinter::Mapper
         return { 0.0f, 0.0f, Finite(heading, 0.0f) };
     }
 
+    Placement PlaceBed(float heading, const Shelter& tent, const MapperParams& params)
+    {
+        // Behind the tent center (negative forward), half the tent radius.
+        const float h = Finite(heading, 0.0f);
+        const float depth = (tent.grade == ShelterGrade::None
+                ? 0.0f
+                : TentRadiusMeters(tent, params) * 0.5f);
+        const float units = depth * kUnitsPerMeter;
+        return { -std::sin(h) * units, -std::cos(h) * units, h };
+    }
+
     Placement PlaceCampfire(float heading, const Shelter& tent, const MapperParams& params)
     {
         const float h = Finite(heading, 0.0f);

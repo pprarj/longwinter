@@ -307,7 +307,7 @@ namespace Longwinter::Runtime::Camp
             spdlog::warn("MAGIC shelter refused kind={} source={} reason=place_failed", Mapper::ToString(kind), source);
             return;
         }
-        RE::TESObjectREFR* bed = c.bed ? Place(player, c.bed, Mapper::PlaceTent(heading), true) : nullptr;
+        RE::TESObjectREFR* bed = c.bed ? Place(player, c.bed, Mapper::PlaceBed(heading, shelter, mapper), true) : nullptr;
         RE::TESObjectREFR* fire = c.entry->campfire
             ? Place(player, F().campfire, Mapper::PlaceCampfire(heading, shelter, mapper), true) : nullptr;
 

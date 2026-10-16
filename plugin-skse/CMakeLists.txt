@@ -199,6 +199,7 @@ add_commonlibsse_plugin(
         src/Runtime/Npcs.cpp
         src/Runtime/Reader.cpp
         src/Runtime/Rest.cpp
+        src/Runtime/Thermometer.cpp
         src/Runtime/Tick.cpp
         src/Runtime/Visual.cpp
 )

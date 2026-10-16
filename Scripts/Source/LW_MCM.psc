@@ -1,4 +1,4 @@
-Scriptname LW_MCM extends SKI_ConfigBase
+﻿Scriptname LW_MCM extends SKI_ConfigBase
 {Longwinter MCM - 8 pages. Papyrus-only (does not occupy game canal).
  Pages: General | Cold & Clothing | Camp & Shelter | Spells | Visual | NPCs | Perks (CSF) | Debug.
  Reads/writes via GetModSettingFloat/Bool/String to the SKSE-side ini
@@ -104,7 +104,7 @@ Event OnPageReset(String a_page)
 	If a_page == "" || a_page == PAGE_GENERAL
 		SetCursorPosition(0)
 		AddHeaderOption("Longwinter")
-		_infoVersionHandle = AddTextOption("Version", "0.2.12 (" + Longwinter.GetVersion() + ")")
+		_infoVersionHandle = AddTextOption("Version", "0.2.13 (" + Longwinter.GetVersion() + ")")
 		_infoMessageHandle = AddTextOption("Status", "Running", OPTION_FLAG_DISABLED)
 		AddEmptyOption()
 		AddHeaderOption("General")
@@ -190,6 +190,18 @@ Event OnPageReset(String a_page)
 		_csfConjHandle = AddSliderOption("Conjured shelter (magic)", 12.0, "{1}")
 
 	ElseIf a_page == PAGE_DEBUG
+		AddHeaderOption("Thermometer (D142 C, oraculo)")
+		; Oraculo Papyrus-puro: Longwinter.GetTemperature/GetStage/IsSheltered 0x882=212.
+		; Sem DLL retorna 0/C (estagio 5 Morno); com DLL mostra valor real. Sem custo.
+		Float temp = Longwinter.GetTemperature(Game.GetPlayer())
+		Int stage = Longwinter.GetStage(Game.GetPlayer())
+		Bool sheltered = Longwinter.IsSheltered(Game.GetPlayer())
+		String sShelter = ""
+		If sheltered
+			sShelter = " [abrigado]"
+		EndIf
+		AddTextOption("Thermometer " + temp + " C (estagio " + stage + ")" + sShelter, "", OPTION_FLAG_DISABLED)
+		AddEmptyOption()
 		AddHeaderOption("Debug (only for testing)")
 		_dbgDumpTickHandle = AddToggleOption("Dump tick (bDumpTick)", False)
 		_dbgScanNearbyHandle = AddToggleOption("Scan nearby (bScanNearby)", False)
