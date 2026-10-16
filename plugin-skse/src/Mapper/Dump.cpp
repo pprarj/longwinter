@@ -99,6 +99,11 @@ namespace Longwinter::Mapper
             assembled.sheltered.shelter_floor, assembled.sheltered.ambient_temp, harvest.shelters.size());
         std::format_to(out, " sunny_day={:d} shelter_sun={:.2f} shelter_heat_offset={:.2f}", assembled.cell.sunny_day,
             assembled.sheltered.shelter_sun, assembled.shelter_heat_offset);
+        // Fase 10 Etapa C (D134) - leitores MINIMOS: agua sob os pes + saida interior.
+        // Estrada/sombra ADIADOS (veredito B). Sombra = sunny_day acima.
+        std::format_to(out, " has_water_flag={:d} near_water={:d} water_height={:.2f} is_swimming={:d} near_exit={:d} exit_dist_m={:.2f}",
+            harvest.has_water_flag, harvest.near_water, harvest.water_height, harvest.is_swimming, harvest.near_exit,
+            harvest.nearest_exit_distance_m);
         // Fase 5: which spell lines were active, and what each one did - the
         // limits make "active" and "did something" two different readings.
         std::format_to(out, " magic_skin_tier={} magic_cooling_tier={} magic_skin={:.2f} magic_cooling={:.2f} magic_env={:.2f}",

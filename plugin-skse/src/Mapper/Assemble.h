@@ -50,6 +50,16 @@ namespace Longwinter::Mapper
             float hot_drink = 0.0f;  // +hot_drink_bonus
             float magic = 0.0f;      // +magic_bonus
         } perk;
+        // Fase 10 Etapa C (D134) - rescue geography, MINIMO: only water + exit.
+        // Estrada/sombra adiadas (veredito B). Agua = pontual GetWaterHeight +
+        // IsSwimming fallback; saida = interior door with ExtraTeleport.
+        // No estrada, no havok ray for shade; shade = sunny_day existente.
+        bool near_water = false;              // water under feet (pontual)
+        float water_height = 0.0f;            // last GetWaterHeight result (0 if none)
+        bool has_water_flag = false;          // cellFlags & kHasWater
+        bool is_swimming = false;             // ActorState::IsSwimming fallback
+        bool near_exit = false;               // interior door with kTeleport in range
+        float nearest_exit_distance_m = -1.0f; // meters, -1 if none
     };
 
     // O estado por ator que atravessa tiques (so o jogador nesta fase).

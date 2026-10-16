@@ -427,8 +427,57 @@ namespace Longwinter::Runtime
             harvest.activity.sprinting = state->IsSprinting();
             harvest.activity.running = state->IsRunning();
             harvest.activity.swimming = state->IsSwimming();
+            harvest.is_swimming = state->IsSwimming();
         }
         harvest.activity.in_combat = actor->IsInCombat();
+        // --- Fase 10 Etapa C: agua pontual + saida interior (MINIMO) ---
+        // Agua: TESObjectCELL::GetWaterHeight(pos,out) pontual. kHasWater flag
+        // ja lido via ParentCell; IsSwimming acima e o fallback. Sem amostragem.
+        // Saida: TESObjectDOOR + ExtraTeleport/DoorTeleportData (RE/E/ExtraTeleport.h)
+        // filtrado por ForEachReferenceInRange + kTeleport (TESObjectCELL.h:202).
+        // ADIADO: estrada (sem reader), sombra havok (sunny_day existente cobre).
+        {
+            if (RE::TESObjectCELL* cell = actor->GetParentCell()) {
+                harvest.has_water_flag = cell->cellFlags.all(RE::TESObjectCELL::Flag::kHasWater);
+                const RE::NiPoint3 pos = actor->GetPosition();
+                float wh = 0.0f;
+                if (cell->GetWaterHeight(pos, wh) && std::isfinite(wh)) {
+                    harvest.water_height = wh;
+                    // pontual: ha lamina sob os pes se agua >= pes (margem ~20cm)
+                    harvest.near_water = (wh + 20.0f >= pos.z) || harvest.is_swimming;
+                } else {
+                    harvest.near_water = harvest.is_swimming;
+                }
+                // Saida interior: so se interior; varre REFRs proximos filtrando DOOR+kTeleport
+                if (harvest.cell.interior) {
+                    if (auto* tes = RE::TES::GetSingleton()) {
+                        float best = -1.0f;
+                        const float r = 30.0f * 70.0f; // 30 m fixo (MEDIDO B: 0.02-0.1 ms)
+                        tes->ForEachReferenceInRange(actor, r, [&](RE::TESObjectREFR* ref) {
+                            if (!ref) {
+                                return RE::BSContainer::ForEachResult::kContinue;
+                            }
+                            RE::TESBoundObject* base = ref->GetBaseObject();
+                            if (!base || base->GetFormType() != RE::FormType::Door) {
+                                return RE::BSContainer::ForEachResult::kContinue;
+                            }
+                            if (!ref->extraList.HasType(RE::ExtraDataType::kTeleport)) {
+                                return RE::BSContainer::ForEachResult::kContinue;
+                            }
+                            const float d = pos.GetDistance(ref->GetPosition()) / 70.0f;
+                            if (best < 0.0f || d < best) {
+                                best = d;
+                            }
+                            return RE::BSContainer::ForEachResult::kContinue;
+                        });
+                        if (best >= 0.0f) {
+                            harvest.near_exit = true;
+                            harvest.nearest_exit_distance_m = best;
+                        }
+                    }
+                }
+            }
+        }
 
         if (const RE::TESRace* race = actor->GetRace()) {
             const char* id = race->GetFormEditorID();
