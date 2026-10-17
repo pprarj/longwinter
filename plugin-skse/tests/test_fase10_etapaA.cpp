@@ -1,5 +1,5 @@
 // test_fase10_etapaA.cpp
-// Fase 10 Etapa A — D129 teto, D133 lentidao, D134 regime do frio.
+// Fase 10 Etapa A  --  D129 teto, D133 lentidao, D134 regime do frio.
 #include "TestFramework.h"
 #include "Apply/ActorAxes.h"
 #include "Apply/Consequences.h"
