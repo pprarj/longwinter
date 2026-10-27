@@ -37,6 +37,7 @@ namespace Longwinter::Apply
     {
         Health,
         Magicka,
+        Stamina,
         Speed,
         WeaponRight,
         WeaponLeft,

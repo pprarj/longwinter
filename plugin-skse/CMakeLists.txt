@@ -32,7 +32,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(
     Longwinter
-    VERSION 0.2.13
+    VERSION 0.2.14
     LANGUAGES CXX
 )
 
@@ -197,6 +197,7 @@ add_commonlibsse_plugin(
         src/Runtime/Consequences.cpp
         src/Runtime/Magic.cpp
         src/Runtime/Npcs.cpp
+        src/Runtime/Hud.cpp
         src/Runtime/Reader.cpp
         src/Runtime/Rest.cpp
         src/Runtime/Thermometer.cpp
@@ -206,8 +207,10 @@ add_commonlibsse_plugin(
 
 target_compile_features(${PROJECT_NAME} PRIVATE cxx_std_23)
 
+find_package(directxtk CONFIG REQUIRED)
 target_link_libraries(${PROJECT_NAME} PRIVATE
     LongwinterMapper
+    Microsoft::DirectXTK
 )
 
 # ---------------------------------------------------------------------------

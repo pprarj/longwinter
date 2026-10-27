@@ -24,6 +24,7 @@
 namespace Longwinter::Mapper
 {
     CellClimate DeriveCellClimate(const CellSnapshot& cell, const MapperParams& params);
+    float SeaColdFloor(float world_y);
 
     // Uma lista de tempos de uma Region que toca a celula: o cabecalho RDAT
     // (flag Override, prioridade) e as chances ja somadas pelo leitor.

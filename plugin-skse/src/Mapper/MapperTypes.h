@@ -82,6 +82,7 @@ namespace Longwinter::Mapper
         float weather_wind_speed = 0.0f; // 0..1 (windSpeed / 255)
 
         float game_hour = 12.0f; // 0..24
+        float world_y = 0.0f;    // EXTERIOR_DATA.worldY - norte positivo
     };
 
     // De onde saiu a temperatura da celula - vai para o log, e e o que o

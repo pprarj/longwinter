@@ -30,17 +30,36 @@ namespace
     }
 }
 
-// Every runtime effect is born off: a build carries nothing visible into a
-// game until someone turns it on.
+// Core HUD (D116): mensagem/tela/tremor/fade nascem LIGADOS - hipotermia/
+// insolacao + umidade precisam aparecer o tempo todo (D142 termometro
+// continua opcional em [Thermometer]). So beber e mensagem_cor nascem off.
 LW_TEST(Apply_Visual_EverySwitchBornOff)
 {
     const VisualParams params;
-    LW_CHECK(!params.mensagem_ligada);
+    LW_CHECK(params.mensagem_ligada);
     LW_CHECK(!params.mensagem_cor);
-    LW_CHECK(!params.tela_ligada);
-    LW_CHECK(!params.tremor_ligado);
-    LW_CHECK(!params.desmaio_fade);
+    LW_CHECK(params.tela_ligada);
+    LW_CHECK(params.tremor_ligado);
+    LW_CHECK(params.desmaio_fade);
     LW_CHECK(!params.beber_ligado);
+    LW_CHECK(params.barra_ligada);
+}
+
+// D144: the bar is on unless the .ini turns it off.
+LW_TEST(Apply_Visual_BarraSwitch)
+{
+    using namespace Longwinter::Mapper;
+    MapperParams mapper;
+    Longwinter::Engine::Thermal::ThermalParams thermal;
+    ConsequenceParams consequences;
+    DebugFlags debug;
+    VisualParams visual;
+    const auto off = ApplyIni(Ini::Parse("[Visual]\nbBarra = 0\n"), mapper, thermal, consequences, debug, visual);
+    LW_CHECK(!visual.barra_ligada);
+    LW_CHECK_EQ(off.applied, 1);
+    const auto bad = ApplyIni(Ini::Parse("[Visual]\nbBarra = talvez\n"), mapper, thermal, consequences, debug, visual);
+    LW_CHECK(!visual.barra_ligada);
+    LW_CHECK_EQ(bad.rejected, 1);
 }
 
 LW_TEST(Apply_Visual_ParseFormRef_AcceptsPluginAndHex)

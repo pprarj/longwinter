@@ -49,6 +49,9 @@ namespace Longwinter::Engine::Thermal
         float prev_exposure_debt = 0.0f;
         bool prev_frostbite_marker = false; // Q29 - terminal; so se apaga por acao externa
 
+        // --- Agua gelida (Frostfall paridade) ---
+        bool is_swimming = false; // frigid water shock - Frostfall ColdWaterEffect 40/60/80 + 30s frigid timer
+
         // --- O tique (Q28 precisa de tempo para ter inercia) ---
         float delta_seconds = 3.0f; // duracao do tique; ver ThermalParams::tique_segundos
     };

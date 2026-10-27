@@ -43,7 +43,32 @@ namespace Longwinter::Mapper
 
         const float heat = std::max(0.0f, Finite(env.heat_received, 0.0f));
         const float brake = std::clamp(1.0f - params.secar_vedacao_freio * seal, 0.0f, 1.0f);
-        const float dry = params.secar * brake * (1.0f + heat * params.secar_por_calor)
+        // A-F: fatores compostos para nao deixar secagem igual em todo lugar.
+        // - A interior sem fogo: *0.55 (troca de ar baixa)
+        // - B interior com fogo:     (1+heat*secar_por_calor) domina -> rapida
+        // - C ceu aberto bom/sol/vento: *1.35 sol, *1.15 vento
+        // - D ceu aberto bom + fogo:  os dois -> mais rapida
+        // - E ceu aberto chuva/neve sem fogo: 0 ou 0.15 (nao seca / seca lenta)
+        // - F ceu aberto ruim + fogo: fogo compensa parcial (0.35 chuva, 0.55 neve)
+        // Usa exposicao EFETIVA (apos block do abrigo) - tenda Encerada bloqueia chuva.
+        const bool effective_rain = env.exposed_rain && rain_pass > 0.01f;
+        const bool effective_snow = env.exposed_snow && snow_pass > 0.01f;
+        float weather_mul = 1.0f;
+        if (env.is_interior) {
+            weather_mul = (heat > 5.0f) ? 1.0f : 0.55f; // A vs B
+        } else {
+            if (effective_rain) {
+                weather_mul = (heat > 5.0f) ? 0.35f : 0.0f; // E chuva vs F chuva+fogo
+            } else if (effective_snow) {
+                weather_mul = (heat > 5.0f) ? 0.55f : 0.15f; // E neve vs F neve+fogo
+            } else {
+                // ceu aberto bom: sol e vento aceleram
+                weather_mul = 1.0f;
+                if (env.sunny_day) weather_mul *= 1.35f; // C/D sol
+                if (env.wind_speed > 0.30f) weather_mul *= 1.15f;
+            }
+        }
+        const float dry = (params.secar * brake * (1.0f + heat * params.secar_por_calor) * weather_mul)
             + std::max(0.0f, Finite(env.shelter_dry, 0.0f));
         return std::clamp(prev - dry * dt, 0.0f, 1.0f);
     }

@@ -23,6 +23,7 @@
 #define LW_GLOB_LEDGER_WEAPON_LEFT 0x852
 #define LW_GLOB_LEDGER_BOW 0x853
 #define LW_GLOB_LEDGER_SPEED_REFRESH 0x854
+#define LW_GLOB_LEDGER_STAMINA 0x886
 #define LW_GLOB_VERSION 0x882
 
 // CSF (Fase 8, D138): o plugin e os perks. So existe se o plugin CSF estiver carregado.

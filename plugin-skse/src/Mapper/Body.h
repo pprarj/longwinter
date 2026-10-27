@@ -25,6 +25,9 @@ namespace Longwinter::Mapper
         float rain_block = 0.0f;
         float snow_block = 0.0f;
         float shelter_dry = 0.0f;
+        bool is_interior = false;
+        bool sunny_day = false;
+        float wind_speed = 0.0f; // 0..1 weather wind
     };
 
     // Um passo da umidade [0,1]. Nadar encharca na hora; chuva e neve molham

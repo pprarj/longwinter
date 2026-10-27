@@ -232,6 +232,13 @@ namespace Longwinter::Runtime
             const float hour = calendar->GetHour();
             out.game_hour = std::isfinite(hour) ? std::fmod(std::fmax(hour, 0.0f), 24.0f) : 12.0f;
         }
+        // Y do mundo para agua geografica: Dawnstar/Winterhold sao +40k/+60k, Falkreath -15k
+        if (auto* data = cell->GetCoordinates()) {
+            out.world_y = data->worldY;
+        } else if (RE::TESWorldSpace* ws = cell->GetRuntimeData().worldSpace) {
+            // interior ou celula sem XCLC - deixa 0 (sul)
+            (void)ws;
+        }
     }
 
     void Reader::ReadClothing(RE::Actor* actor, std::vector<Mapper::ClothingPiece>& out)

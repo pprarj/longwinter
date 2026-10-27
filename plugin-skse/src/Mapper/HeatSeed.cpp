@@ -22,7 +22,7 @@ namespace Longwinter::Mapper
         constexpr std::string_view kSkyrim = "Skyrim.esm";
 
         constexpr std::array kSeed{
-            // --- Large (26) ---
+            // --- Large (26+1 alias: forja alta como fogueira para secagem D) ---
             HeatSeedEntry{ 0x051577, kSkyrim, HeatTier::Large, "GiantCampfire01Burning" },
             HeatSeedEntry{ 0x0F597F, kSkyrim, HeatTier::Large, "GiantCampfire01BurningDirt01" },
             HeatSeedEntry{ 0x0F6304, kSkyrim, HeatTier::Large, "GiantCampfire01BurningDirt02Blank" },

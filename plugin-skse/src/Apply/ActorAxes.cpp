@@ -33,6 +33,8 @@ namespace Longwinter::Apply
                 return c.frostbite_health_penalty;
             case Axis::Magicka:
                 return c.magicka_regen_penalty;
+            case Axis::Stamina:
+                return c.stamina_regen_penalty;
             case Axis::Speed:
                 {
                     // D133: volume e lentidao termica no MESMO eixo, multiplicativa.
@@ -57,6 +59,7 @@ namespace Longwinter::Apply
             switch (axis) {
             case Axis::Health:
             case Axis::Magicka:
+            case Axis::Stamina:
             case Axis::Speed:
                 return std::max(0.0f, Finite(reading.base));
             case Axis::WeaponRight:
@@ -77,6 +80,8 @@ namespace Longwinter::Apply
             return "health";
         case Axis::Magicka:
             return "magicka";
+        case Axis::Stamina:
+            return "stamina";
         case Axis::Speed:
             return "speed";
         case Axis::WeaponRight:

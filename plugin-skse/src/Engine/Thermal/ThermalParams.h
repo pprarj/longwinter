@@ -13,8 +13,8 @@ namespace Longwinter::Engine::Thermal
     {
         // --- Da tabela da Fase 1 ("Os padroes, e de onde saem") ---
 
-        // esfriar do conforto a hipotermia leva cerca de 8 min de jogo exposto
-        float taxa_esfriar = 0.015f;
+        // esfriar do conforto a hipotermia ~5 min exposto; P1 acelerado norte letal
+        float taxa_esfriar = 0.022f;
 
         // perto de uma fogueira, sair da hipotermia em cerca de 3 min
         float taxa_aquecer = 0.035f;
@@ -28,8 +28,8 @@ namespace Longwinter::Engine::Thermal
         // cost nothing; an evening of levelling Smithing does.
         float taxa_calor = 0.019f;
 
-        // molhado no frio agrava cerca de um terco
-        float agravo_molhado = 0.35f;
+        // molhado no frio agrava ~55% (P1 - agua gelida letal)
+        float agravo_molhado = 0.55f;
 
         // roupa encharcada perde metade do isolamento (N-3)
         float perda_por_molhado = 0.50f;

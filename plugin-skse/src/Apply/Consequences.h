@@ -57,6 +57,7 @@ namespace Longwinter::Apply
         // Continuas - o runtime as segura enquanto valerem, pelo ledger.
         float frostbite_health_penalty = 0.0f; // fracao da vida maxima, [0, 1]
         float magicka_regen_penalty = 0.0f;    // fracao da regeneracao removida, [0, 1]
+        float stamina_regen_penalty = 0.0f;    // fracao da regeneracao de stamina removida, [0, 1]
         float cast_time_offset = 0.0f;         // segundos somados a carga, >= 0
         Engine::Thermal::VolumePenalty volume; // os tres eixos, e so eles
         float thermal_slowness = 0.0f;         // D133: lentidao por estagio [0,1], compoe multiplicativa com volume no Speed

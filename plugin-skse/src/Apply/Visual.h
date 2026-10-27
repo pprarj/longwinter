@@ -68,7 +68,10 @@ namespace Longwinter::Apply
     struct VisualParams
     {
         // --- The stage message (the HUD notification, top left) ---
-        bool mensagem_ligada = false;
+        // Core HUD (D116/D142): sempre ligado por padrao. O jogador desliga
+        // descomentando bMensagem=0 no .ini se quiser. Termometro (D142) continua
+        // opcional em [Thermometer] bThermometerEnabled=0.
+        bool mensagem_ligada = true;
         // Color markup around the text: blue on the cold side, orange on the
         // hot. The notification field is said to take HTML font tags; nobody
         // in this project has seen it render, so it is a switch of its own -
@@ -88,7 +91,8 @@ namespace Longwinter::Apply
 
         // --- The screen tint (an image space modifier held while the stage
         // lasts) ---
-        bool tela_ligada = false;
+        // Core HUD (D116): sempre ligado por padrao.
+        bool tela_ligada = true;
         // Strength of the tint in the three deep stages of each side:
         // Freezing/Overheated, Hypothermia/Exhaustion, Death/Fainting.
         float tela_forca_1 = 0.33f;
@@ -100,18 +104,25 @@ namespace Longwinter::Apply
         FormRef tela_calor{ "Skyrim.esm", 0x0B3466 }; // BFXFireImod, warm orange
 
         // --- The camera shake, in the two deepest stages of each side ---
-        bool tremor_ligado = false;
+        // Core HUD (D116): sempre ligado por padrao.
+        bool tremor_ligado = true;
         float tremor_forca = 0.2f;
         float tremor_duracao_segundos = 1.5f;
         float tremor_intervalo_segundos = 15.0f;
 
         // --- The fade when you faint from heat ---
-        bool desmaio_fade = false;
+        // Core HUD (D116): sempre ligado por padrao.
+        bool desmaio_fade = true;
         FormRef desmaio_imod{ "Skyrim.esm", 0x0F756D }; // FadeToBlackImod, 3 s, animated
 
         // --- The drinking animation on the cold drink ---
         bool beber_ligado = false;
         FormRef beber_idle{ "Skyrim.esm", 0x0D33B0 }; // IdleDrinkPotion
+
+        // --- The temperature bar (D131 route A, D132, D144) ---
+        // Drawn by the DLL over the frame. Off: the Present hook is never
+        // installed - the way out for a conflict with a render mod.
+        bool barra_ligada = true;
 
         bool operator==(const VisualParams&) const = default;
     };

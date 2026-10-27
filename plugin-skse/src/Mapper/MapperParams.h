@@ -138,6 +138,7 @@ namespace Longwinter::Mapper
         float atividade_nadar = 2.0f;
 
         // --- Fontes de calor: saida na distancia zero, por faixa ---
+        // Smelter/Forja: calor alto (forja funde metal, mais que lenha) -> Large 60
         float calor_grande = 60.0f;
         float calor_medio = 40.0f;
         float calor_pequeno = 25.0f;
@@ -264,6 +265,16 @@ namespace Longwinter::Mapper
         // 20 a mage skips the camping system - weight, inventory, materials -
         // entirely, and it is calibrated in game.
         float magia_conforto_maior = 8.0f;
+
+        // --- Agua (geografia, nao flat) ---
+        // Frostfall paridade: Ilinalta ~0 nao congela, norte congela em segundos.
+        // agua = agua_base + region_share * agua_amplitude_neve + SeaColdFloor(worldY),
+        // aplicada so quando nadando, como piso frio ao ambiente (D015/CellClimate).
+        // 0.05 Ilinalta -> -11.5 ; 0.60 Dawnstar -> -50 -15(geo) ; 0.99 Winterhold -> -77 -25(geo)
+        // Y norte adiciona ate -25 em Winterhold mesmo se region_share mentir (shipwreck).
+        // com wetness 0.55 o alvo vira -18 / -100 / -130 -> norte Morte <60s
+        float agua_base = -12.0f;
+        float agua_amplitude_neve = -70.0f; // 0.99 -> -77.3
 
         // --- Tique ---
         float tique_segundos = 3.0f;

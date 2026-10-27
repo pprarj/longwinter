@@ -35,6 +35,8 @@ namespace Longwinter::Runtime::Consequences
                 return RE::ActorValue::kHealth;
             case Axis::Magicka:
                 return RE::ActorValue::kMagickaRateMult;
+            case Axis::Stamina:
+                return RE::ActorValue::kStaminaRateMult;
             case Axis::Speed:
                 return RE::ActorValue::kSpeedMult;
             case Axis::WeaponRight:
@@ -51,6 +53,7 @@ namespace Longwinter::Runtime::Consequences
         constexpr std::array<std::uint32_t, kAxisCount> kLedgerGlobals = {
             LW_GLOB_LEDGER_HEALTH,
             LW_GLOB_LEDGER_MAGICKA,
+            LW_GLOB_LEDGER_STAMINA,
             LW_GLOB_LEDGER_SPEED,
             LW_GLOB_LEDGER_WEAPON_RIGHT,
             LW_GLOB_LEDGER_WEAPON_LEFT,

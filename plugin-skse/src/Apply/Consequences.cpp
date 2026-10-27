@@ -103,8 +103,10 @@ namespace Longwinter::Apply
         }
 
         if (body_temp < 0.0f) {
-            const float depth = Ramp(-body_temp, params.magicka_frio_inicio, params.magicka_frio_pleno);
-            out.magicka_regen_penalty = Clamp01(depth * params.magicka_frio_maximo * dano);
+            const float depth_m = Ramp(-body_temp, params.magicka_frio_inicio, params.magicka_frio_pleno);
+            out.magicka_regen_penalty = Clamp01(depth_m * params.magicka_frio_maximo * dano);
+            const float depth_s = Ramp(-body_temp, params.stamina_frio_inicio, params.stamina_frio_pleno);
+            out.stamina_regen_penalty = Clamp01(depth_s * params.stamina_frio_maximo * dano);
         }
 
         // O Basico ignora o calor por inteiro - conjuracao inclusive.

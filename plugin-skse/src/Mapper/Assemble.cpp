@@ -40,6 +40,26 @@ namespace Longwinter::Mapper
         in.ambient_temp = out.sheltered.ambient_temp;
         in.wind_raw = out.sheltered.wind_raw;
 
+        // Agua + costa: margem molhada NAO cura (afterglow) + costa fria espalha.
+        {
+            const float region_share_geo = harvest.cell.has_region_weather ? harvest.cell.region_snow_share
+                : harvest.cell.has_climate_weather                           ? harvest.cell.climate_snow_share
+                                                                              : 0.0f;
+            const float agua_floor = mapper.agua_base + region_share_geo * mapper.agua_amplitude_neve + SeaColdFloor(harvest.cell.world_y);
+            if (harvest.activity.swimming) {
+                in.ambient_temp = std::min(in.ambient_temp, agua_floor);
+                in.wind_raw = 0.0f;
+            } else if (state.wetness >= 0.50f && harvest.near_water) {
+                in.ambient_temp = std::min(in.ambient_temp, agua_floor);
+            }
+            if (!harvest.cell.interior) {
+                const float coast_spread = SeaColdFloor(harvest.cell.world_y) * 0.50f;
+                if (coast_spread < -8.0f && in.ambient_temp > coast_spread) {
+                    in.ambient_temp = coast_spread;
+                }
+            }
+        }
+
         // --- Roupa + perks de sobrevivencia (Fase 8, D136) ---
         out.clothing = MapClothing(harvest.clothing, mapper);
         // O custo nao toca volume (G4/Q33) - repassado pela rua errada seria o
@@ -87,6 +107,7 @@ namespace Longwinter::Mapper
         in.prev_body_temp = state.body_temp;
         in.prev_exposure_debt = state.exposure_debt;
         in.prev_frostbite_marker = state.frostbite_marker;
+        in.is_swimming = harvest.activity.swimming;
         in.delta_seconds = dt;
 
         return out;

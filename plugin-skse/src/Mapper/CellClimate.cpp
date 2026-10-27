@@ -212,6 +212,14 @@ namespace Longwinter::Mapper
         if (night) {
             ambient += params.noite;
         }
+        // Fronteira: snow mata, rain fria letal (Frostfall shipwreck: antes de sair do barco ja congela)
+        if (cell.weather_snow && ambient > -55.0f) {
+            ambient = -55.0f;
+            if (snow_share >= 0.45f) ambient = std::min(ambient, -75.0f);
+        }
+        if (cell.weather_rain && ambient > -28.0f) {
+            ambient = -28.0f;
+        }
         // O mesmo ramo que escolheu `tempo_agradavel` acima: neve e chuva
         // vencem o flag de agradavel.
         out.sunny_day = !cell.weather_snow && !cell.weather_rain && cell.weather_pleasant && !night;
@@ -241,6 +249,15 @@ namespace Longwinter::Mapper
         const float keep = std::pow(std::clamp(1.0f - params.celula_relaxamento_por_segundo, 0.0f, 1.0f), dt);
         it->second = target + (it->second - target) * keep;
         return it->second;
+    }
+
+    float SeaColdFloor(float world_y)
+    {
+        // Mar do norte SEMPRE congela, sul nunca. Additive ao share: Dawnstar 40k ~-34, Winterhold 60k ~-52.
+        if (!std::isfinite(world_y)) return 0.0f;
+        if (world_y < 0.0f) return 0.0f;
+        if (world_y > 60000.0f) return -52.0f;
+        return -52.0f * (world_y / 60000.0f);
     }
 
     const char* ToString(CellSource source)

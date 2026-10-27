@@ -28,3 +28,4 @@ CMakeSettings.json
 # Editor and tool leftovers
 *.bak
 *.bak[0-9]*
+build-noite/

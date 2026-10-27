@@ -39,7 +39,9 @@ namespace Longwinter::Apply
         // sexto: visivel na barra, sem virar sentenca.
         float congelamento_penalidade_vida = 0.15f;
 
-        // --- Frio -> regeneracao de magicka (Q37) ---
+        // --- Frio -> regeneracao de magicka + stamina (Q37 + Frostfall paridade) ---
+        // Frostfall Hypothermia Spell 2..5: -10/-25/-50/-75% em Health/Magicka/Stamina Regen.
+        // Nosso eixo StaminaRateMult espelha magicka: mesma rampa 25..90, mesmo dano escalado.
 
         // A penalidade comeca na borda da banda de conforto do modelo (25) e
         // fica plena no limiar da Morte (90), linear entre os dois.
@@ -48,6 +50,10 @@ namespace Longwinter::Apply
         // Fracao da regeneracao removida no pleno. Metade: sentido em
         // combate, sem desligar o mago.
         float magicka_frio_maximo = 0.5f;
+
+        float stamina_frio_inicio = 25.0f;
+        float stamina_frio_pleno = 90.0f;
+        float stamina_frio_maximo = 0.5f;
 
         // --- Calor -> tempo de conjuracao, offset ABSOLUTO (Q37) ---
 

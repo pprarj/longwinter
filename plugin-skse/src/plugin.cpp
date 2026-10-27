@@ -99,6 +99,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
         return true;
     }
     Longwinter::Runtime::Tick::Install();
+    // The HUD bar installs from the tick, once the .ini says bBarra (D144).
 
     return true;
 }

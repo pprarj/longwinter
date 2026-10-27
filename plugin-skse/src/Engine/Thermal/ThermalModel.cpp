@@ -208,30 +208,37 @@ namespace Longwinter::Engine::Thermal
 
         float t_alvo = ClothedTarget(env, isolamento_efetivo, params) + input.activity;
 
-        // --- A umidade agrava o ALVO frio, nao o acumulador (Q25) ---
-        // Aplicado ao T_corpo acumulado, o ganho se compunha a cada tique e
-        // divergia para -100 mesmo com alvo em conforto. No alvo, que se
-        // recalcula das entradas e nunca realimenta,
-        // a inercia converge por construcao - a estabilidade e da forma, nao
-        // do valor de AgravoMolhado.
+        // A umidade agrava o alvo frio (Q25) - nunca no acumulador.
         if (t_alvo < 0.0f) {
             t_alvo *= (1.0f + input.wetness * params.agravo_molhado);
+        }
+
+        // Choque de agua gelida - Frostfall ColdWaterEffect 40/60/80 + frigid timer 30s:
+        // ao entrar na agua fria o alvo cai instantaneo, espelho do hit que no
+        // Frostfall te deixa congelando antes de sair do barco (shipwreck 22s desmaio).
+        // Nao copia valores/nomes: -18 aqui equivale a empurrar o alvo para perto
+        // de -100 quando agua<-15 e molhado, suficiente para 22s->Hipotermia.
+        if (input.is_swimming && input.wetness >= 0.50f && t_alvo < -15.0f) {
+            t_alvo -= 22.0f;
         }
 
         // --- Passo 3: a inercia (Q28) - tres taxas ---
         // Cooling has one rate. Warming has two, and they split by where the
         // body IS, not by where it is heading: below the comfort band it is
         // recovering from the cold (taxa_aquecer); from the band's lower edge
-        // up it is heating past comfort (taxa_calor). Splitting by direction
-        // alone would slow the way out of a blizzard down to the pace of a
-        // forge, since climbing from -40 toward 0 is also "warming".
+        // up it is heating past comfort (taxa_calor).
         const bool esfriando = t_alvo < input.prev_body_temp;
+        const bool agua_gelida = input.wetness >= 0.50f && t_alvo < -35.0f && esfriando;
+        const bool frigid_swim = input.is_swimming && input.wetness >= 0.90f && input.ambient_temp < -15.0f && esfriando;
+        const bool frigid_margin = !input.is_swimming && input.wetness >= 0.90f && input.ambient_temp < -15.0f && esfriando && t_alvo < -35.0f;
+        const bool frigid = frigid_swim || frigid_margin;
+        const float taxa_esfriar_ef = frigid ? params.taxa_esfriar * 6.0f : (agua_gelida ? params.taxa_esfriar * 3.0f : params.taxa_esfriar);
         // DifficultyTable.h: o numero da tabela escala a INERCIA
         // (resistencia a mudar), entao a taxa efetiva e o INVERSO dele.
         const float fator_tempo = input.delta_seconds / params.tique_segundos;
 
         float body_temp = esfriando
-            ? Approach(input.prev_body_temp, t_alvo, params.taxa_esfriar / mult.inercia, fator_tempo)
+            ? Approach(input.prev_body_temp, t_alvo, taxa_esfriar_ef / mult.inercia, fator_tempo)
             : WarmAcrossComfortEdge(input.prev_body_temp, t_alvo, params.taxa_aquecer / mult.inercia,
                   params.taxa_calor / mult.inercia, fator_tempo);
 

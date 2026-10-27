@@ -3,10 +3,12 @@
 #include "Engine/Thermal/StageTable.h"
 #include "Engine/Thermal/ThermalModel.h"
 #include "Mapper/Assemble.h"
+#include "Mapper/CellClimate.h"
 #include "Mapper/Dump.h"
 #include "Runtime/Camp.h"
 #include "Runtime/Config.h"
 #include "Runtime/Consequences.h"
+#include "Runtime/Hud.h"
 #include "Runtime/Magic.h"
 #include "Runtime/Npcs.h"
 #include "Runtime/Reader.h"
@@ -15,6 +17,9 @@
 
 #include <chrono>
 #include <cmath>
+
+#define NOMINMAX
+#include <Windows.h>
 
 namespace Longwinter::Runtime::Tick
 {
@@ -39,6 +44,9 @@ namespace Longwinter::Runtime::Tick
             static State state;
             return state;
         }
+
+        void TryRegisterInputSink();
+        bool PollNPressed();
 
         // O menu de ferraria (forja, curtume, alquimia, encantamento) nao pausa
         // o jogo pelo header da CommonLib; o despejo diz se o tique rodou com
@@ -152,8 +160,15 @@ namespace Longwinter::Runtime::Tick
             }
             state.last_stage = output.stage;
             // What the player sees of it: the message on a change, the tint
-            // and the shake while the stage lasts.
+            // and the shake while the stage lasts. The bar (D132) is on by
+            // default; [Visual] bBarra = 0 never installs its hook (D144).
             Visual::OnTick(player, output, delta_seconds);
+            if (Config::Get().Visual().barra_ligada) {
+                Hud::Install();
+                Hud::Update(output.body_temp, assembled.input.wetness);
+            } else {
+                Hud::Reset();
+            }
 
             if (harvest.cell.cell_id != state.last_cell) {
                 spdlog::info("CELL {:08X} -> {:08X} interior={:d} source={} ambient={:.2f} wind={:.2f} region_share={:.3f} climate_share={:.3f}",
@@ -182,12 +197,40 @@ namespace Longwinter::Runtime::Tick
             }
         }
 
+        void DebugNotify(RE::PlayerCharacter* player)
+        {
+            if (!player) return;
+            auto* ui = RE::UI::GetSingleton();
+            if (ui && ui->GameIsPaused()) return;
+            auto& state = S();
+            const Mapper::Harvest h = Reader::Get().Harvest(player, Config::Get().Mapper());
+            // Assemble sem avancar estado: so para derivar TICK campos
+            Mapper::CellTemperatureState tmp = state.cells;
+            const auto a = Mapper::Assemble(h, state.player, tmp, Config::Get().Mapper().tique_segundos, Config::Get().Mapper(), Config::Get().Thermal());
+            const auto out = Engine::Thermal::Tick(a.input, Config::Get().Thermal());
+            const auto settled = Mapper::ProjectSettled(a.input, out, Config::Get().Thermal());
+            const char* wname = h.cell.weather_pleasant ? "Pleasant" : h.cell.weather_snow ? "Snow" : h.cell.weather_rain ? "Rain" : "Other";
+            const float sea = Mapper::SeaColdFloor(h.cell.world_y);
+            std::string msg = std::format("LW N | {} Y{:.0f} share{:.2f} {} w{:.2f} | Lugar{:.1f} Vento{:.1f} Agua{:.1f} | T{:.1f} wet{:.2f} -> assenta{:.1f} {} | heat:{}",
+                std::string(wname), h.cell.world_y, h.cell.has_region_weather ? h.cell.region_snow_share : -1.0f,
+                h.cell.interior ? "INT" : "EXT", h.cell.weather_wind_speed,
+                a.cell.ambient_temp, a.cell.wind_raw, h.is_swimming ? (Config::Get().Mapper().agua_base + (h.cell.has_region_weather?h.cell.region_snow_share:0)*Config::Get().Mapper().agua_amplitude_neve + sea) : 0.0f,
+                out.body_temp, a.input.wetness, settled.body_temp, Mapper::ToString(settled.stage),
+                a.input.heat_sources.size());
+            RE::SendHUDMessage::ShowHUDMessage(msg.c_str());
+            spdlog::info("DEBUG N {} cell={:08X} Y={:.0f} share={:.3f} weather={} wind={:.3f} interior={:d} ambient={:.2f} wind_raw={:.2f} sea={:.1f} body={:.2f} wet={:.3f} assenta={:.2f} {} heat={} swimming={:d}",
+                msg, h.cell.cell_id, h.cell.world_y,
+                h.cell.has_region_weather ? h.cell.region_snow_share : -1.0f, wname, h.cell.weather_wind_speed, h.cell.interior,
+                a.cell.ambient_temp, a.cell.wind_raw, sea, out.body_temp, a.input.wetness, settled.body_temp, Mapper::ToString(settled.stage), a.input.heat_sources.size(), h.is_swimming);
+        }
+
         void OnPlayerUpdate(RE::PlayerCharacter* player, float frame_delta)
         {
             auto& state = S();
             if (!state.armed || !player) {
                 return;
             }
+            TryRegisterInputSink();
             auto* ui = RE::UI::GetSingleton();
             if (ui && ui->GameIsPaused()) {
                 return; // pausado nao conta tempo
@@ -197,6 +240,22 @@ namespace Longwinter::Runtime::Tick
             }
             if (!player->GetParentCell()) {
                 return; // em carga
+            }
+
+            // Polling fallback N: debounce 500ms
+            {
+                static bool was_down = false;
+                static auto last_fire = std::chrono::steady_clock::now() - std::chrono::seconds(2);
+                bool down = PollNPressed();
+                if (down && !was_down) {
+                    auto now = std::chrono::steady_clock::now();
+                    if (std::chrono::duration_cast<std::chrono::milliseconds>(now - last_fire).count() > 500) {
+                        spdlog::info("DEBUG N poll pressed");
+                        DebugNotify(player);
+                        last_fire = now;
+                    }
+                }
+                was_down = down;
             }
 
             state.accumulated += frame_delta;
@@ -219,6 +278,47 @@ namespace Longwinter::Runtime::Tick
 
             static inline REL::Relocation<decltype(thunk)> func;
         };
+
+        struct InputSink : RE::BSTEventSink<RE::InputEvent*>
+        {
+            RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* a_event, RE::BSTEventSource<RE::InputEvent*>*) override
+            {
+                if (!a_event || !*a_event) return RE::BSEventNotifyControl::kContinue;
+                for (auto* e = *a_event; e; e = e->next) {
+                    if (e->eventType != RE::INPUT_EVENT_TYPE::kButton) continue;
+                    auto* btn = e->AsButtonEvent();
+                    if (!btn) continue;
+                    // N no teclado: DirectInput 0x31 = 49. Reage no pressionar inicial, nao no soltar.
+                    if (btn->device != RE::INPUT_DEVICE::kKeyboard) continue;
+                    if (btn->idCode != 0x31) continue;
+                    if (!btn->IsPressed() || !btn->IsDown()) continue;
+                    spdlog::info("DEBUG N key pressed (idCode=0x31)");
+                    if (auto* player = RE::PlayerCharacter::GetSingleton()) {
+                        DebugNotify(player);
+                    }
+                    return RE::BSEventNotifyControl::kContinue;
+                }
+                return RE::BSEventNotifyControl::kContinue;
+            }
+        } g_inputSink;
+        bool g_sinkRegistered = false;
+
+        void TryRegisterInputSink()
+        {
+            if (g_sinkRegistered) return;
+            if (auto* mgr = RE::BSInputDeviceManager::GetSingleton()) {
+                mgr->AddEventSink(&g_inputSink);
+                g_sinkRegistered = true;
+                spdlog::info("Tick: InputSink N registrado (try).");
+            } else {
+                spdlog::warn("Tick: BSInputDeviceManager ainda nulo (try).");
+            }
+        }
+
+        bool PollNPressed()
+        {
+            return (GetAsyncKeyState(0x4E) & 0x8000) != 0;
+        }
     }
 
     void Install()
@@ -228,6 +328,12 @@ namespace Longwinter::Runtime::Tick
         REL::Relocation<std::uintptr_t> vtable{ RE::VTABLE_PlayerCharacter[0] };
         PlayerUpdateHook::func = vtable.write_vfunc(0xAD, PlayerUpdateHook::thunk);
         spdlog::info("Tick: hooked PlayerCharacter::Update (vfunc 0xAD).");
+        TryRegisterInputSink();
+    }
+
+    void EnsureInputSink()
+    {
+        TryRegisterInputSink();
     }
 
     void Reset(const char* reason, bool new_game)
@@ -252,6 +358,7 @@ namespace Longwinter::Runtime::Tick
         Magic::Reset();
         Npcs::Reset();
         Visual::Reset(reason);
+        Hud::Reset();
         Config::Get().ReloadIfChanged();
         state.armed = true;
         spdlog::info("Tick: state reset ({}), armed.", reason);

@@ -71,6 +71,8 @@ namespace Longwinter::Mapper
             { "Roupa", "fPesoCabeca", &MP::peso_cabeca },
             { "Roupa", "fPesoMaos", &MP::peso_maos },
             { "Roupa", "fPesoPes", &MP::peso_pes },
+            { "Agua", "fAguaBase", &MP::agua_base },
+            { "Agua", "fAguaAmplitudeNeve", &MP::agua_amplitude_neve },
             { "Celula", "fInteriorHabitado", &MP::interior_habitado },
             { "Celula", "fInteriorBrando", &MP::interior_brando },
             { "Celula", "fInteriorFrio", &MP::interior_frio },
@@ -173,6 +175,9 @@ namespace Longwinter::Mapper
             { "Consequencias", "fMagickaFrioInicio", nullptr, nullptr, nullptr, &CP::magicka_frio_inicio },
             { "Consequencias", "fMagickaFrioPleno", nullptr, nullptr, nullptr, &CP::magicka_frio_pleno },
             { "Consequencias", "fMagickaFrioMaximo", nullptr, nullptr, nullptr, &CP::magicka_frio_maximo },
+            { "Consequencias", "fStaminaFrioInicio", nullptr, nullptr, nullptr, &CP::stamina_frio_inicio },
+            { "Consequencias", "fStaminaFrioPleno", nullptr, nullptr, nullptr, &CP::stamina_frio_pleno },
+            { "Consequencias", "fStaminaFrioMaximo", nullptr, nullptr, nullptr, &CP::stamina_frio_maximo },
             { "Consequencias", "fConjuracaoCalorInicio", nullptr, nullptr, nullptr, &CP::conjuracao_calor_inicio },
             { "Consequencias", "fConjuracaoCalorPleno", nullptr, nullptr, nullptr, &CP::conjuracao_calor_pleno },
             { "Consequencias", "fConjuracaoCalorMaximo", nullptr, nullptr, nullptr, &CP::conjuracao_calor_maximo_segundos },
@@ -402,6 +407,7 @@ namespace Longwinter::Mapper
         apply_bool("Visual", "bTremor", visual.tremor_ligado);
         apply_bool("Visual", "bDesmaioFade", visual.desmaio_fade);
         apply_bool("Visual", "bBeber", visual.beber_ligado);
+        apply_bool("Visual", "bBarra", visual.barra_ligada);
         apply_bool("CSF", "bLigado", mapper.csf_ligado);
         ApplyVisual(ini, visual, result);
         // Whole numbers in a range; anything else is rejected, not rounded.
