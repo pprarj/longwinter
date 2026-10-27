@@ -13,6 +13,7 @@
 #include "Mapper/Ini.h"
 #include "Mapper/MapperParams.h"
 
+#include <atomic>
 #include <filesystem>
 #include <string>
 
@@ -25,6 +26,12 @@ namespace Longwinter::Runtime
 
         // true se (re)carregou nesta chamada.
         bool ReloadIfChanged();
+
+        // Any thread: the next ReloadIfChanged reads the file even if its date
+        // did not move (the settings bridge just wrote it, D148).
+        void RequestReload() { _force.store(true); }
+
+        const std::filesystem::path& Path() const { return _path; }
 
         const Mapper::MapperParams& Mapper() const { return _mapper; }
         const Engine::Thermal::ThermalParams& Thermal() const { return _thermal; }
@@ -39,6 +46,7 @@ namespace Longwinter::Runtime
         std::filesystem::file_time_type _stamp{};
         bool _seen_file = false;
         bool _logged_missing = false;
+        std::atomic<bool> _force{ false };
         std::string _last_marca;
 
         Mapper::MapperParams _mapper;

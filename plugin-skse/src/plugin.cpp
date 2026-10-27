@@ -13,6 +13,7 @@
 #include "Runtime/Magic.h"
 #include "Runtime/Reader.h"
 #include "Runtime/Rest.h"
+#include "Runtime/Settings.h"
 #include "Runtime/Thermometer.h"
 #include "Runtime/Tick.h"
 #include "Version.h"
@@ -104,6 +105,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
     Longwinter::Runtime::Tick::Install();
     // The public contract v1 (D140 P6): the four getters of Longwinter.psc.
     Longwinter::Runtime::Contract::Register();
+    Longwinter::Runtime::Settings::Register();
     // The HUD bar installs from the tick, once the .ini says bBarra (D144).
 
     return true;

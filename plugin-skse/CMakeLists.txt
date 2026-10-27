@@ -32,7 +32,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(
     Longwinter
-    VERSION 0.2.16
+    VERSION 0.2.17
     LANGUAGES CXX
 )
 
@@ -102,6 +102,7 @@ add_library(LongwinterMapper STATIC
     src/Mapper/Body.cpp
     src/Mapper/HeatSeed.cpp
     src/Mapper/Ini.cpp
+    src/Mapper/IniWriter.cpp
     src/Mapper/Assemble.cpp
     src/Mapper/Dump.cpp
     src/Mapper/Camp.cpp
@@ -150,6 +151,7 @@ add_executable(LongwinterTests
     tests/test_mapper_worn_armor.cpp
     tests/test_mapper_contract.cpp
     tests/test_apply_thermometer.cpp
+    tests/test_mapper_ini_writer.cpp
     tests/test_apply_npc.cpp
     tests/test_apply_follower.cpp
     tests/test_apply_axes.cpp
@@ -164,6 +166,7 @@ target_link_libraries(LongwinterTests PRIVATE LongwinterMapper)
 # sync (every key it documents must apply without rejection).
 target_compile_definitions(LongwinterTests PRIVATE
     LW_INI_TEMPLATE="${CMAKE_CURRENT_SOURCE_DIR}/../SKSE/Plugins/Longwinter.ini"
+    LW_INI_REAL="${CMAKE_CURRENT_SOURCE_DIR}/tests/data/Longwinter-installed.ini"
 )
 target_compile_features(LongwinterTests PRIVATE cxx_std_23)
 
@@ -205,6 +208,7 @@ add_commonlibsse_plugin(
         src/Runtime/Hud.cpp
         src/Runtime/Reader.cpp
         src/Runtime/Rest.cpp
+        src/Runtime/Settings.cpp
         src/Runtime/Thermometer.cpp
         src/Runtime/Tick.cpp
         src/Runtime/Visual.cpp

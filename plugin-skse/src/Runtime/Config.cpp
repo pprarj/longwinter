@@ -26,8 +26,9 @@ namespace Longwinter::Runtime
             return false;
         }
 
+        const bool forced = _force.exchange(false);
         const auto stamp = std::filesystem::last_write_time(_path, ec);
-        if (ec || (_seen_file && stamp == _stamp)) {
+        if (ec || (_seen_file && stamp == _stamp && !forced)) {
             return false;
         }
 

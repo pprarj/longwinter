@@ -38,6 +38,9 @@ LICENSE           text eol=lf
 # compartilhado entre os projetos da serie.
 *.psc             text eol=crlf
 *.bat             text eol=crlf
+# The ini the game reads, and the real one the bench rewrites (tests/data,
+# D148): the writer keeps CRLF, and the bench checks it.
+*.ini             text eol=crlf
 
 # Binario - nunca converter, nunca tentar diff de texto
 *.esp             binary
