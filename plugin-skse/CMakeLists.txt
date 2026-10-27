@@ -32,7 +32,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(
     Longwinter
-    VERSION 0.2.17
+    VERSION 0.2.18
     LANGUAGES CXX
 )
 
@@ -103,6 +103,7 @@ add_library(LongwinterMapper STATIC
     src/Mapper/HeatSeed.cpp
     src/Mapper/Ini.cpp
     src/Mapper/IniWriter.cpp
+    src/Mapper/SettingsCatalog.cpp
     src/Mapper/Assemble.cpp
     src/Mapper/Dump.cpp
     src/Mapper/Camp.cpp
@@ -152,6 +153,7 @@ add_executable(LongwinterTests
     tests/test_mapper_contract.cpp
     tests/test_apply_thermometer.cpp
     tests/test_mapper_ini_writer.cpp
+    tests/test_mapper_settings_catalog.cpp
     tests/test_apply_npc.cpp
     tests/test_apply_follower.cpp
     tests/test_apply_axes.cpp
@@ -209,6 +211,7 @@ add_commonlibsse_plugin(
         src/Runtime/Reader.cpp
         src/Runtime/Rest.cpp
         src/Runtime/Settings.cpp
+        src/Runtime/SettingsPage.cpp
         src/Runtime/Thermometer.cpp
         src/Runtime/Tick.cpp
         src/Runtime/Visual.cpp
@@ -254,6 +257,11 @@ if(MSVC)
 endif()
 
 # Where the generated Version.h is found by #include "Version.h".
+# SKSE Menu Framework (D149): optional settings pages. Vendored consumer
+# header, resolved at run time - no import library (extern/SKSEMenuFramework/README.txt).
+target_include_directories(${PROJECT_NAME} PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/extern/SKSEMenuFramework"
+)
 target_include_directories(${PROJECT_NAME} PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}/generated"
 )
