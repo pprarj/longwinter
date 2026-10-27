@@ -9,6 +9,7 @@
 #include "Runtime/Camp.h"
 #include "Runtime/Config.h"
 #include "Runtime/Consequences.h"
+#include "Runtime/Contract.h"
 #include "Runtime/Magic.h"
 #include "Runtime/Reader.h"
 #include "Runtime/Rest.h"
@@ -99,6 +100,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
         return true;
     }
     Longwinter::Runtime::Tick::Install();
+    // The public contract v1 (D140 P6): the four getters of Longwinter.psc.
+    Longwinter::Runtime::Contract::Register();
     // The HUD bar installs from the tick, once the .ini says bBarra (D144).
 
     return true;

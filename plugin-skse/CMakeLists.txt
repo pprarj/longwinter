@@ -32,7 +32,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(
     Longwinter
-    VERSION 0.2.14
+    VERSION 0.2.15
     LANGUAGES CXX
 )
 
@@ -111,6 +111,7 @@ add_library(LongwinterMapper STATIC
     src/Mapper/ActorTier.cpp
     src/Mapper/ActorRoster.cpp
     src/Mapper/WornArmor.cpp
+    src/Mapper/Contract.cpp
 )
 target_compile_features(LongwinterMapper PUBLIC cxx_std_23)
 target_link_libraries(LongwinterMapper PUBLIC LongwinterEngine LongwinterApply)
@@ -146,6 +147,7 @@ add_executable(LongwinterTests
     tests/test_mapper_actor_tier.cpp
     tests/test_mapper_roster.cpp
     tests/test_mapper_worn_armor.cpp
+    tests/test_mapper_contract.cpp
     tests/test_apply_npc.cpp
     tests/test_apply_follower.cpp
     tests/test_apply_axes.cpp
@@ -195,6 +197,7 @@ add_commonlibsse_plugin(
         src/Runtime/Camp.cpp
         src/Runtime/Config.cpp
         src/Runtime/Consequences.cpp
+        src/Runtime/Contract.cpp
         src/Runtime/Magic.cpp
         src/Runtime/Npcs.cpp
         src/Runtime/Hud.cpp

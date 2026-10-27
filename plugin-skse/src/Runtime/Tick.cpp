@@ -8,6 +8,7 @@
 #include "Runtime/Camp.h"
 #include "Runtime/Config.h"
 #include "Runtime/Consequences.h"
+#include "Runtime/Contract.h"
 #include "Runtime/Hud.h"
 #include "Runtime/Magic.h"
 #include "Runtime/Npcs.h"
@@ -130,6 +131,10 @@ namespace Longwinter::Runtime::Tick
                 Engine::Thermal::ReconcileStageAcrossRelief(output, stage_before_relief);
             }
             state.player = Mapper::Advance(assembled.input, output);
+            // The public contract (D140 P6): the player first, the NPC pass
+            // below adds who it serves, the board commits after it.
+            Contract::BeginTick();
+            Contract::Stage(player->GetFormID(), Mapper::ContractReadingOf(output.body_temp, output.stage, assembled.shelter.grade));
             const std::string consequences = Consequences::Apply(player, assembled.input, output, delta_seconds);
 
             const auto end = std::chrono::steady_clock::now();
@@ -138,6 +143,7 @@ namespace Longwinter::Runtime::Tick
             // Everyone else near the player, after the player and outside the
             // player's own cost - the NPC pass logs its own.
             Npcs::Update(delta_seconds, state.ticks, state.cells);
+            Contract::CommitTick();
             state.cells.EndTick();
             ++state.ticks;
 
@@ -359,6 +365,7 @@ namespace Longwinter::Runtime::Tick
         Npcs::Reset();
         Visual::Reset(reason);
         Hud::Reset();
+        Contract::Reset();
         Config::Get().ReloadIfChanged();
         state.armed = true;
         spdlog::info("Tick: state reset ({}), armed.", reason);

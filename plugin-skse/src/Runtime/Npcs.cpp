@@ -10,6 +10,7 @@
 #include "Mapper/Dump.h"
 #include "Runtime/Config.h"
 #include "Runtime/Consequences.h"
+#include "Runtime/Contract.h"
 #include "Runtime/Reader.h"
 
 #include <chrono>
@@ -262,6 +263,7 @@ namespace Longwinter::Runtime::Npcs
             const Mapper::Assembled assembled = Mapper::Assemble(harvest, entry->state, cells, delta_seconds, mapper, thermal);
             const Engine::Thermal::ThermalOutput output = Engine::Thermal::Tick(assembled.input, tick_params);
             entry->state = Mapper::Advance(assembled.input, output);
+            Contract::Stage(actor->GetFormID(), Mapper::ContractReadingOf(output.body_temp, output.stage, assembled.shelter.grade));
 
             Apply::ConsequenceInput in;
             in.difficulty = assembled.input.difficulty;

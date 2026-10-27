@@ -104,7 +104,7 @@ Event OnPageReset(String a_page)
 	If a_page == "" || a_page == PAGE_GENERAL
 		SetCursorPosition(0)
 		AddHeaderOption("Longwinter")
-		_infoVersionHandle = AddTextOption("Version", "0.2.14 (" + Longwinter.GetVersion() + ")")
+		_infoVersionHandle = AddTextOption("Version", "0.2.15 (" + Longwinter.GetVersion() + ")")
 		_infoMessageHandle = AddTextOption("Status", "Running", OPTION_FLAG_DISABLED)
 		AddEmptyOption()
 		AddHeaderOption("General")
