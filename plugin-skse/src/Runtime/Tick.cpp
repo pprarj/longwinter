@@ -14,6 +14,7 @@
 #include "Runtime/Npcs.h"
 #include "Runtime/Reader.h"
 #include "Runtime/Rest.h"
+#include "Runtime/Thermometer.h"
 #include "Runtime/Visual.h"
 
 #include <chrono>
@@ -144,6 +145,8 @@ namespace Longwinter::Runtime::Tick
             // player's own cost - the NPC pass logs its own.
             Npcs::Update(delta_seconds, state.ticks, state.cells);
             Contract::CommitTick();
+            // The optional thermometer reads the board just committed (D147).
+            Thermometer::OnTick(delta_seconds);
             state.cells.EndTick();
             ++state.ticks;
 
@@ -366,6 +369,7 @@ namespace Longwinter::Runtime::Tick
         Visual::Reset(reason);
         Hud::Reset();
         Contract::Reset();
+        Thermometer::Reset(reason);
         Config::Get().ReloadIfChanged();
         state.armed = true;
         spdlog::info("Tick: state reset ({}), armed.", reason);

@@ -1,37 +1,28 @@
 #pragma once
 
 // Thermometer.h
-// Longwinter - Runtime (D142 B+C, Etapa E - esqueleto)
-// Widget termometro opcional (liga/desliga). Fonte P5-P8 D140:
-//   Longwinter.GetTemperature / GetStage / IsSheltered (0x882=212).
-// Sem ThermalInput novo, sem Value Modifier, sem malha nova.
-// B = Power portal  MGEF 0x884 + SPEL 0x885  (lw_plugin THERM_EFFECT/POWER)
-//     sink TESSpellCastEvent -> Format + SendHUDMessage 3 modelos:
-//       0=barra  1=numero  2=barra+numero  (on/off pelo jogador).
-// C = MCM Debug oraculo (LW_MCM.psc) lendo Longwinter.psc stubs.
-// Infra reusa SendHUDMessage / TESSpellCastEvent de Camp/Visual (D038).
-
-#include <cstdint>
-
-namespace RE
-{
-    class TESForm;
-    struct TESSpellCastEvent;
-}
+// Longwinter - Runtime (D142 B, D147)
+//
+// The optional thermometer, engine side. [Thermometer] bThermometerEnabled
+// gives the player the lesser power THERM_POWER (0x885 in
+// Longwinter_Core.esp) and takes it away when off. Casting it shows one HUD
+// line; bThermometerAlways also shows it from the tick, throttled. The
+// reading is the player's entry on the contract board the last tick
+// published (Runtime/Contract) - straight from the DLL, never through
+// Papyrus. What the line says and when is the pure Apply/Thermometer.
 
 namespace Longwinter::Runtime::Thermometer
 {
-    // Chamado em kPostLoadGame/kNewGame se faltar o Power (AddSpell poder).
-    void EnsurePower();
+    // kDataLoaded: resolves the power and registers the TESSpellCastEvent sink.
+    void Initialize();
 
-    // Sink TESSpellCastEvent: filtra formID == THERM_POWER (0x885) e
-    // despacha Format+SendHUDMessage via SKSE TaskInterface.
-    // Modelo de apresentacao lido de [Thermometer] bEnabled/iMode.
-    void OnSpellCast(const RE::TESSpellCastEvent* ev);
+    // Gives or takes the power to match the .ini. Runs from the first tick
+    // after a load or new game, and from any tick where the switch changed.
+    void EnsurePower(const char* reason);
 
-    // Chamado a cada tick se widget sempre-na-tela estiver ligado:
-    // formata e SendHUDMessage quando bEnabled && mode != off.
-    void OnTick(float deltaSeconds);
+    // Every tick, after the contract board commits. Off costs one compare.
+    void OnTick(float delta_seconds);
 
+    // A load or a new game: the throttle clears and the power is re-checked.
     void Reset(const char* reason);
 }

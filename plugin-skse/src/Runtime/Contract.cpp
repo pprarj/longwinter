@@ -26,10 +26,7 @@ namespace Longwinter::Runtime::Contract
             if (!a_target) {
                 return Mapper::kContractNeutral;
             }
-            const std::uint32_t id = a_target->GetFormID();
-            auto& boards = B();
-            std::scoped_lock guard(boards.lock);
-            return boards.published.Read(id);
+            return Read(a_target->GetFormID());
         }
 
         float GetTemperature(RE::StaticFunctionTag*, RE::Actor* a_target)
@@ -78,6 +75,13 @@ namespace Longwinter::Runtime::Contract
             return false;
         }
         return papyrus->Register(RegisterFunctions);
+    }
+
+    Mapper::ContractReading Read(std::uint32_t actor_id)
+    {
+        auto& boards = B();
+        std::scoped_lock guard(boards.lock);
+        return boards.published.Read(actor_id);
     }
 
     void BeginTick()

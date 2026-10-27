@@ -427,6 +427,21 @@ namespace Longwinter::Mapper
         apply_int("NPCs", "iTetoAtores", 0, 1000, consequences.npc_teto_atores);
         apply_int("NPCs", "iSeguidorBleedout", 0, 2, consequences.seguidor_bleedout);
         apply_int("NPCs", "iSeguidorRefresco", 0, 2, consequences.seguidor_refresco);
+        // [Thermometer] (D142 B, D147): off by default; the interval floor
+        // keeps the always-on line from flooding the HUD message queue.
+        apply_bool("Thermometer", "bThermometerEnabled", visual.termometro.ligado);
+        apply_bool("Thermometer", "bThermometerAlways", visual.termometro.sempre);
+        apply_bool("Thermometer", "bThermometerShowSheltered", visual.termometro.mostrar_abrigo);
+        apply_int("Thermometer", "iThermometerMode", 0, 2, visual.termometro.modo);
+        if (ini.Get("Thermometer", "fThermometerUpdateSec")) {
+            const auto value = ini.GetFloat("Thermometer", "fThermometerUpdateSec");
+            if (value && *value >= 1.0f && *value <= 600.0f) {
+                visual.termometro.intervalo = *value;
+                ++result.applied;
+            } else {
+                ++result.rejected;
+            }
+        }
         if (ini.Get("Debug", "iCustoACadaTiques")) {
             const auto value = ini.GetFloat("Debug", "iCustoACadaTiques");
             if (value && *value >= 1.0f) {

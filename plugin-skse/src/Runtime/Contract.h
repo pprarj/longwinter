@@ -27,6 +27,9 @@ namespace Longwinter::Runtime::Contract
     void Stage(std::uint32_t actor_id, const Mapper::ContractReading& reading);
     void CommitTick();
 
+    // The committed reading of one actor, from any thread (the thermometer).
+    Mapper::ContractReading Read(std::uint32_t actor_id);
+
     // A load or a new game: every actor reads neutral until the first tick.
     void Reset();
 }

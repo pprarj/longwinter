@@ -32,7 +32,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(
     Longwinter
-    VERSION 0.2.15
+    VERSION 0.2.16
     LANGUAGES CXX
 )
 
@@ -83,6 +83,7 @@ add_library(LongwinterApply STATIC
     src/Apply/NpcConsequences.cpp
     src/Apply/FollowerConsequences.cpp
     src/Apply/Visual.cpp
+    src/Apply/Thermometer.cpp
 )
 target_compile_features(LongwinterApply PUBLIC cxx_std_23)
 target_link_libraries(LongwinterApply PUBLIC LongwinterEngine)
@@ -148,6 +149,7 @@ add_executable(LongwinterTests
     tests/test_mapper_roster.cpp
     tests/test_mapper_worn_armor.cpp
     tests/test_mapper_contract.cpp
+    tests/test_apply_thermometer.cpp
     tests/test_apply_npc.cpp
     tests/test_apply_follower.cpp
     tests/test_apply_axes.cpp

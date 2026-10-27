@@ -1,35 +1,138 @@
 #include "Runtime/Thermometer.h"
 
-// Thermometer.cpp
-// D142 B+C - Power portal + widget 3 modelos (barra/numero/barra+numero).
-// Sink BSTEventSink<TESSpellCastEvent> filtra THERM_POWER 0x885 e
-// formata via Longwinter.GetTemperature / GetStage / IsSheltered
-// + SendHUDMessage (opcional sempre-na-tela por tick). Fonte P5-P8 D140.
+#include "Apply/Thermometer.h"
+#include "Mapper/CampPluginIds.inc"
+#include "Mapper/Contract.h"
+#include "Runtime/Config.h"
+#include "Runtime/Contract.h"
 
-#include "Runtime/Thermometer.h"
+#include <string>
 
 namespace Longwinter::Runtime::Thermometer
 {
-    void EnsurePower()
+    namespace
     {
-        // TODO D142 B: if (!player->HasSpell(thermPower)) AddSpell(thermPower);
+        // THERM_POWER in Dev/Python/lw_plugin.py (generated since Fase 10F A).
+        constexpr RE::FormID kThermPower = 0x885;
+
+        struct State
+        {
+            RE::SpellItem* power = nullptr;
+            bool power_given = false; // what EnsurePower last left on the player
+            bool power_known = false; // false until the first EnsurePower after a load
+            Apply::ThermometerClock clock;
+        };
+
+        State& S()
+        {
+            static State state;
+            return state;
+        }
+
+        std::string PlayerLine(const Apply::ThermometerParams& params)
+        {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            const Mapper::ContractReading reading =
+                player ? Contract::Read(player->GetFormID()) : Mapper::kContractNeutral;
+            return Apply::FormatThermometer(reading.temperature, static_cast<Engine::Thermal::Stage>(reading.stage),
+                reading.sheltered, params.modo, params.mostrar_abrigo);
+        }
+
+        // Same shape as the camp powers' sink (Camp.cpp): filter the player
+        // and the form, then leave the event dispatch through a task.
+        class CastSink final : public RE::BSTEventSink<RE::TESSpellCastEvent>
+        {
+        public:
+            static CastSink* GetSingleton()
+            {
+                static CastSink sink;
+                return &sink;
+            }
+
+            RE::BSEventNotifyControl ProcessEvent(const RE::TESSpellCastEvent* a_event,
+                RE::BSTEventSource<RE::TESSpellCastEvent>*) override
+            {
+                const auto* power = S().power;
+                if (!a_event || !power || !a_event->object || a_event->spell != power->GetFormID()) {
+                    return RE::BSEventNotifyControl::kContinue;
+                }
+                if (a_event->object.get() != RE::PlayerCharacter::GetSingleton()) {
+                    return RE::BSEventNotifyControl::kContinue;
+                }
+                if (const auto* tasks = SKSE::GetTaskInterface()) {
+                    tasks->AddTask([]() {
+                        const auto& params = Config::Get().Visual().termometro;
+                        if (!params.ligado) {
+                            return;
+                        }
+                        const std::string line = PlayerLine(params);
+                        RE::SendHUDMessage::ShowHUDMessage(line.c_str());
+                        spdlog::info("Thermometer: cast, mode {}, line \"{}\".", params.modo, line);
+                    });
+                }
+                return RE::BSEventNotifyControl::kContinue;
+            }
+        };
     }
 
-    void OnSpellCast(const RE::TESSpellCastEvent* /*ev*/)
+    void Initialize()
     {
-        // Filters THERM_POWER 0x885 (Longwinter_Core.esp) and formats:
-        // " -12.3 C (Congelando) [abrigado]" etc via SendHUDMessage.
-        // 3 models: 0 barra 1 numero 2 barra+numero; off nao custa.
-        // Wired to TESSpellCastEvent sink in a later tick wiring.
+        auto& state = S();
+        if (auto* handler = RE::TESDataHandler::GetSingleton()) {
+            state.power = handler->LookupForm<RE::SpellItem>(kThermPower, LW_CORE_PLUGIN_NAME);
+        }
+        if (!state.power) {
+            spdlog::warn("Thermometer: power {:03X} not found in {} - the thermometer stays off.", kThermPower,
+                LW_CORE_PLUGIN_NAME);
+            return;
+        }
+        if (auto* events = RE::ScriptEventSourceHolder::GetSingleton()) {
+            events->AddEventSink<RE::TESSpellCastEvent>(CastSink::GetSingleton());
+            spdlog::info("Thermometer: power resolved, TESSpellCastEvent sink registered.");
+        }
     }
 
-    void OnTick(float /*deltaSeconds*/)
+    void EnsurePower(const char* reason)
     {
-        // Optional always-on widget: throttled by fThermometerUpdateSec,
-        // respects bEnabled/iMode. Off path is zero cost.
+        auto& state = S();
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!state.power || !player) {
+            return;
+        }
+        const bool want = Config::Get().Visual().termometro.ligado;
+        const bool had = player->HasSpell(state.power);
+        if (want && !had) {
+            player->AddSpell(state.power);
+        } else if (!want && had) {
+            player->RemoveSpell(state.power);
+        }
+        state.power_given = want;
+        state.power_known = true;
+        if (want != had) {
+            spdlog::info("Thermometer: power {} ({}).", want ? "given" : "taken", reason);
+        }
     }
 
-    void Reset(const char* /*reason*/)
+    void OnTick(float delta_seconds)
     {
+        auto& state = S();
+        const auto& params = Config::Get().Visual().termometro;
+        if (!state.power_known || params.ligado != state.power_given) {
+            EnsurePower(state.power_known ? "ini changed" : "first tick");
+        }
+        if (!Apply::ThermometerTicks(params)) {
+            return;
+        }
+        const std::string line = PlayerLine(params);
+        if (state.clock.Step(params, delta_seconds, line)) {
+            RE::SendHUDMessage::ShowHUDMessage(line.c_str());
+        }
+    }
+
+    void Reset(const char*)
+    {
+        auto& state = S();
+        state.clock.Clear();
+        state.power_known = false;
     }
 }

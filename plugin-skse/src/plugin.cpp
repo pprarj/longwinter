@@ -13,6 +13,7 @@
 #include "Runtime/Magic.h"
 #include "Runtime/Reader.h"
 #include "Runtime/Rest.h"
+#include "Runtime/Thermometer.h"
 #include "Runtime/Tick.h"
 #include "Version.h"
 
@@ -59,6 +60,7 @@ namespace
             Longwinter::Runtime::Rest::Initialize();
             Longwinter::Runtime::Consequences::Initialize();
             Longwinter::Runtime::Magic::Initialize();
+            Longwinter::Runtime::Thermometer::Initialize();
             break;
         case SKSE::MessagingInterface::kPreLoadGame:
             Longwinter::Runtime::Tick::Disarm();

@@ -13,6 +13,7 @@
 // the .ini, and every switch is born OFF: an effect that never ran in game
 // does not run by default.
 
+#include "Apply/Thermometer.h"
 #include "Engine/Thermal/ThermalTypes.h"
 
 #include <array>
@@ -123,6 +124,9 @@ namespace Longwinter::Apply
         // Drawn by the DLL over the frame. Off: the Present hook is never
         // installed - the way out for a conflict with a render mod.
         bool barra_ligada = true;
+
+        // --- The optional thermometer (D142 B, D147), section [Thermometer] ---
+        ThermometerParams termometro;
 
         bool operator==(const VisualParams&) const = default;
     };
