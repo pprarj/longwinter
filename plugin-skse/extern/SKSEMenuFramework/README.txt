@@ -8,3 +8,10 @@ framework stays an optional dependency.
 
 sha256 4dca8c4ec8be278b87858bd7ce9094a36696dd89f44c1b860b2b9e1fcfb1cd78
 (the same file the Honest Work and Dwemer Logistics plugins vendor).
+
+LICENSE-LGPL-2.1.txt - the license text, verbatim: the Free Software
+Foundation's GNU LGPL version 2.1 (February 1999), sha256 20e50fe7aae3e563.
+Copied from the copy the GNU gettext runtime ships (COPYING.LIB); the text is
+the FSF's own and is the same for every project under this license. The
+release package carries it, with this note, because Longwinter.dll is built
+with this header compiled in.
