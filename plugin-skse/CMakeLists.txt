@@ -145,6 +145,7 @@ add_executable(LongwinterTests
     tests/test_mapper_perks.cpp
     tests/test_mapper_camp.cpp
     tests/test_mapper_camp_plan.cpp
+    tests/test_mapper_camp_site.cpp
     tests/test_rest.cpp
     tests/test_mapper_magic.cpp
     tests/test_mapper_magic_catalog.cpp

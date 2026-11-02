@@ -223,6 +223,40 @@ namespace Longwinter::Mapper
         float acampamento_estacao_passo_metros = 1.5f;
         float acampamento_sem_tenda_metros = 1.5f;
 
+        // --- Acampamento: o blueprint (Fase 10G, D154) ---
+        // O poder de montar mostra o acampamento inteiro como silhueta a
+        // frente do jogador, que acompanha, e so monta quando ele confirma.
+        // Desligado, o poder monta na hora, como antes da 10G.
+        bool blueprint_ligado = true;
+        // A silhueta fica a frente do jogador: o raio da tenda (ou a
+        // distancia sem tenda) mais isto. 2 m deixa o jogador fora da tenda
+        // e o acampamento inteiro no campo de visao.
+        float blueprint_distancia_metros = 2.0f;
+        // Um ponto alem disto do jogador e recusado. So o harness chega la -
+        // a silhueta do jogador fica sempre a distancia acima.
+        float blueprint_distancia_maxima_metros = 20.0f;
+        // A pegada de cada peca, em raio: a da tenda e o raio do grau
+        // ([Abrigo] f*RaioMetros); fogueira e estacao, estes. 0.6 m e o meio
+        // da fogueira vanilla (ObjectBounds ~80 u); 0.8 m, o de uma bancada.
+        float blueprint_pegada_fogueira_metros = 0.6f;
+        float blueprint_pegada_estacao_metros = 0.8f;
+        // Recusa se um canto da pegada fica mais inclinado que isto em
+        // relacao ao centro. 20 graus: a tenda vanilla posta no CK raramente
+        // passa de um declive desses sem afundar um lado.
+        float blueprint_inclinacao_maxima_graus = 20.0f;
+        // Recusa se algo (pedra, tronco, parede) fica mais que isto acima do
+        // chao dentro da pegada. 0.4 m deixa passar raiz e pedrisco.
+        float blueprint_obstaculo_metros = 0.4f;
+        // Quanto a silhueta gira por segundo com a tecla segurada.
+        float blueprint_giro_graus_por_segundo = 90.0f;
+        // Teclas, em codigo DirectInput (0 = sem tecla). E = 18 confirma;
+        // V = 47 e B = 48 giram; Backspace = 14 cancela. Sacar arma, abrir
+        // menu ou entrar em combate tambem cancelam.
+        int blueprint_tecla_confirmar = 18;
+        int blueprint_tecla_girar_esquerda = 47;
+        int blueprint_tecla_girar_direita = 48;
+        int blueprint_tecla_cancelar = 14;
+
         // --- Conforto e descanso ---
         // A fogueira vanilla soma isto ao conforto quando ha tenda nossa no
         // raio do acampamento. 3 = o mesmo que a panela: e o que se cozinha

@@ -20,6 +20,7 @@
 #include "Mapper/Camp.h"
 #include "Mapper/MapperParams.h"
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -170,6 +171,127 @@ namespace Longwinter::Mapper
     Placement PlaceBed(float heading, const Shelter& tent, const MapperParams& params);
     Placement PlaceCampfire(float heading, const Shelter& tent, const MapperParams& params);
     Placement PlaceStation(float heading, int index, const Shelter& tent, const MapperParams& params);
+
+    // The tent's footprint radius in meters (0 with no tent): the same
+    // radius the shelter uses, from the vanilla art's ObjectBounds.
+    float TentRadiusMeters(const Shelter& tent, const MapperParams& params);
+
+    // --- Fase 10G: the camp anchored at a point and an angle (D154) ---
+
+    // Where the camp goes: a world point in game units and the camp's heading
+    // (radians, the Skyrim convention of PlaceTent). The anchor at the
+    // player's position and heading is the mount of before 10G, offset for
+    // offset - the Place* above are the anchor at the origin.
+    struct SiteAnchor
+    {
+        float x = 0.0f;
+        float y = 0.0f;
+        float heading = 0.0f;
+    };
+
+    enum class LaidRole
+    {
+        Tent,
+        Campfire,
+        Station
+    };
+
+    const char* ToString(LaidRole role);
+
+    // One piece of a plan, laid out in the world: position in game units,
+    // angle, and the footprint radius the site check samples.
+    struct LaidPiece
+    {
+        LaidRole role = LaidRole::Tent;
+        int index = 0; // the station's index in MountPlan::stations; 0 otherwise
+        float x = 0.0f;
+        float y = 0.0f;
+        float angle_z = 0.0f;
+        float footprint_m = 0.0f;
+    };
+
+    // The whole plan (tent, campfire, stations, in that order) at `anchor`.
+    // The tent goes on the anchor; the rest offset from it as today.
+    std::vector<LaidPiece> LayoutCamp(const SiteAnchor& anchor, const MountPlan& plan, const MapperParams& params);
+
+    // The blueprint's anchor: ahead of the player along the player's heading,
+    // far enough that the tent clears the player (tent radius, or the no-tent
+    // distance, plus `blueprint_distancia_metros`). The camp's heading is the
+    // player's plus the turn the player gave it.
+    SiteAnchor BlueprintAnchor(float player_x, float player_y, float player_heading, float turn,
+        const MountPlan& plan, const MapperParams& params);
+
+    // The points the adapter reads the ground at: the center first, then four
+    // points on the footprint circle at the diagonals of the piece's angle.
+    struct FootprintPoint
+    {
+        float x = 0.0f;
+        float y = 0.0f;
+    };
+
+    constexpr std::size_t kFootprintSamples = 5;
+    std::array<FootprintPoint, kFootprintSamples> FootprintSamples(const LaidPiece& piece);
+
+    // What the adapter read at one footprint point. `ground_z` in game units;
+    // `obstacle_above_m` is how far above the ground a downward ray first hit
+    // something (0 = it reached the ground).
+    struct SiteSample
+    {
+        bool has_ground = false;
+        float ground_z = 0.0f;
+        float obstacle_above_m = 0.0f;
+    };
+
+    struct PieceSurvey
+    {
+        LaidRole role = LaidRole::Tent;
+        float footprint_m = 0.0f;
+        std::array<SiteSample, kFootprintSamples> samples{}; // FootprintSamples order
+    };
+
+    struct SiteSurvey
+    {
+        bool interior = false;
+        bool in_combat = false;
+        float distance_to_player_m = 0.0f;
+        bool has_water = false;
+        float water_z = 0.0f; // game units
+        std::vector<PieceSurvey> pieces;
+    };
+
+    enum class SiteRefusal
+    {
+        None,
+        Interior,
+        Combat,
+        TooFar,
+        NoGround,
+        Water,
+        Obstacle,
+        Slope
+    };
+
+    const char* ToString(SiteRefusal refusal);
+
+    // The verdict, with the piece that failed (-1 = the site as a whole) and
+    // the number that failed it (meters, degrees; 0 when a flag failed).
+    struct SiteVerdict
+    {
+        SiteRefusal refusal = SiteRefusal::None;
+        int piece = -1;
+        float measured = 0.0f;
+
+        bool Valid() const { return refusal == SiteRefusal::None; }
+    };
+
+    // The steepest corner of a piece: atan(|z corner - z center| / radius),
+    // in degrees. 0 with no footprint or no center ground.
+    float SlopeDegrees(const PieceSurvey& piece);
+
+    // In order: interior, combat, too far from the player; then each piece in
+    // order - a point with no ground, a point under water, an obstacle above
+    // the limit, a slope above the limit. A value AT a limit passes.
+    SiteVerdict ValidateSite(const SiteSurvey& survey, const MapperParams& params);
 
     // --- Levantar ---
 

@@ -127,6 +127,13 @@ namespace Longwinter::Mapper
             { "Acampamento", "fEstacaoFolgaMetros", &MP::acampamento_estacao_folga_metros },
             { "Acampamento", "fEstacaoPassoMetros", &MP::acampamento_estacao_passo_metros },
             { "Acampamento", "fSemTendaMetros", &MP::acampamento_sem_tenda_metros },
+            { "Acampamento", "fBlueprintDistanciaMetros", &MP::blueprint_distancia_metros },
+            { "Acampamento", "fBlueprintDistanciaMaximaMetros", &MP::blueprint_distancia_maxima_metros },
+            { "Acampamento", "fPegadaFogueiraMetros", &MP::blueprint_pegada_fogueira_metros },
+            { "Acampamento", "fPegadaEstacaoMetros", &MP::blueprint_pegada_estacao_metros },
+            { "Acampamento", "fInclinacaoMaximaGraus", &MP::blueprint_inclinacao_maxima_graus },
+            { "Acampamento", "fObstaculoMetros", &MP::blueprint_obstaculo_metros },
+            { "Acampamento", "fGiroGrausPorSegundo", &MP::blueprint_giro_graus_por_segundo },
             { "Acampamento", "fConfortoFogueira", &MP::conforto_fogueira },
             { "Acampamento", "fSegundosPorPontoConforto", &MP::segundos_por_ponto_de_conforto },
             { "Acampamento", "fDescansoGanho", &MP::descanso_ganho_por_segundo },
@@ -409,6 +416,7 @@ namespace Longwinter::Mapper
         apply_bool("Visual", "bBeber", visual.beber_ligado);
         apply_bool("Visual", "bBarra", visual.barra_ligada);
         apply_bool("CSF", "bLigado", mapper.csf_ligado);
+        apply_bool("Acampamento", "bBlueprint", mapper.blueprint_ligado);
         ApplyVisual(ini, visual, result);
         // Whole numbers in a range; anything else is rejected, not rounded.
         const auto apply_int = [&](std::string_view section, std::string_view key, int low, int high, int& target) {
@@ -427,6 +435,11 @@ namespace Longwinter::Mapper
         apply_int("NPCs", "iTetoAtores", 0, 1000, consequences.npc_teto_atores);
         apply_int("NPCs", "iSeguidorBleedout", 0, 2, consequences.seguidor_bleedout);
         apply_int("NPCs", "iSeguidorRefresco", 0, 2, consequences.seguidor_refresco);
+        // Fase 10G (D154): the blueprint keys, DirectInput codes; 0 = no key.
+        apply_int("Acampamento", "iTeclaConfirmar", 0, 255, mapper.blueprint_tecla_confirmar);
+        apply_int("Acampamento", "iTeclaGirarEsquerda", 0, 255, mapper.blueprint_tecla_girar_esquerda);
+        apply_int("Acampamento", "iTeclaGirarDireita", 0, 255, mapper.blueprint_tecla_girar_direita);
+        apply_int("Acampamento", "iTeclaCancelar", 0, 255, mapper.blueprint_tecla_cancelar);
         // [Thermometer] (D142 B, D147): off by default; the interval floor
         // keeps the always-on line from flooding the HUD message queue.
         apply_bool("Thermometer", "bThermometerEnabled", visual.termometro.ligado);

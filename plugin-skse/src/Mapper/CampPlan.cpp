@@ -30,14 +30,6 @@ namespace Longwinter::Mapper
             return std::isfinite(distance_units) && std::abs(distance_units) <= radius_meters * kUnitsPerMeter;
         }
 
-        float TentRadiusMeters(const Shelter& tent, const MapperParams& params)
-        {
-            if (tent.grade == ShelterGrade::None) {
-                return 0.0f;
-            }
-            return (std::max)(0.0f, Finite(GradeValuesOf(tent.grade, params).raio_metros, 0.0f));
-        }
-
         // A primeira ocorrencia do kit, jogador primeiro: `kits` vem do
         // leitor na ordem do grupo, e holder menor ganha.
         std::optional<MountTake> FirstHolder(const std::vector<KitHolding>& kits, const CampCatalogEntry& entry)
@@ -65,6 +57,14 @@ namespace Longwinter::Mapper
         case StationKind::Grindstone: return "Grindstone";
         }
         return "?";
+    }
+
+    float TentRadiusMeters(const Shelter& tent, const MapperParams& params)
+    {
+        if (tent.grade == ShelterGrade::None) {
+            return 0.0f;
+        }
+        return (std::max)(0.0f, Finite(GradeValuesOf(tent.grade, params).raio_metros, 0.0f));
     }
 
     const char* ToString(MountRefusal refusal)
@@ -317,5 +317,169 @@ namespace Longwinter::Mapper
             }
         }
         return false;
+    }
+
+    // --- Fase 10G: the camp anchored at a point and an angle (D154) ---
+
+    const char* ToString(LaidRole role)
+    {
+        switch (role) {
+        case LaidRole::Tent: return "tent";
+        case LaidRole::Campfire: return "campfire";
+        case LaidRole::Station: return "station";
+        }
+        return "?";
+    }
+
+    const char* ToString(SiteRefusal refusal)
+    {
+        switch (refusal) {
+        case SiteRefusal::None: return "none";
+        case SiteRefusal::Interior: return "interior";
+        case SiteRefusal::Combat: return "combat";
+        case SiteRefusal::TooFar: return "too_far";
+        case SiteRefusal::NoGround: return "no_ground";
+        case SiteRefusal::Water: return "water";
+        case SiteRefusal::Obstacle: return "obstacle";
+        case SiteRefusal::Slope: return "slope";
+        }
+        return "?";
+    }
+
+    namespace
+    {
+        Shelter PlannedTent(const MountPlan& plan)
+        {
+            if (!plan.tent || !plan.tent->entry) {
+                return {};
+            }
+            return { plan.tent->entry->grade, plan.tent->entry->material };
+        }
+
+        LaidPiece Lay(const SiteAnchor& anchor, LaidRole role, int index, const Placement& offset, float footprint_m)
+        {
+            LaidPiece piece;
+            piece.role = role;
+            piece.index = index;
+            piece.x = Finite(anchor.x, 0.0f) + offset.dx;
+            piece.y = Finite(anchor.y, 0.0f) + offset.dy;
+            piece.angle_z = offset.angle_z;
+            piece.footprint_m = (std::max)(0.0f, Finite(footprint_m, 0.0f));
+            return piece;
+        }
+
+        constexpr float kRadiansToDegrees = 57.2957795f;
+    }
+
+    std::vector<LaidPiece> LayoutCamp(const SiteAnchor& anchor, const MountPlan& plan, const MapperParams& params)
+    {
+        std::vector<LaidPiece> out;
+        const float heading = Finite(anchor.heading, 0.0f);
+        const Shelter tent = PlannedTent(plan);
+        if (plan.tent) {
+            out.push_back(Lay(anchor, LaidRole::Tent, 0, PlaceTent(heading), TentRadiusMeters(tent, params)));
+        }
+        if (plan.campfire) {
+            out.push_back(Lay(anchor, LaidRole::Campfire, 0, PlaceCampfire(heading, tent, params),
+                params.blueprint_pegada_fogueira_metros));
+        }
+        for (std::size_t i = 0; i < plan.stations.size(); ++i) {
+            out.push_back(Lay(anchor, LaidRole::Station, static_cast<int>(i),
+                PlaceStation(heading, static_cast<int>(i), tent, params), params.blueprint_pegada_estacao_metros));
+        }
+        return out;
+    }
+
+    SiteAnchor BlueprintAnchor(float player_x, float player_y, float player_heading, float turn,
+        const MountPlan& plan, const MapperParams& params)
+    {
+        const Shelter tent = PlannedTent(plan);
+        const float h = Finite(player_heading, 0.0f);
+        const float clear = tent.grade == ShelterGrade::None ? params.acampamento_sem_tenda_metros
+                                                             : TentRadiusMeters(tent, params);
+        const float meters = (std::max)(0.0f, Finite(clear, 0.0f))
+            + (std::max)(0.0f, Finite(params.blueprint_distancia_metros, 0.0f));
+        const float units = meters * kUnitsPerMeter;
+        SiteAnchor anchor;
+        anchor.x = Finite(player_x, 0.0f) + std::sin(h) * units;
+        anchor.y = Finite(player_y, 0.0f) + std::cos(h) * units;
+        anchor.heading = h + Finite(turn, 0.0f);
+        return anchor;
+    }
+
+    std::array<FootprintPoint, kFootprintSamples> FootprintSamples(const LaidPiece& piece)
+    {
+        std::array<FootprintPoint, kFootprintSamples> out{};
+        out[0] = { piece.x, piece.y };
+        const float r = piece.footprint_m * kUnitsPerMeter;
+        const float a = Finite(piece.angle_z, 0.0f);
+        constexpr float kQuarter = 1.57079633f;
+        constexpr float kEighth = 0.78539816f;
+        for (std::size_t i = 1; i < kFootprintSamples; ++i) {
+            const float t = a + kEighth + kQuarter * static_cast<float>(i - 1);
+            out[i] = { piece.x + std::sin(t) * r, piece.y + std::cos(t) * r };
+        }
+        return out;
+    }
+
+    float SlopeDegrees(const PieceSurvey& piece)
+    {
+        const float radius_units = piece.footprint_m * kUnitsPerMeter;
+        const SiteSample& center = piece.samples[0];
+        if (!(radius_units > 0.0f) || !center.has_ground || !std::isfinite(center.ground_z)) {
+            return 0.0f;
+        }
+        float worst = 0.0f;
+        for (std::size_t i = 1; i < kFootprintSamples; ++i) {
+            const SiteSample& s = piece.samples[i];
+            if (!s.has_ground || !std::isfinite(s.ground_z)) {
+                continue;
+            }
+            const float degrees = std::atan2(std::abs(s.ground_z - center.ground_z), radius_units) * kRadiansToDegrees;
+            worst = (std::max)(worst, degrees);
+        }
+        return worst;
+    }
+
+    SiteVerdict ValidateSite(const SiteSurvey& survey, const MapperParams& params)
+    {
+        if (survey.interior) {
+            return { SiteRefusal::Interior, -1, 0.0f };
+        }
+        if (survey.in_combat) {
+            return { SiteRefusal::Combat, -1, 0.0f };
+        }
+        const float distance = Finite(survey.distance_to_player_m, 0.0f);
+        if (distance > params.blueprint_distancia_maxima_metros) {
+            return { SiteRefusal::TooFar, -1, distance };
+        }
+        for (std::size_t p = 0; p < survey.pieces.size(); ++p) {
+            const PieceSurvey& piece = survey.pieces[p];
+            const int index = static_cast<int>(p);
+            for (const SiteSample& s : piece.samples) {
+                if (!s.has_ground || !std::isfinite(s.ground_z)) {
+                    return { SiteRefusal::NoGround, index, 0.0f };
+                }
+            }
+            if (survey.has_water && std::isfinite(survey.water_z)) {
+                for (const SiteSample& s : piece.samples) {
+                    if (s.ground_z < survey.water_z) {
+                        return { SiteRefusal::Water, index, (survey.water_z - s.ground_z) / kUnitsPerMeter };
+                    }
+                }
+            }
+            float highest = 0.0f;
+            for (const SiteSample& s : piece.samples) {
+                highest = (std::max)(highest, Finite(s.obstacle_above_m, 0.0f));
+            }
+            if (highest > params.blueprint_obstaculo_metros) {
+                return { SiteRefusal::Obstacle, index, highest };
+            }
+            const float slope = SlopeDegrees(piece);
+            if (slope > params.blueprint_inclinacao_maxima_graus) {
+                return { SiteRefusal::Slope, index, slope };
+            }
+        }
+        return {};
     }
 }
