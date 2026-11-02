@@ -85,7 +85,12 @@ namespace
             WriteVersionGlobal("data loaded");
             break;
         case SKSE::MessagingInterface::kPreLoadGame:
+            Longwinter::Runtime::Camp::EndBlueprint("pre_load_game");
             Longwinter::Runtime::Tick::Disarm();
+            break;
+        case SKSE::MessagingInterface::kSaveGame:
+            // Fase 10G (D155): no save carries the blueprint's ghost.
+            Longwinter::Runtime::Camp::EndBlueprint("save_game");
             break;
         case SKSE::MessagingInterface::kPostLoadGame:
             Longwinter::Runtime::Tick::Reset("post load game", false);

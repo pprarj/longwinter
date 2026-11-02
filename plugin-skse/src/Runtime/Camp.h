@@ -33,8 +33,21 @@ namespace Longwinter::Runtime::Camp
     // canal [Debug] sAcampamento quando o texto MUDA.
     void PollDebugOrder(RE::PlayerCharacter* player, const std::string& order);
 
+    // The pitch power: with [Acampamento] bBlueprint on, enters the blueprint
+    // (Fase 10G, D155); off, or from the harness `montar`, mounts at once at
+    // the player, as before 10G.
     void Mount(RE::PlayerCharacter* player, const char* source);
     void Strike(RE::PlayerCharacter* player, const char* source);
+
+    // --- The blueprint (Fase 10G, D155) ---
+
+    // Every frame, from the player's update: the ghost follows, the site is
+    // checked, and the mode ends on combat, a drawn weapon or a cell change.
+    void UpdateBlueprint(RE::PlayerCharacter* player, float frame_delta);
+
+    // kSaveGame and kPreLoadGame: the mode ends and the ghost goes, so no
+    // save carries it. A ghost a save carried anyway is swept on load.
+    void EndBlueprint(const char* reason);
 
     // base form da tenda montada -> o abrigo que ela da. O leitor usa isto
     // para achar o abrigo perto do jogador sem conhecer o catalogo.

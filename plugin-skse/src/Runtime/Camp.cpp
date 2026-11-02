@@ -9,6 +9,8 @@
 #include <cmath>
 #include <format>
 #include <limits>
+#include <optional>
+#include <unordered_set>
 #include <vector>
 
 namespace Longwinter::Runtime::Camp
@@ -52,6 +54,15 @@ namespace Longwinter::Runtime::Camp
             };
             std::array<Conjured, 2> conjured{};
             std::unordered_map<RE::FormID, Mapper::ConjuredShelter> conjured_bases;
+
+            // Fase 10G (D155): the blueprint's ghost bases and colors.
+            std::unordered_map<Mapper::ShelterGrade, RE::TESBoundObject*> ghost_tent;
+            std::unordered_map<Mapper::StationKind, RE::TESBoundObject*> ghost_station;
+            RE::TESBoundObject* ghost_campfire = nullptr;
+            std::unordered_set<RE::FormID> ghost_bases;
+            RE::TESEffectShader* shader_valid = nullptr;
+            RE::TESEffectShader* shader_invalid = nullptr;
+            bool ghosts_ready = false;
         };
 
         Forms& F()
@@ -162,6 +173,687 @@ namespace Longwinter::Runtime::Camp
         void Notify(const char* text)
         {
             RE::SendHUDMessage::ShowHUDMessage(text);
+        }
+
+        // Puts `base` at a laid piece: its world x/y and angle, on the land
+        // height there, or at the player's height where there is none.
+        RE::TESObjectREFR* PlaceAt(RE::PlayerCharacter* player, RE::TESBoundObject* base, const Mapper::LaidPiece& at, bool persist)
+        {
+            if (!base) {
+                return nullptr;
+            }
+            const RE::NiPointer<RE::TESObjectREFR> ref = player->PlaceObjectAtMe(base, persist);
+            if (!ref) {
+                return nullptr;
+            }
+            RE::NiPoint3 position = player->GetPosition();
+            position.x = at.x;
+            position.y = at.y;
+            if (auto* tes = RE::TES::GetSingleton()) {
+                float land = 0.0f;
+                if (tes->GetLandHeight(position, land) && std::isfinite(land)) {
+                    position.z = land;
+                }
+            }
+            ref->SetPosition(position);
+            ref->SetAngle(RE::NiPoint3(0.0f, 0.0f, at.angle_z));
+            ref->Update3DPosition(true);
+            return ref.get();
+        }
+
+        // --- Mount: gather and execute, split (Fase 10G, D155) ---
+        //
+        // Gather reads the group, the inventories and the camp nearby and asks
+        // the pure plan; Execute places a plan at an anchor and only then takes
+        // the kits and the firewood. The blueprint gathers twice - once to show
+        // the ghost, once more on confirm, from the inventory as it is THEN -
+        // and nothing leaves a pack before Execute.
+
+        struct Gathered
+        {
+            std::vector<RE::Actor*> group;
+            Mapper::MountRequest request;
+            Mapper::MountPlan plan;
+        };
+
+        Gathered Gather(RE::PlayerCharacter* player)
+        {
+            const auto& forms = F();
+            const auto& mapper = Config::Get().Mapper();
+            const auto& thermal = Config::Get().Thermal();
+            Gathered g;
+            g.group = Group(player, mapper);
+            const auto placed = ScanPlaced(player, mapper);
+
+            const RE::TESObjectCELL* cell = player->GetParentCell();
+            g.request.interior = !cell || cell->IsInteriorCell();
+            g.request.camp_nearby = Mapper::CampTentNearby(placed.pieces, mapper);
+            for (int holder = 0; holder < static_cast<int>(g.group.size()); ++holder) {
+                const auto counts = g.group[holder]->GetInventoryCounts([&](RE::TESBoundObject& object) {
+                    return &object == forms.firewood || forms.kit_local_by_id.contains(object.GetFormID());
+                });
+                for (const auto& [object, count] : counts) {
+                    if (count <= 0) {
+                        continue;
+                    }
+                    if (object == forms.firewood) {
+                        g.request.firewood.push_back({ holder, count });
+                    } else if (const auto it = forms.kit_local_by_id.find(object->GetFormID()); it != forms.kit_local_by_id.end()) {
+                        g.request.kits.push_back({ it->second, holder, count });
+                    }
+                }
+            }
+
+            // O material pelo modelo (D037): o encanamento inteiro com cada
+            // candidato, a partir do estado termico de agora.
+            const Mapper::Harvest harvest = Reader::Get().Harvest(player, mapper);
+            const Mapper::ActorThermalState state = Tick::PlayerState();
+            const Mapper::CellTemperatureState cells = Tick::CellsSnapshot();
+            g.plan = Mapper::PlanMount(g.request, mapper, [&](const Mapper::Shelter& shelter, bool with_campfire) {
+                return Mapper::ScoreShelterByModel(shelter, with_campfire, harvest, state, cells, mapper, thermal);
+            });
+            return g;
+        }
+
+        void LogAndNotifyRefusal(const Gathered& g, const char* what, const char* source)
+        {
+            spdlog::info("{} refused source={} reason={} group={} kits={} firewood_holders={}", what, source,
+                Mapper::ToString(g.plan.refusal), g.group.size(), g.request.kits.size(), g.request.firewood.size());
+            Notify(g.plan.refusal == Mapper::MountRefusal::AlreadyCamped ? "You have already made camp here."
+                   : g.plan.refusal == Mapper::MountRefusal::Interior    ? "You cannot make camp indoors."
+                                                                         : "You have nothing to make camp with.");
+        }
+
+        void Execute(RE::PlayerCharacter* player, const Gathered& g, const Mapper::SiteAnchor& anchor, const char* source)
+        {
+            const auto& forms = F();
+            const auto& mapper = Config::Get().Mapper();
+            const auto& plan = g.plan;
+            const auto laid = Mapper::LayoutCamp(anchor, plan, mapper);
+
+            std::string tent_id = "-";
+            int tent_holder = -1;
+            int firewood_used = 0;
+            bool campfire = false;
+            int stations = 0;
+            std::string station_ids;
+            for (const auto& piece : laid) {
+                if (piece.role == Mapper::LaidRole::Tent && plan.tent) {
+                    const auto& entry = *plan.tent->entry;
+                    if (PlaceAt(player, forms.placed_by_local.at(entry.placed_local), piece, true)) {
+                        g.group[plan.tent->holder]->RemoveItem(forms.kit_by_local.at(entry.kit_local), 1,
+                            RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+                        tent_id = entry.editor_id;
+                        tent_holder = plan.tent->holder;
+                    }
+                } else if (piece.role == Mapper::LaidRole::Campfire) {
+                    if (PlaceAt(player, forms.campfire, piece, false)) {
+                        for (const auto& take : plan.firewood_takes) {
+                            g.group[take.holder]->RemoveItem(forms.firewood, take.count, RE::ITEM_REMOVE_REASON::kRemove,
+                                nullptr, nullptr);
+                            firewood_used += take.count;
+                        }
+                        campfire = true;
+                    }
+                } else if (piece.role == Mapper::LaidRole::Station) {
+                    const auto& take = plan.stations[static_cast<std::size_t>(piece.index)];
+                    const auto& entry = *take.entry;
+                    // A permanente persiste: levantar precisa acha-la de novo. A
+                    // descartavel fica no chao, e nao ha motivo para pesar no save.
+                    if (PlaceAt(player, forms.placed_by_local.at(entry.placed_local), piece, entry.permanent)) {
+                        g.group[take.holder]->RemoveItem(forms.kit_by_local.at(entry.kit_local), 1,
+                            RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+                        ++stations;
+                        station_ids += (station_ids.empty() ? "" : ",") + std::string(entry.editor_id);
+                    }
+                }
+            }
+
+            spdlog::info("CAMP mount source={} tent={} holder={} materials={} campfire={:d} firewood={} stations={} [{}] group={} heading={:.3f} anchor=({:.1f},{:.1f})",
+                source, tent_id, tent_holder, Describe(plan.material_scores), campfire, firewood_used, stations,
+                station_ids.empty() ? "-" : station_ids, g.group.size(), anchor.heading, anchor.x, anchor.y);
+            Notify("You make camp.");
+        }
+
+        // --- The blueprint (Fase 10G, D155) ---
+
+        // Vanilla Skyrim.esm effect shaders: the blue and the red ghost membrane.
+        constexpr RE::FormID kGhostShaderValid = 0x03B6CB;   // GhostFXShader
+        constexpr RE::FormID kGhostShaderInvalid = 0x0FE68C; // GhostRedFXShader
+        // The site is surveyed ten times a second, not every frame: each
+        // survey is five land reads and five rays per piece.
+        constexpr float kSurveyIntervalSeconds = 0.1f;
+        // The obstacle ray starts this far above the ground: what is taller
+        // (a tree's crown) is caught by its trunk, lower down.
+        constexpr float kObstacleRayTopMeters = 3.0f;
+        constexpr float kRadiansPerDegree = 0.0174532925f;
+        // A ghost a save carried is swept within this radius on load.
+        constexpr float kSweepRadiusMeters = 100.0f;
+
+        struct Ghost
+        {
+            RE::ObjectRefHandle handle;
+            bool collision_off = false;
+            int color = -1; // 0 valid, 1 invalid
+        };
+
+        struct BlueprintState
+        {
+            bool active = false;
+            bool confirming = false;
+            bool fixed = false; // the harness gave the anchor
+            Mapper::SiteAnchor fixed_anchor;
+            float turn = 0.0f;
+            Mapper::MountPlan plan;
+            std::vector<Ghost> ghosts;
+            Mapper::SiteAnchor anchor;
+            RE::TESWorldSpace* world = nullptr;
+            RE::TESObjectCELL* cell = nullptr;
+            Mapper::SiteVerdict verdict;
+            bool verdict_known = false;
+            float since_survey = 0.0f;
+            bool turn_left = false;
+            bool turn_right = false;
+            bool sweep_pending = false;
+            std::string source;
+        };
+
+        BlueprintState& BP()
+        {
+            static BlueprintState state;
+            return state;
+        }
+
+        const char* RefusalText(Mapper::SiteRefusal refusal)
+        {
+            switch (refusal) {
+            case Mapper::SiteRefusal::Interior: return "You cannot make camp indoors.";
+            case Mapper::SiteRefusal::Combat: return "You cannot make camp in combat.";
+            case Mapper::SiteRefusal::TooFar: return "That spot is too far away.";
+            case Mapper::SiteRefusal::NoGround: return "There is no ground to camp on there.";
+            case Mapper::SiteRefusal::Water: return "That spot is under water.";
+            case Mapper::SiteRefusal::Obstacle: return "Something is in the way.";
+            case Mapper::SiteRefusal::Slope: return "The ground there is too steep.";
+            default: return "You cannot make camp there.";
+            }
+        }
+
+        RE::TESBoundObject* GhostBase(const Mapper::MountPlan& plan, const Mapper::LaidPiece& piece)
+        {
+            const auto& forms = F();
+            if (piece.role == Mapper::LaidRole::Tent && plan.tent && plan.tent->entry) {
+                const auto it = forms.ghost_tent.find(plan.tent->entry->grade);
+                return it == forms.ghost_tent.end() ? nullptr : it->second;
+            }
+            if (piece.role == Mapper::LaidRole::Campfire) {
+                return forms.ghost_campfire;
+            }
+            if (piece.role == Mapper::LaidRole::Station && piece.index >= 0
+                && static_cast<std::size_t>(piece.index) < plan.stations.size() && plan.stations[piece.index].entry) {
+                const auto it = forms.ghost_station.find(plan.stations[piece.index].entry->station);
+                return it == forms.ghost_station.end() ? nullptr : it->second;
+            }
+            return nullptr;
+        }
+
+        Mapper::SiteAnchor CurrentAnchor(RE::PlayerCharacter* player)
+        {
+            const auto& b = BP();
+            if (b.fixed) {
+                return { b.fixed_anchor.x, b.fixed_anchor.y, b.fixed_anchor.heading + b.turn };
+            }
+            const RE::NiPoint3 at = player->GetPosition();
+            return Mapper::BlueprintAnchor(at.x, at.y, player->GetAngleZ(), b.turn, b.plan, Config::Get().Mapper());
+        }
+
+        // How far above the ground a downward ray first hits something, in
+        // meters (0 = it reached the ground, or there is no physics world).
+        float ObstacleAboveMeters(RE::TESObjectCELL* cell, float x, float y, float ground_z)
+        {
+            RE::bhkWorld* world = cell ? cell->GetbhkWorld() : nullptr;
+            if (!world) {
+                return 0.0f;
+            }
+            const float scale = RE::bhkWorld::GetWorldScale();
+            const float top = ground_z + kObstacleRayTopMeters * Mapper::kUnitsPerMeter;
+            const float bottom = ground_z - 10.0f;
+            RE::bhkPickData pick;
+            pick.rayInput.from = RE::hkVector4(x * scale, y * scale, top * scale, 0.0f);
+            pick.rayInput.to = RE::hkVector4(x * scale, y * scale, bottom * scale, 0.0f);
+            pick.rayInput.filterInfo.SetCollisionLayer(RE::COL_LAYER::kLOS);
+            {
+                RE::BSReadLockGuard lock(world->worldLock);
+                world->PickObject(pick);
+            }
+            if (!pick.rayOutput.HasHit()) {
+                return 0.0f;
+            }
+            const float hit_z = top + pick.rayOutput.hitFraction * (bottom - top);
+            return (std::max)(0.0f, hit_z - ground_z) / Mapper::kUnitsPerMeter;
+        }
+
+        Mapper::SiteSurvey Survey(RE::PlayerCharacter* player, const std::vector<Mapper::LaidPiece>& laid,
+            const Mapper::SiteAnchor& anchor)
+        {
+            Mapper::SiteSurvey survey;
+            RE::TESObjectCELL* cell = player->GetParentCell();
+            survey.interior = !cell || cell->IsInteriorCell();
+            survey.in_combat = player->IsInCombat();
+            const RE::NiPoint3 at = player->GetPosition();
+            survey.distance_to_player_m = std::hypot(anchor.x - at.x, anchor.y - at.y) / Mapper::kUnitsPerMeter;
+            if (cell && !survey.interior) {
+                float water = 0.0f;
+                if (cell->GetWaterHeight(RE::NiPoint3(anchor.x, anchor.y, at.z), water) && std::isfinite(water)) {
+                    survey.has_water = true;
+                    survey.water_z = water;
+                }
+            }
+            auto* tes = RE::TES::GetSingleton();
+            for (const auto& piece : laid) {
+                Mapper::PieceSurvey ps;
+                ps.role = piece.role;
+                ps.footprint_m = piece.footprint_m;
+                const auto points = Mapper::FootprintSamples(piece);
+                for (std::size_t i = 0; i < points.size(); ++i) {
+                    float land = 0.0f;
+                    if (tes && tes->GetLandHeight(RE::NiPoint3(points[i].x, points[i].y, at.z), land) && std::isfinite(land)) {
+                        ps.samples[i].has_ground = true;
+                        ps.samples[i].ground_z = land;
+                        ps.samples[i].obstacle_above_m = ObstacleAboveMeters(cell, points[i].x, points[i].y, land);
+                    }
+                }
+                survey.pieces.push_back(ps);
+            }
+            return survey;
+        }
+
+        // Surveys and judges; logs one line per change of verdict.
+        void Judge(RE::PlayerCharacter* player, const std::vector<Mapper::LaidPiece>& laid)
+        {
+            auto& b = BP();
+            const Mapper::SiteVerdict verdict = Mapper::ValidateSite(Survey(player, laid, b.anchor), Config::Get().Mapper());
+            const bool changed = !b.verdict_known || verdict.refusal != b.verdict.refusal || verdict.piece != b.verdict.piece;
+            b.verdict = verdict;
+            b.verdict_known = true;
+            if (!changed) {
+                return;
+            }
+            if (verdict.Valid()) {
+                spdlog::info("BLUEPRINT site valid anchor=({:.1f},{:.1f}) heading={:.3f}", b.anchor.x, b.anchor.y, b.anchor.heading);
+            } else {
+                const char* role = verdict.piece >= 0 && static_cast<std::size_t>(verdict.piece) < laid.size()
+                    ? Mapper::ToString(laid[verdict.piece].role) : "site";
+                spdlog::info("BLUEPRINT site refused reason={} piece={} role={} measured={:.2f} anchor=({:.1f},{:.1f})",
+                    Mapper::ToString(verdict.refusal), verdict.piece, role, verdict.measured, b.anchor.x, b.anchor.y);
+            }
+        }
+
+        void StopShaders(RE::TESObjectREFR* ref)
+        {
+            auto* lists = RE::ProcessLists::GetSingleton();
+            if (!lists || !ref) {
+                return;
+            }
+            lists->ForEachShaderEffect([ref](RE::ShaderReferenceEffect* effect) {
+                if (effect && effect->target.get().get() == ref) {
+                    effect->finished = true;
+                }
+                return RE::BSContainer::ForEachResult::kContinue;
+            });
+        }
+
+        void DeleteGhosts()
+        {
+            auto& b = BP();
+            for (auto& ghost : b.ghosts) {
+                if (const auto ref = ghost.handle.get()) {
+                    StopShaders(ref.get());
+                    ref->Disable();
+                    ref->SetDelete(true);
+                }
+            }
+            b.ghosts.clear();
+        }
+
+        void SpawnGhosts(RE::PlayerCharacter* player)
+        {
+            auto& b = BP();
+            const auto laid = Mapper::LayoutCamp(CurrentAnchor(player), b.plan, Config::Get().Mapper());
+            for (const auto& piece : laid) {
+                Ghost ghost;
+                if (RE::TESBoundObject* base = GhostBase(b.plan, piece)) {
+                    if (const RE::NiPointer<RE::TESObjectREFR> ref = player->PlaceObjectAtMe(base, false)) {
+                        ghost.handle = ref->CreateRefHandle();
+                    }
+                }
+                b.ghosts.push_back(ghost); // empty handle keeps the index aligned with the layout
+            }
+        }
+
+        void MoveGhosts(RE::PlayerCharacter* player, const std::vector<Mapper::LaidPiece>& laid)
+        {
+            auto& b = BP();
+            auto* tes = RE::TES::GetSingleton();
+            const float player_z = player->GetPosition().z;
+            for (std::size_t i = 0; i < laid.size() && i < b.ghosts.size(); ++i) {
+                const auto ref = b.ghosts[i].handle.get();
+                if (!ref) {
+                    continue;
+                }
+                RE::NiPoint3 position(laid[i].x, laid[i].y, player_z);
+                float land = 0.0f;
+                if (tes && tes->GetLandHeight(position, land) && std::isfinite(land)) {
+                    position.z = land;
+                }
+                ref->SetPosition(position);
+                ref->SetAngle(RE::NiPoint3(0.0f, 0.0f, laid[i].angle_z));
+                ref->Update3DPosition(true);
+            }
+        }
+
+        // Collision off and the color on, once the 3D is there; the color
+        // again whenever the verdict flips.
+        void StyleGhosts(int color)
+        {
+            const auto& forms = F();
+            for (auto& ghost : BP().ghosts) {
+                const auto ref = ghost.handle.get();
+                if (!ref || !ref->Is3DLoaded()) {
+                    continue;
+                }
+                if (!ghost.collision_off) {
+                    ref->SetCollision(false);
+                    ghost.collision_off = true;
+                }
+                if (ghost.color != color) {
+                    StopShaders(ref.get());
+                    if (RE::TESEffectShader* shader = color == 0 ? forms.shader_valid : forms.shader_invalid) {
+                        ref->ApplyEffectShader(shader, -1.0f);
+                    }
+                    ghost.color = color;
+                }
+            }
+        }
+
+        void EndMode(const std::string& reason)
+        {
+            auto& b = BP();
+            if (!b.active) {
+                return;
+            }
+            const std::size_t count = b.ghosts.size();
+            DeleteGhosts();
+            b.active = false;
+            b.confirming = false;
+            b.turn_left = false;
+            b.turn_right = false;
+            spdlog::info("BLUEPRINT end reason={} source={} ghosts={}", reason, b.source, count);
+        }
+
+        void Enter(RE::PlayerCharacter* player, const char* source, std::optional<Mapper::SiteAnchor> fixed)
+        {
+            if (BP().active) {
+                EndMode("restart");
+            }
+            if (!F().ghosts_ready) {
+                spdlog::warn("BLUEPRINT refused source={} reason=ghost_forms_missing", source);
+                Notify("You cannot make camp now.");
+                return;
+            }
+            if (player->IsInCombat()) {
+                spdlog::info("BLUEPRINT refused source={} reason=combat", source);
+                Notify("You cannot make camp in combat.");
+                return;
+            }
+            if (const auto* state = player->AsActorState(); state && state->IsWeaponDrawn()) {
+                spdlog::info("BLUEPRINT refused source={} reason=weapon_drawn", source);
+                Notify("Sheathe your weapon to make camp.");
+                return;
+            }
+            const Gathered g = Gather(player);
+            if (g.plan.refusal != Mapper::MountRefusal::None) {
+                LogAndNotifyRefusal(g, "BLUEPRINT", source);
+                return;
+            }
+            auto& b = BP();
+            b = BlueprintState{};
+            b.active = true;
+            b.source = source;
+            b.plan = g.plan;
+            b.fixed = fixed.has_value();
+            if (fixed) {
+                b.fixed_anchor = *fixed;
+            }
+            b.world = player->GetWorldspace();
+            b.cell = player->GetParentCell();
+            b.anchor = CurrentAnchor(player);
+            SpawnGhosts(player);
+            spdlog::info("BLUEPRINT enter source={} tent={} campfire={:d} stations={} ghosts={} fixed={:d} anchor=({:.1f},{:.1f}) heading={:.3f}",
+                source, b.plan.tent && b.plan.tent->entry ? b.plan.tent->entry->editor_id : "-", b.plan.campfire,
+                b.plan.stations.size(), b.ghosts.size(), b.fixed, b.anchor.x, b.anchor.y, b.anchor.heading);
+            if (!b.fixed) {
+                Notify("Choose where to make camp.");
+            }
+        }
+
+        // Builds the camp at the blueprint's anchor, from the inventory as it
+        // is now. The ghost goes first; the site is checked again with the
+        // fresh plan, since a kit dropped meanwhile changes the layout.
+        void Install(RE::PlayerCharacter* player, const char* source)
+        {
+            auto& b = BP();
+            const Mapper::SiteAnchor anchor = b.anchor;
+            EndMode("install");
+            const Gathered g = Gather(player);
+            if (g.plan.refusal != Mapper::MountRefusal::None) {
+                LogAndNotifyRefusal(g, "BLUEPRINT install", source);
+                return;
+            }
+            const auto laid = Mapper::LayoutCamp(anchor, g.plan, Config::Get().Mapper());
+            const auto verdict = Mapper::ValidateSite(Survey(player, laid, anchor), Config::Get().Mapper());
+            if (!verdict.Valid()) {
+                spdlog::info("BLUEPRINT install refused source={} reason={} piece={} measured={:.2f}", source,
+                    Mapper::ToString(verdict.refusal), verdict.piece, verdict.measured);
+                Notify(RefusalText(verdict.refusal));
+                return;
+            }
+            Execute(player, g, anchor, source);
+        }
+
+        void OnBoxAnswer(int button)
+        {
+            auto& b = BP();
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (!b.active || !b.confirming || !player) {
+                spdlog::info("BLUEPRINT box answer button={} ignored (mode gone)", button);
+                return;
+            }
+            b.confirming = false;
+            spdlog::info("BLUEPRINT box answer button={} ({})", button, button == 0 ? "install" : "give_up");
+            if (button == 0) {
+                Install(player, "key");
+            } else {
+                EndMode("give_up");
+            }
+        }
+
+        class BoxCallback final : public RE::IMessageBoxCallback
+        {
+        public:
+            void Run(std::uint8_t a_button) override
+            {
+                const int button = a_button;
+                if (const auto* tasks = SKSE::GetTaskInterface()) {
+                    tasks->AddTask([button]() { OnBoxAnswer(button); });
+                }
+            }
+        };
+
+        // E: on a valid spot, asks; on an invalid one, says why. The harness
+        // (`ask` false) installs without the box, which it cannot answer.
+        void Confirm(RE::PlayerCharacter* player, const char* source, bool ask)
+        {
+            auto& b = BP();
+            if (!b.active || b.confirming) {
+                spdlog::info("BLUEPRINT confirm ignored source={} active={:d} confirming={:d}", source, b.active, b.confirming);
+                return;
+            }
+            b.anchor = CurrentAnchor(player);
+            const auto laid = Mapper::LayoutCamp(b.anchor, b.plan, Config::Get().Mapper());
+            Judge(player, laid);
+            if (!b.verdict.Valid()) {
+                spdlog::info("BLUEPRINT confirm refused source={} reason={} piece={} measured={:.2f}", source,
+                    Mapper::ToString(b.verdict.refusal), b.verdict.piece, b.verdict.measured);
+                Notify(RefusalText(b.verdict.refusal));
+                return;
+            }
+            if (!ask) {
+                spdlog::info("BLUEPRINT confirm source={} box=skipped", source);
+                Install(player, source);
+                return;
+            }
+            RE::BSString text("Make camp here?");
+            RE::BSTArray<RE::BSString> buttons;
+            buttons.push_back(RE::BSString("Make camp"));
+            buttons.push_back(RE::BSString("Give up"));
+            const RE::BSTSmartPointer<RE::IMessageBoxCallback> callback{ new BoxCallback() };
+            b.confirming = true;
+            if (!RE::MessageBoxMenu::Create(text, callback, 0, 25, 4, buttons)) {
+                b.confirming = false;
+                spdlog::warn("BLUEPRINT confirm box failed source={}", source);
+                return;
+            }
+            spdlog::info("BLUEPRINT confirm asked source={}", source);
+        }
+
+        void PostTask(std::function<void()> task)
+        {
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                tasks->AddTask(std::move(task));
+            }
+        }
+
+        // Keys of the blueprint. The sink only flags and posts; everything
+        // that touches the world runs on the game thread.
+        struct BlueprintInputSink final : RE::BSTEventSink<RE::InputEvent*>
+        {
+            RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* a_event, RE::BSTEventSource<RE::InputEvent*>*) override
+            {
+                auto& b = BP();
+                if (!a_event || !b.active || b.confirming) {
+                    return RE::BSEventNotifyControl::kContinue;
+                }
+                const auto& mapper = Config::Get().Mapper();
+                for (auto* e = *a_event; e; e = e->next) {
+                    if (e->eventType != RE::INPUT_EVENT_TYPE::kButton) {
+                        continue;
+                    }
+                    auto* button = e->AsButtonEvent();
+                    if (!button || button->device != RE::INPUT_DEVICE::kKeyboard) {
+                        continue;
+                    }
+                    const auto code = static_cast<int>(button->GetIDCode());
+                    if (code == 0) {
+                        continue;
+                    }
+                    const bool down = button->IsDown();
+                    const bool up = button->IsUp();
+                    if (code == mapper.blueprint_tecla_girar_esquerda) {
+                        b.turn_left = down ? true : up ? false : b.turn_left;
+                    }
+                    if (code == mapper.blueprint_tecla_girar_direita) {
+                        b.turn_right = down ? true : up ? false : b.turn_right;
+                    }
+                    if (down && code == mapper.blueprint_tecla_confirmar) {
+                        PostTask([]() {
+                            if (auto* player = RE::PlayerCharacter::GetSingleton()) {
+                                Confirm(player, "key", true);
+                            }
+                        });
+                    }
+                    if (down && code == mapper.blueprint_tecla_cancelar) {
+                        PostTask([]() {
+                            if (BP().active) {
+                                EndMode("cancel_key");
+                                Notify("You give up on making camp.");
+                            }
+                        });
+                    }
+                }
+                return RE::BSEventNotifyControl::kContinue;
+            }
+        } g_input_sink;
+        bool g_input_sink_registered = false;
+
+        // A menu that pauses the game or takes the cursor ends the mode -
+        // except the confirmation box itself.
+        struct BlueprintMenuSink final : RE::BSTEventSink<RE::MenuOpenCloseEvent>
+        {
+            RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* a_event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override
+            {
+                const auto& b = BP();
+                if (!a_event || !b.active) {
+                    return RE::BSEventNotifyControl::kContinue;
+                }
+                const std::string name(a_event->menuName.c_str());
+                if (b.confirming) {
+                    if (!a_event->opening && name == RE::MessageBoxMenu::MENU_NAME) {
+                        // After the answer's task: a box closed with no answer ends the mode.
+                        PostTask([]() {
+                            if (BP().active && BP().confirming) {
+                                BP().confirming = false;
+                                EndMode("box_closed");
+                            }
+                        });
+                    }
+                    return RE::BSEventNotifyControl::kContinue;
+                }
+                if (!a_event->opening) {
+                    return RE::BSEventNotifyControl::kContinue;
+                }
+                auto* ui = RE::UI::GetSingleton();
+                const auto menu = ui ? ui->GetMenu(name) : nullptr;
+                if (menu && (menu->PausesGame() || menu->UsesCursor())) {
+                    PostTask([name]() { EndMode("menu:" + name); });
+                }
+                return RE::BSEventNotifyControl::kContinue;
+            }
+        } g_menu_sink;
+
+        void SweepGhosts(RE::PlayerCharacter* player)
+        {
+            auto& b = BP();
+            b.sweep_pending = false;
+            auto* tes = RE::TES::GetSingleton();
+            const auto& forms = F();
+            if (!tes || forms.ghost_bases.empty()) {
+                return;
+            }
+            int swept = 0;
+            tes->ForEachReferenceInRange(player, kSweepRadiusMeters * Mapper::kUnitsPerMeter, [&](RE::TESObjectREFR* ref) {
+                const RE::TESBoundObject* base = ref ? ref->GetBaseObject() : nullptr;
+                if (base && forms.ghost_bases.contains(base->GetFormID()) && !ref->IsMarkedForDeletion()) {
+                    ref->Disable();
+                    ref->SetDelete(true);
+                    ++swept;
+                }
+                return RE::BSContainer::ForEachResult::kContinue;
+            });
+            spdlog::info("BLUEPRINT sweep on load ghosts={}", swept);
+        }
+
+        std::vector<std::string> SplitOrder(const std::string& order)
+        {
+            std::vector<std::string> parts;
+            std::size_t from = 0;
+            while (true) {
+                const auto slash = order.find('/', from);
+                parts.push_back(order.substr(from, slash == std::string::npos ? std::string::npos : slash - from));
+                if (slash == std::string::npos) {
+                    return parts;
+                }
+                from = slash + 1;
+            }
         }
 
         // So do canal do harness (D043): "kit/N/<EditorID>" da UM kit do
@@ -461,6 +1153,48 @@ namespace Longwinter::Runtime::Camp
             events->AddEventSink<RE::TESSpellCastEvent>(SpellCastSink::GetSingleton());
             spdlog::info("Camp: TESSpellCastEvent sink registered.");
         }
+
+        // Fase 10G (D155): the blueprint's ghosts and colors.
+        const std::pair<Mapper::ShelterGrade, std::uint32_t> tents[] = {
+            { Mapper::ShelterGrade::Basica, LW_GHOST_TENT_BASICA },
+            { Mapper::ShelterGrade::Avancada, LW_GHOST_TENT_AVANCADA },
+            { Mapper::ShelterGrade::Especial, LW_GHOST_TENT_ESPECIAL },
+        };
+        const std::pair<Mapper::StationKind, std::uint32_t> stations[] = {
+            { Mapper::StationKind::Alchemy, LW_GHOST_STATION_ALCHEMY },
+            { Mapper::StationKind::Cooking, LW_GHOST_STATION_COOKING },
+            { Mapper::StationKind::Tanning, LW_GHOST_STATION_TANNING },
+            { Mapper::StationKind::Grindstone, LW_GHOST_STATION_GRINDSTONE },
+        };
+        int ghosts = 0;
+        for (const auto& [grade, local] : tents) {
+            if (auto* base = bound(local, LW_CORE_PLUGIN_NAME)) {
+                forms.ghost_tent[grade] = base;
+                forms.ghost_bases.insert(base->GetFormID());
+                ++ghosts;
+            }
+        }
+        for (const auto& [kind, local] : stations) {
+            if (auto* base = bound(local, LW_CORE_PLUGIN_NAME)) {
+                forms.ghost_station[kind] = base;
+                forms.ghost_bases.insert(base->GetFormID());
+                ++ghosts;
+            }
+        }
+        forms.ghost_campfire = bound(LW_GHOST_CAMPFIRE, LW_CORE_PLUGIN_NAME);
+        if (forms.ghost_campfire) {
+            forms.ghost_bases.insert(forms.ghost_campfire->GetFormID());
+            ++ghosts;
+        }
+        forms.shader_valid = handler->LookupForm<RE::TESEffectShader>(kGhostShaderValid, "Skyrim.esm");
+        forms.shader_invalid = handler->LookupForm<RE::TESEffectShader>(kGhostShaderInvalid, "Skyrim.esm");
+        forms.ghosts_ready = ghosts == 8 && forms.shader_valid && forms.shader_invalid;
+        spdlog::info("Camp: blueprint {} of 8 ghosts, shaders valid={} invalid={} - {}.", ghosts,
+            forms.shader_valid != nullptr, forms.shader_invalid != nullptr, forms.ghosts_ready ? "ready" : "DISABLED");
+        if (auto* ui = RE::UI::GetSingleton()) {
+            ui->AddEventSink<RE::MenuOpenCloseEvent>(&g_menu_sink);
+            spdlog::info("Camp: MenuOpenCloseEvent sink registered.");
+        }
     }
 
     void OnGameLoaded(const char* reason)
@@ -469,6 +1203,11 @@ namespace Longwinter::Runtime::Camp
         // O canal do harness executa quando o texto MUDA; a ordem que ja
         // estava no .ini antes da carga e passado, nao ordem nova.
         forms.order_primed = false;
+        // Fase 10G (D155): nothing of the blueprint survives a load. The refs
+        // of the game before are not touched (they are gone); a ghost a save
+        // carried is swept on the first frame.
+        BP() = BlueprintState{};
+        BP().sweep_pending = true;
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!forms.ready || !player) {
             return;
@@ -495,114 +1234,125 @@ namespace Longwinter::Runtime::Camp
             return;
         }
         forms.last_order = order;
-        const std::string_view verb = std::string_view(order).substr(0, order.find('/'));
+        const auto parts = SplitOrder(order);
+        const std::string& verb = parts[0];
         if (verb == "montar") {
             Mount(player, "debug");
         } else if (verb == "levantar") {
             Strike(player, "debug");
         } else if (verb == "kit") {
             GiveKit(player, order);
+        } else if (verb == "blueprint") {
+            // blueprint/N follows the player; blueprint/N/x/y/graus holds the
+            // anchor at a world point and heading (degrees) - Fase 10G.
+            if (parts.size() >= 5) {
+                try {
+                    const Mapper::SiteAnchor at{ std::stof(parts[2]), std::stof(parts[3]),
+                        std::stof(parts[4]) * kRadiansPerDegree };
+                    Enter(player, "debug", at);
+                } catch (const std::exception&) {
+                    spdlog::warn("CAMP order ignored: '{}' (blueprint/N/x/y/graus with numbers)", order);
+                }
+            } else {
+                Enter(player, "debug", std::nullopt);
+            }
+        } else if (verb == "girar") {
+            // girar/N/graus: the turn the keys would give.
+            try {
+                BP().turn = parts.size() >= 3 ? std::stof(parts[2]) * kRadiansPerDegree : 0.0f;
+                spdlog::info("BLUEPRINT turn source=debug degrees={}", parts.size() >= 3 ? parts[2] : "0");
+            } catch (const std::exception&) {
+                spdlog::warn("CAMP order ignored: '{}' (girar/N/graus)", order);
+            }
+        } else if (verb == "confirmar") {
+            Confirm(player, "debug", false);
+        } else if (verb == "cancelar") {
+            EndMode("debug_cancel");
         } else if (!order.empty()) {
-            spdlog::warn("CAMP order ignored: '{}' (expected montar/N, levantar/N or kit/N/<EditorID>)", order);
+            spdlog::warn("CAMP order ignored: '{}' (expected montar/N, levantar/N, kit/N/<EditorID>, blueprint/N[/x/y/graus], girar/N/graus, confirmar/N or cancelar/N)", order);
         }
     }
 
     void Mount(RE::PlayerCharacter* player, const char* source)
     {
-        const auto& forms = F();
-        if (!player || !forms.ready) {
+        if (!player || !F().ready) {
             spdlog::info("CAMP mount refused source={} reason=forms_missing", source);
             return;
         }
-        const auto& mapper = Config::Get().Mapper();
-        const auto& thermal = Config::Get().Thermal();
-
-        const auto group = Group(player, mapper);
-        const auto placed = ScanPlaced(player, mapper);
-
-        Mapper::MountRequest request;
-        const RE::TESObjectCELL* cell = player->GetParentCell();
-        request.interior = !cell || cell->IsInteriorCell();
-        request.camp_nearby = Mapper::CampTentNearby(placed.pieces, mapper);
-        for (int holder = 0; holder < static_cast<int>(group.size()); ++holder) {
-            const auto counts = group[holder]->GetInventoryCounts([&](RE::TESBoundObject& object) {
-                return &object == forms.firewood || forms.kit_local_by_id.contains(object.GetFormID());
-            });
-            for (const auto& [object, count] : counts) {
-                if (count <= 0) {
-                    continue;
-                }
-                if (object == forms.firewood) {
-                    request.firewood.push_back({ holder, count });
-                } else if (const auto it = forms.kit_local_by_id.find(object->GetFormID()); it != forms.kit_local_by_id.end()) {
-                    request.kits.push_back({ it->second, holder, count });
-                }
-            }
-        }
-
-        // O material pelo modelo (D037): o encanamento inteiro com cada
-        // candidato, a partir do estado termico de agora.
-        const Mapper::Harvest harvest = Reader::Get().Harvest(player, mapper);
-        const Mapper::ActorThermalState state = Tick::PlayerState();
-        const Mapper::CellTemperatureState cells = Tick::CellsSnapshot();
-        const auto plan = Mapper::PlanMount(request, mapper, [&](const Mapper::Shelter& shelter, bool with_campfire) {
-            return Mapper::ScoreShelterByModel(shelter, with_campfire, harvest, state, cells, mapper, thermal);
-        });
-
-        if (plan.refusal != Mapper::MountRefusal::None) {
-            spdlog::info("CAMP mount refused source={} reason={} group={} kits={} firewood_holders={}", source,
-                Mapper::ToString(plan.refusal), group.size(), request.kits.size(), request.firewood.size());
-            Notify(plan.refusal == Mapper::MountRefusal::AlreadyCamped ? "You have already made camp here."
-                   : plan.refusal == Mapper::MountRefusal::Interior    ? "You cannot make camp indoors."
-                                                                       : "You have nothing to make camp with.");
+        // The power enters the blueprint (Fase 10G, D155); the harness's
+        // `montar`, and the power with bBlueprint off, mount at once.
+        if (std::string_view(source) == "power" && Config::Get().Mapper().blueprint_ligado) {
+            Enter(player, source, std::nullopt);
             return;
         }
+        const Gathered g = Gather(player);
+        if (g.plan.refusal != Mapper::MountRefusal::None) {
+            LogAndNotifyRefusal(g, "CAMP mount", source);
+            return;
+        }
+        const RE::NiPoint3 at = player->GetPosition();
+        Execute(player, g, { at.x, at.y, player->GetAngleZ() }, source);
+    }
 
-        const float heading = player->GetAngleZ();
-        Mapper::Shelter tent_shelter;
-        std::string tent_id = "-";
-        int tent_holder = -1;
-        if (plan.tent) {
-            const auto& entry = *plan.tent->entry;
-            if (Place(player, forms.placed_by_local.at(entry.placed_local), Mapper::PlaceTent(heading), true)) {
-                group[plan.tent->holder]->RemoveItem(forms.kit_by_local.at(entry.kit_local), 1,
-                    RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
-                tent_shelter = { entry.grade, entry.material };
-                tent_id = entry.editor_id;
-                tent_holder = plan.tent->holder;
+    void UpdateBlueprint(RE::PlayerCharacter* player, float frame_delta)
+    {
+        auto& b = BP();
+        if (!player) {
+            return;
+        }
+        if (!g_input_sink_registered) {
+            if (auto* devices = RE::BSInputDeviceManager::GetSingleton()) {
+                devices->AddEventSink(&g_input_sink);
+                g_input_sink_registered = true;
+                spdlog::info("Camp: blueprint input sink registered.");
             }
         }
-
-        int firewood_used = 0;
-        bool campfire = false;
-        if (plan.campfire && Place(player, forms.campfire, Mapper::PlaceCampfire(heading, tent_shelter, mapper), false)) {
-            for (const auto& take : plan.firewood_takes) {
-                group[take.holder]->RemoveItem(forms.firewood, take.count, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
-                firewood_used += take.count;
-            }
-            campfire = true;
+        if (b.sweep_pending) {
+            SweepGhosts(player);
         }
-
-        int stations = 0;
-        std::string station_ids;
-        for (std::size_t i = 0; i < plan.stations.size(); ++i) {
-            const auto& take = plan.stations[i];
-            const auto& entry = *take.entry;
-            // A permanente persiste: levantar precisa acha-la de novo. A
-            // descartavel fica no chao, e nao ha motivo para pesar no save.
-            if (Place(player, forms.placed_by_local.at(entry.placed_local),
-                    Mapper::PlaceStation(heading, static_cast<int>(i), tent_shelter, mapper), entry.permanent)) {
-                group[take.holder]->RemoveItem(forms.kit_by_local.at(entry.kit_local), 1,
-                    RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
-                ++stations;
-                station_ids += (station_ids.empty() ? "" : ",") + std::string(entry.editor_id);
-            }
+        if (!b.active || b.confirming) {
+            return;
         }
+        if (player->IsInCombat()) {
+            EndMode("combat");
+            Notify("You cannot make camp in combat.");
+            return;
+        }
+        if (const auto* state = player->AsActorState(); state && state->IsWeaponDrawn()) {
+            EndMode("weapon_drawn");
+            return;
+        }
+        RE::TESObjectCELL* cell = player->GetParentCell();
+        if (!cell || cell->IsInteriorCell() || player->GetWorldspace() != b.world) {
+            EndMode("cell_change");
+            return;
+        }
+        if (cell != b.cell) {
+            // Across an exterior cell border the ghosts are made again in the
+            // new cell: a reference does not change cells by moving.
+            DeleteGhosts();
+            b.cell = cell;
+            SpawnGhosts(player);
+            spdlog::info("BLUEPRINT ghosts moved cell={:08X} ghosts={}", cell->GetFormID(), b.ghosts.size());
+        }
+        const auto& mapper = Config::Get().Mapper();
+        const float dt = std::isfinite(frame_delta) ? (std::min)(frame_delta, 0.25f) : 0.0f;
+        const float direction = (b.turn_right ? 1.0f : 0.0f) - (b.turn_left ? 1.0f : 0.0f);
+        b.turn += direction * mapper.blueprint_giro_graus_por_segundo * kRadiansPerDegree * dt;
+        b.anchor = CurrentAnchor(player);
+        const auto laid = Mapper::LayoutCamp(b.anchor, b.plan, mapper);
+        MoveGhosts(player, laid);
+        b.since_survey += dt;
+        if (!b.verdict_known || b.since_survey >= kSurveyIntervalSeconds) {
+            b.since_survey = 0.0f;
+            Judge(player, laid);
+        }
+        StyleGhosts(b.verdict.Valid() ? 0 : 1);
+    }
 
-        spdlog::info("CAMP mount source={} tent={} holder={} materials={} campfire={:d} firewood={} stations={} [{}] group={} heading={:.3f}",
-            source, tent_id, tent_holder, Describe(plan.material_scores), campfire, firewood_used, stations,
-            station_ids.empty() ? "-" : station_ids, group.size(), heading);
-        Notify("You make camp.");
+    void EndBlueprint(const char* reason)
+    {
+        EndMode(reason);
     }
 
     void Strike(RE::PlayerCharacter* player, const char* source)

@@ -251,6 +251,9 @@ namespace Longwinter::Runtime::Tick
                 return; // em carga
             }
 
+            // Fase 10G (D155): the blueprint follows every frame, not every tick.
+            Camp::UpdateBlueprint(player, frame_delta);
+
             // Polling fallback N: debounce 500ms
             {
                 static bool was_down = false;
