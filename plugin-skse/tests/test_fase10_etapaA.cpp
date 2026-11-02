@@ -55,8 +55,10 @@ LW_TEST(Fase10_D134_LethalStage_IndependentRegimes) {
     }
     {
         ConsequenceParams q;
+        // D134: fora do Realista a Morte nao mata - desmaia.
         auto k0 = Once(At(Stage::Morte), Difficulty::Basico, q);
         LW_CHECK(!k0.kill);
+        LW_CHECK(k0.faint);
         q.calor_letal_ligado = true;
         auto k1 = Once(At(Stage::Morte), Difficulty::Realista, q);
         LW_CHECK(k1.kill);
@@ -71,7 +73,8 @@ LW_TEST(Fase10_D133_ThermalSlowness_ByStage_BothSides) {
     LW_CHECK_NEAR(sl(Stage::Exaustao), 0.30f, 1e-6f);
     LW_CHECK_NEAR(sl(Stage::Morno), 0.0f, 1e-6f);
     LW_CHECK_NEAR(sl(Stage::Fresco), 0.0f, 1e-6f);
-    LW_CHECK_NEAR(sl(Stage::Morte), 0.0f, 1e-6f);
+    // D133/D134: o pior estagio frio nunca anda mais rapido que Hipotermia.
+    LW_CHECK_NEAR(sl(Stage::Morte), 0.30f, 1e-6f);
     LW_CHECK_NEAR(sl(Stage::Desmaio), 0.0f, 1e-6f);
 }
 LW_TEST(Fase10_D133_SpeedAxis_MultiplicativeComposition) {
@@ -106,4 +109,43 @@ LW_TEST(Fase10_D133_AxisTarget_SpeedDegenerateStayFinite) {
     ConsequenceParams q;
     float t = AxisTarget(Axis::Speed, c, r, q);
     LW_CHECK(std::isfinite(t));
+}
+
+// D134 - fora do Realista, chegar a Morte e desmaio pelo frio: o mesmo
+// intervalo do desmaio quente, dano e lentidao de Hipotermia, nunca kill.
+LW_TEST(Fase10_D134_ColdFaint_OutsideRealista) {
+    ConsequenceParams q;
+    q.desmaio_intervalo_segundos = 60.0f;
+    for (Difficulty d : {Difficulty::Basico, Difficulty::Intermediario}) {
+        ConsequenceState st;
+        ConsequenceInput in; in.difficulty = d; in.delta_seconds = 3.0f; in.health_fraction = 1.0f;
+        ThermalOutput o = At(Stage::Morte); o.body_temp = -95.0f;
+        auto c1 = Evaluate(o, in, q, st);
+        LW_CHECK(!c1.kill);
+        LW_CHECK(c1.faint);
+        LW_CHECK_NEAR(st.faint_cooldown, 60.0f, 1e-4f);
+        // O intervalo segura o proximo desmaio; o frio continua doendo.
+        auto c2 = Evaluate(o, in, q, st);
+        LW_CHECK(!c2.faint);
+        LW_CHECK(c2.health_damage > 0.0f);
+        // Nunca menos que em Hipotermia: dano e lentidao.
+        ConsequenceState sh;
+        auto h = Evaluate(At(Stage::Hipotermia), in, q, sh);
+        LW_CHECK(c2.health_damage >= h.health_damage);
+        LW_CHECK(c2.thermal_slowness >= h.thermal_slowness);
+        // Passado o intervalo, desmaia de novo.
+        in.delta_seconds = 61.0f;
+        auto c3 = Evaluate(o, in, q, st);
+        LW_CHECK(c3.faint);
+    }
+    // Realista: mata, nao desmaia.
+    ConsequenceState sr;
+    ConsequenceInput in; in.difficulty = Difficulty::Realista;
+    auto r = Evaluate(At(Stage::Morte), in, q, sr);
+    LW_CHECK(r.kill);
+    LW_CHECK(!r.faint);
+    // Transformado congela os eventos dos dois lados.
+    ConsequenceState sw;
+    ConsequenceInput wolf; wolf.difficulty = Difficulty::Intermediario; wolf.transformed = true;
+    LW_CHECK(!Evaluate(At(Stage::Morte), wolf, q, sw).faint);
 }

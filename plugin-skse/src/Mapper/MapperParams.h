@@ -27,6 +27,7 @@ namespace Longwinter::Mapper
         float insulation = 0.0f;
         float sealing = 0.0f;
         float volume = 0.0f;
+        bool operator==(const MaterialValues&) const = default;
     };
 
     // O grau de abrigo (Fase 3a, D030): um PISO no ambiente, e nao uma
@@ -37,6 +38,7 @@ namespace Longwinter::Mapper
     {
         float piso = 0.0f;
         float raio_metros = 0.0f;
+        bool operator==(const ShelterGradeValues&) const = default;
     };
 
     // O material do abrigo (D031): troca chuva por calor. `piso_desloca`
@@ -53,6 +55,7 @@ namespace Longwinter::Mapper
         float barra_chuva = 0.0f;
         float secar = 0.0f;
         float retem_sol = 0.0f;
+        bool operator==(const ShelterMaterialValues&) const = default;
     };
 
     // One line of spells, by tier: Novice, Apprentice, Adept. The plugin
@@ -63,6 +66,7 @@ namespace Longwinter::Mapper
         float novato = 0.0f;
         float aprendiz = 0.0f;
         float adepto = 0.0f;
+        bool operator==(const MagicTierValues&) const = default;
     };
 
     struct MapperParams
@@ -305,6 +309,7 @@ namespace Longwinter::Mapper
         // ate la so o harness o troca, por [Debug] iNivel, para rodar a
         // escada de T011 sem recompilar.
         int nivel = 1;
+        bool operator==(const MapperParams&) const = default;
     };
 
     // 1 unidade do jogo = 1.428 cm (UESP, "Units"): 70 unidades por metro.

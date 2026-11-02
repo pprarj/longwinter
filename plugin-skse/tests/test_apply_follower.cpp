@@ -112,3 +112,20 @@ LW_TEST(Apply_Follower_HoldsNothingTheSaveWouldKeep)
     LW_CHECK(Evaluate(At(95.0f, false), hot, params, ps).cast_time_offset > 0.0f); // control
     LW_CHECK_EQ(EvaluateFollower(At(95.0f, false), hot, params, fs).consequences.cast_time_offset, 0.0f);
 }
+
+// D134: fora do Realista o seguidor cai no frio como cai no calor - desmaia
+// onde o jogador desmaiaria, e nunca vai a down por frio.
+LW_TEST(Apply_Follower_ColdFaint_OutsideRealista)
+{
+    ConsequenceParams params;
+    for (const Difficulty level : { Difficulty::Basico, Difficulty::Intermediario }) {
+        ConsequenceInput in;
+        in.difficulty = level;
+        in.delta_seconds = 3.0f;
+        ConsequenceState fs;
+        const FollowerConsequences f = EvaluateFollower(At(-95.0f, false), in, params, fs);
+        LW_CHECK(f.consequences.faint);
+        LW_CHECK(!f.down);
+        LW_CHECK(!f.consequences.kill);
+    }
+}

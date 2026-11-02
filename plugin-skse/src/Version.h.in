@@ -15,6 +15,12 @@ namespace Longwinter::Version
     inline constexpr std::uint32_t kMinor = @PROJECT_VERSION_MINOR@;
     inline constexpr std::uint32_t kPatch = @PROJECT_VERSION_PATCH@;
 
+    // The public contract's encoding (Longwinter.psc GetVersion, D140 P8):
+    // major*10000 + minor*100 + patch, 0.2.19 -> 219. The plugin generator
+    // reads the same CMakeLists VERSION for the global's value (D153).
+    inline constexpr std::uint32_t kContract = kMajor * 10000 + kMinor * 100 + kPatch;
+    static_assert(kMinor < 100 && kPatch < 100, "the contract encoding only fits minor/patch < 100");
+
     // Human-readable version, e.g. "0.1.0".
     inline constexpr auto kString = "@PROJECT_VERSION@";
 

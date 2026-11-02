@@ -18,20 +18,6 @@ namespace Longwinter::Mapper
             return std::isfinite(value) ? value : fallback;
         }
 
-        // The environment the core computes, without the magic term. Same
-        // formula as the core's first step, with the shelter's heat rule the
-        // Assemble applies (ShelterHeatOffset).
-        float EnvironmentWithoutMagic(const ThermalInput& input, const CellClimate& place, const ThermalParams& thermal)
-        {
-            ThermalInput probe = input;
-            probe.magic_bonus = 0.0f;
-            const float heat = HeatReceived(probe, thermal);
-            const float offset = ShelterHeatOffset(heat, place, probe.difficulty);
-            const float sealing = std::clamp(Finite(probe.clothing_sealing), 0.0f, 1.0f);
-            const float wind = Finite(probe.wind_raw) * (1.0f - sealing);
-            const float severity = GetDifficultyMultipliers(probe.difficulty).severidade_ambiente;
-            return (Finite(probe.ambient_temp) + wind + Finite(heat) + offset) * severity;
-        }
 
         // How much one degree of magic_bonus moves the environment: the
         // severity outside, one inside a shelter (the offset undoes the
@@ -49,6 +35,21 @@ namespace Longwinter::Mapper
         {
             return std::max(0.0f, Finite(value));
         }
+    }
+
+    // The environment the core computes, without the magic term. Same
+    // formula as the core's first step, with the shelter's heat rule the
+    // Assemble applies (ShelterHeatOffset).
+    float EnvironmentWithoutMagic(const ThermalInput& input, const CellClimate& place, const ThermalParams& thermal)
+    {
+        ThermalInput probe = input;
+        probe.magic_bonus = 0.0f;
+        const float heat = HeatReceived(probe, thermal);
+        const float offset = ShelterHeatOffset(heat, place, probe.difficulty);
+        const float sealing = std::clamp(Finite(probe.clothing_sealing), 0.0f, 1.0f);
+        const float wind = Finite(probe.wind_raw) * (1.0f - sealing);
+        const float severity = GetDifficultyMultipliers(probe.difficulty).severidade_ambiente;
+        return (Finite(probe.ambient_temp) + wind + Finite(heat) + offset) * severity;
     }
 
     const char* ToString(MagicTier tier)

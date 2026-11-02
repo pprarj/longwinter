@@ -345,18 +345,10 @@ LW_TEST(Mapper_Ini_ShippedTemplate_EveryKeyApplies)
     const ThermalParams thermal_default;
     // Thermal so floats: memcmp valido.
     LW_CHECK(std::memcmp(&thermal, &thermal_default, sizeof(ThermalParams)) == 0);
-    // Mapper: comparar campo a campo via ULTIMO campo triviais? O teste
-    // antigo usava memcmp porque todo MapperParams era float. Com bool
-    // virou falso-positivo de padding, entao confere por valor dos campos
-    // que o .ini toca: os floats do CSF e o bLigado. O resto dos floats ja
-    // cai no mesmo teste se algo mudou.
-    LW_CHECK(mapper.csf_ligado == mapper_default.csf_ligado);
-    LW_CHECK(mapper.perk_survival_tenacity == mapper_default.perk_survival_tenacity);
-    LW_CHECK(mapper.perk_survival_sealing == mapper_default.perk_survival_sealing);
-    LW_CHECK(mapper.perk_survival_warm_sip == mapper_default.perk_survival_warm_sip);
-    LW_CHECK(mapper.perk_camping_hearth == mapper_default.perk_camping_hearth);
-    LW_CHECK(mapper.perk_camping_rest == mapper_default.perk_camping_rest);
-    LW_CHECK(mapper.perk_camping_conjure == mapper_default.perk_camping_conjure);
+    // Mapper: a estrutura inteira, por valor (operator== = default) -
+    // todo campo que o modelo do .ini documenta tem de bater com o padrao.
+    LW_CHECK(mapper == mapper_default);
+    LW_CHECK(mapper == MapperParams{});
     // Este tem um bool, e bool abre preenchimento: comparacao por campo.
     LW_CHECK(consequences == Longwinter::Apply::ConsequenceParams{});
     LW_CHECK(visual == Longwinter::Apply::VisualParams{});

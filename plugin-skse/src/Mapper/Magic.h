@@ -52,6 +52,13 @@ namespace Longwinter::Mapper
         float bonus = 0.0f; // skin - cooling: what goes into magic_bonus
     };
 
+    // The environment the core computes, without the magic term: the core's
+    // first step plus the shelter's heat rule. Never crossed by magic (the
+    // skin fills at most the deficit, the wind removes at most the surplus),
+    // so its sign is the side the actor is on - the perks read it (D153).
+    float EnvironmentWithoutMagic(const Engine::Thermal::ThermalInput& input, const CellClimate& place,
+        const Engine::Thermal::ThermalParams& thermal);
+
     // What the lasting spells put into magic_bonus.
     //
     // The skin fills at most the environment's DEFICIT and the wind removes

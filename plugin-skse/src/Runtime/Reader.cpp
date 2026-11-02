@@ -1,5 +1,6 @@
 #include "Runtime/Reader.h"
 
+#include "Mapper/CampPluginIds.inc"
 #include "Mapper/HeatSeed.h"
 #include "Mapper/WornArmor.h"
 #include "Runtime/Camp.h"
@@ -128,24 +129,45 @@ namespace Longwinter::Runtime
             spdlog::warn("CSF perks: TESDataHandler unavailable.");
             return;
         }
-        static constexpr const char* kCsf = "Longwinter_CSF.esp";
-        _perk_survival_tenacity = handler->LookupForm<RE::BGSPerk>(0x810, kCsf);
-        _perk_survival_sealing = handler->LookupForm<RE::BGSPerk>(0x811, kCsf);
-        _perk_survival_warm_sip = handler->LookupForm<RE::BGSPerk>(0x812, kCsf);
-        _perk_camping_hearth = handler->LookupForm<RE::BGSPerk>(0x813, kCsf);
-        _perk_camping_rest = handler->LookupForm<RE::BGSPerk>(0x814, kCsf);
-        _perk_camping_conjure = handler->LookupForm<RE::BGSPerk>(0x815, kCsf);
+        static constexpr const char* kCsf = LW_CSF_PLUGIN_NAME;
+        _perk_survival_tenacity = handler->LookupForm<RE::BGSPerk>(LW_PERK_SURVIVALTENACITY, kCsf);
+        _perk_survival_sealing = handler->LookupForm<RE::BGSPerk>(LW_PERK_SURVIVALSEALING, kCsf);
+        _perk_survival_warm_sip = handler->LookupForm<RE::BGSPerk>(LW_PERK_SURVIVALWARMSIP, kCsf);
+        _perk_camping_hearth = handler->LookupForm<RE::BGSPerk>(LW_PERK_CAMPINGHEARTH, kCsf);
+        _perk_camping_rest = handler->LookupForm<RE::BGSPerk>(LW_PERK_CAMPINGREST, kCsf);
+        _perk_camping_conjure = handler->LookupForm<RE::BGSPerk>(LW_PERK_CAMPINGCONJURE, kCsf);
+        struct Named
+        {
+            const char* name;
+            std::uint32_t local;
+            RE::BGSPerk* perk;
+        };
+        const Named all[] = {
+            { "SurvivalTenacity", LW_PERK_SURVIVALTENACITY, _perk_survival_tenacity },
+            { "SurvivalSealing", LW_PERK_SURVIVALSEALING, _perk_survival_sealing },
+            { "SurvivalWarmSip", LW_PERK_SURVIVALWARMSIP, _perk_survival_warm_sip },
+            { "CampingHearth", LW_PERK_CAMPINGHEARTH, _perk_camping_hearth },
+            { "CampingRest", LW_PERK_CAMPINGREST, _perk_camping_rest },
+            { "CampingConjure", LW_PERK_CAMPINGCONJURE, _perk_camping_conjure },
+        };
         int resolved = 0;
-        for (RE::BGSPerk* p : { _perk_survival_tenacity, _perk_survival_sealing, _perk_survival_warm_sip,
-                                _perk_camping_hearth, _perk_camping_rest, _perk_camping_conjure }) {
-            if (p) {
-                ++resolved;
-            }
+        for (const Named& p : all) {
+            resolved += p.perk ? 1 : 0;
         }
+        constexpr int total = static_cast<int>(std::size(all));
         if (resolved == 0) {
-            spdlog::info("CSF perks: 0 resolved - Longwinter_CSF.esp not in the load order (expected when the module is off).");
+            spdlog::info("CSF perks: 0 resolved - {} not in the load order (expected when the module is off).", kCsf);
+        } else if (resolved < total) {
+            // The plugin is there but some perk is not: a stale or edited
+            // plugin. Not the "module off" case, so it is a warning.
+            for (const Named& p : all) {
+                if (!p.perk) {
+                    spdlog::warn("CSF perks: {} (0x{:03X}) missing in {}.", p.name, p.local, kCsf);
+                }
+            }
+            spdlog::warn("CSF perks: {} resolved of {} - partial resolution, the missing ones never apply.", resolved, total);
         } else {
-            spdlog::info("CSF perks: {} resolved of 6.", resolved);
+            spdlog::info("CSF perks: {} resolved of {}.", resolved, total);
         }
     }
 
@@ -411,22 +433,22 @@ namespace Longwinter::Runtime
         // Fase 8 (D136(a)): perks - so se o modulo CSF estiver ligado.
         if (params.csf_ligado) {
             if (_perk_survival_tenacity && actor->HasPerk(_perk_survival_tenacity)) {
-                harvest.perk.insulation += params.perk_survival_tenacity;
+                harvest.perk.tenacity = params.perk_survival_tenacity;
             }
             if (_perk_survival_sealing && actor->HasPerk(_perk_survival_sealing)) {
-                harvest.perk.sealing += params.perk_survival_sealing;
+                harvest.perk.sealing = params.perk_survival_sealing;
             }
             if (_perk_survival_warm_sip && actor->HasPerk(_perk_survival_warm_sip)) {
-                harvest.perk.hot_drink += params.perk_survival_warm_sip;
+                harvest.perk.warm_sip = params.perk_survival_warm_sip;
             }
             if (_perk_camping_hearth && actor->HasPerk(_perk_camping_hearth)) {
-                harvest.perk.insulation += params.perk_camping_hearth;
+                harvest.perk.hearth = params.perk_camping_hearth;
             }
             if (_perk_camping_rest && actor->HasPerk(_perk_camping_rest)) {
-                harvest.perk.sealing += params.perk_camping_rest;
+                harvest.perk.rest = params.perk_camping_rest;
             }
             if (_perk_camping_conjure && actor->HasPerk(_perk_camping_conjure)) {
-                harvest.perk.magic += params.perk_camping_conjure;
+                harvest.perk.conjure = params.perk_camping_conjure;
             }
         }
 
@@ -437,12 +459,10 @@ namespace Longwinter::Runtime
             harvest.is_swimming = state->IsSwimming();
         }
         harvest.activity.in_combat = actor->IsInCombat();
-        // --- Fase 10 Etapa C: agua pontual + saida interior (MINIMO) ---
+        // --- Fase 10 Etapa C: agua pontual ---
         // Agua: TESObjectCELL::GetWaterHeight(pos,out) pontual. kHasWater flag
         // ja lido via ParentCell; IsSwimming acima e o fallback. Sem amostragem.
-        // Saida: TESObjectDOOR + ExtraTeleport/DoorTeleportData (RE/E/ExtraTeleport.h)
-        // filtrado por ForEachReferenceInRange + kTeleport (TESObjectCELL.h:202).
-        // ADIADO: estrada (sem reader), sombra havok (sunny_day existente cobre).
+        // A busca da porta de saida saiu: nada a consumia ate a 1.0 (D153).
         {
             if (RE::TESObjectCELL* cell = actor->GetParentCell()) {
                 harvest.has_water_flag = cell->cellFlags.all(RE::TESObjectCELL::Flag::kHasWater);
@@ -450,38 +470,11 @@ namespace Longwinter::Runtime
                 float wh = 0.0f;
                 if (cell->GetWaterHeight(pos, wh) && std::isfinite(wh)) {
                     harvest.water_height = wh;
-                    // pontual: ha lamina sob os pes se agua >= pes (margem ~20cm)
+                    // pontual: ha lamina sob os pes se a agua chega aos pes,
+                    // com margem de 20 unidades (~0.29 m; 70 unidades = 1 m)
                     harvest.near_water = (wh + 20.0f >= pos.z) || harvest.is_swimming;
                 } else {
                     harvest.near_water = harvest.is_swimming;
-                }
-                // Saida interior: so se interior; varre REFRs proximos filtrando DOOR+kTeleport
-                if (harvest.cell.interior) {
-                    if (auto* tes = RE::TES::GetSingleton()) {
-                        float best = -1.0f;
-                        const float r = 30.0f * 70.0f; // 30 m fixo (MEDIDO B: 0.02-0.1 ms)
-                        tes->ForEachReferenceInRange(actor, r, [&](RE::TESObjectREFR* ref) {
-                            if (!ref) {
-                                return RE::BSContainer::ForEachResult::kContinue;
-                            }
-                            RE::TESBoundObject* base = ref->GetBaseObject();
-                            if (!base || base->GetFormType() != RE::FormType::Door) {
-                                return RE::BSContainer::ForEachResult::kContinue;
-                            }
-                            if (!ref->extraList.HasType(RE::ExtraDataType::kTeleport)) {
-                                return RE::BSContainer::ForEachResult::kContinue;
-                            }
-                            const float d = pos.GetDistance(ref->GetPosition()) / 70.0f;
-                            if (best < 0.0f || d < best) {
-                                best = d;
-                            }
-                            return RE::BSContainer::ForEachResult::kContinue;
-                        });
-                        if (best >= 0.0f) {
-                            harvest.near_exit = true;
-                            harvest.nearest_exit_distance_m = best;
-                        }
-                    }
                 }
             }
         }

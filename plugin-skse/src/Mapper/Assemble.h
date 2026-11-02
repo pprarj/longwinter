@@ -42,24 +42,30 @@ namespace Longwinter::Mapper
         bool has_vampire_keyword = false;
         // Fase 5: our lasting spells active on the actor.
         ActiveMagic magic;
-        // Fase 8: perk bonuses read by Reader, applied by Assemble (D136).
+        // Fase 8: the perks the actor HAS, one value each, read by Reader
+        // (D136). Assemble decides whether each one applies this tick - a
+        // perk only works in the context its name promises (D153).
         struct PerkBonus
         {
-            float insulation = 0.0f; // +clothing_insulation (cold side)
-            float sealing = 0.0f;    // +clothing_sealing [0,1]
-            float hot_drink = 0.0f;  // +hot_drink_bonus
-            float magic = 0.0f;      // +magic_bonus
+            float tenacity = 0.0f; // Survival Tenacidade: +insulation, cold side only
+            float sealing = 0.0f;  // Survival Costura Vedada: +sealing, cold side only
+            float warm_sip = 0.0f; // Survival Gole Aquecido: +hot_drink_bonus, with a hot drink active
+            float hearth = 0.0f;   // Camping Fogueira Duradoura: +insulation, campfire in camp radius, cold side
+            float rest = 0.0f;     // Camping Descanso Revigorante: +sealing, in camp, cold side
+            float conjure = 0.0f;  // Camping Abrigo Conjurado: +magic_bonus, inside a conjured shelter
         } perk;
-        // Fase 10 Etapa C (D134) - rescue geography, MINIMO: only water + exit.
+        // A hot drink is active on the actor. Nothing in the mod makes one
+        // yet (the Drink line is the Chilled Draught, a COLD drink), so
+        // nothing sets this and Gole Aquecido stays inert until one exists.
+        bool hot_drink_active = false;
+        // Fase 10 Etapa C (D134) - rescue geography, MINIMO: only water.
         // Estrada/sombra adiadas (veredito B). Agua = pontual GetWaterHeight +
-        // IsSwimming fallback; saida = interior door with ExtraTeleport.
-        // No estrada, no havok ray for shade; shade = sunny_day existente.
+        // IsSwimming fallback. The exit-door search left in D153: nothing
+        // consumed it before 1.0.
         bool near_water = false;              // water under feet (pontual)
         float water_height = 0.0f;            // last GetWaterHeight result (0 if none)
         bool has_water_flag = false;          // cellFlags & kHasWater
         bool is_swimming = false;             // ActorState::IsSwimming fallback
-        bool near_exit = false;               // interior door with kTeleport in range
-        float nearest_exit_distance_m = -1.0f; // meters, -1 if none
     };
 
     // O estado por ator que atravessa tiques (so o jogador nesta fase).

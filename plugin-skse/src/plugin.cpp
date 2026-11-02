@@ -17,6 +17,7 @@
 #include "Runtime/SettingsPage.h"
 #include "Runtime/Thermometer.h"
 #include "Runtime/Tick.h"
+#include "Mapper/CampPluginIds.inc"
 #include "Version.h"
 
 #include <spdlog/sinks/basic_file_sink.h>
@@ -51,6 +52,23 @@ namespace
         return true;
     }
 
+    // D153: the version global answers the DLL that is loaded. The record is
+    // Constant in the plugin; writing it on every load as well means no save,
+    // however old, can hand the contract an older number.
+    void WriteVersionGlobal(const char* when)
+    {
+        auto* handler = RE::TESDataHandler::GetSingleton();
+        auto* global = handler ? handler->LookupForm<RE::TESGlobal>(LW_GLOB_VERSION, LW_CORE_PLUGIN_NAME) : nullptr;
+        if (!global) {
+            spdlog::warn("VERSION global {:03X} not found in {} ({}) - GetVersion() answers 0.", LW_GLOB_VERSION,
+                LW_CORE_PLUGIN_NAME, when);
+            return;
+        }
+        const float before = global->value;
+        global->value = static_cast<float>(Longwinter::Version::kContract);
+        spdlog::info("VERSION global {} -> {} ({})", before, global->value, when);
+    }
+
     void OnMessage(SKSE::MessagingInterface::Message* a_message)
     {
         switch (a_message->type) {
@@ -64,6 +82,7 @@ namespace
             Longwinter::Runtime::Magic::Initialize();
             Longwinter::Runtime::Thermometer::Initialize();
             Longwinter::Runtime::SettingsPage::Register();
+            WriteVersionGlobal("data loaded");
             break;
         case SKSE::MessagingInterface::kPreLoadGame:
             Longwinter::Runtime::Tick::Disarm();
@@ -71,10 +90,12 @@ namespace
         case SKSE::MessagingInterface::kPostLoadGame:
             Longwinter::Runtime::Tick::Reset("post load game", false);
             Longwinter::Runtime::Camp::OnGameLoaded("post load game");
+            WriteVersionGlobal("post load game");
             break;
         case SKSE::MessagingInterface::kNewGame:
             Longwinter::Runtime::Tick::Reset("new game", true);
             Longwinter::Runtime::Camp::OnGameLoaded("new game");
+            WriteVersionGlobal("new game");
             break;
         default:
             break;

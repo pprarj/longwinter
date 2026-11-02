@@ -2,6 +2,7 @@
 
 #include "Engine/Thermal/DifficultyTable.h"
 #include "Engine/Thermal/ThermalModel.h"
+#include "Mapper/Rest.h"
 
 #include <algorithm>
 #include <cmath>
@@ -64,12 +65,40 @@ namespace Longwinter::Mapper
         out.clothing = MapClothing(harvest.clothing, mapper);
         // O custo nao toca volume (G4/Q33) - repassado pela rua errada seria o
         // modo silencioso desta fase quebrar.
-        in.clothing_insulation = out.clothing.insulation + std::max(0.0f, harvest.perk.insulation);
-        in.clothing_sealing = std::clamp(out.clothing.sealing + harvest.perk.sealing, 0.0f, 1.0f);
+        // Os perks entram abaixo, cada um no seu contexto (D153).
+        in.clothing_insulation = out.clothing.insulation;
+        in.clothing_sealing = std::clamp(out.clothing.sealing, 0.0f, 1.0f);
         in.clothing_volume = out.clothing.volume;
 
         // --- Calor ---
         in.heat_sources = BuildHeatSources(harvest.heat, mapper);
+
+        // --- Contexto dos perks (D153). Um perk so vale onde o nome dele
+        // promete: o que guarda o frio so do lado frio (do lado quente a
+        // mesma roupa RETEM calor), o da fogueira so com a fogueira, o do
+        // acampamento so no acampamento, o do abrigo conjurado so dentro
+        // dele, o da bebida quente so com bebida quente ativa ---
+        const float camp_radius = std::max(0.0f, mapper.acampamento_raio_metros) * kUnitsPerMeter;
+        const bool campfire_near = std::isfinite(harvest.campfire_distance_units) && harvest.campfire_distance_units >= 0.0f
+                                && harvest.campfire_distance_units <= camp_radius;
+        const bool in_camp = ResolveCampComfort(harvest.camp_pieces, harvest.conjured, campfire_near, mapper).in_camp;
+        bool inside_conjured = false;
+        if (out.shelter.grade != ShelterGrade::None) {
+            const float shelter_radius = std::max(0.0f, GradeValuesOf(out.shelter.grade, mapper).raio_metros) * kUnitsPerMeter;
+            for (const auto& piece : harvest.conjured) {
+                if (std::isfinite(piece.distance_units) && std::abs(piece.distance_units) <= shelter_radius) {
+                    inside_conjured = true;
+                }
+            }
+        }
+        const auto perk = [](float value) { return std::isfinite(value) ? std::max(0.0f, value) : 0.0f; };
+        // O lado da vedacao: o ambiente antes de qualquer perk (sem bebida,
+        // sem magia). A magia nunca o cruza, entao o sinal e o lado.
+        const bool cold_before_perks = EnvironmentWithoutMagic(in, out.sheltered, thermal) < 0.0f;
+        if (cold_before_perks) {
+            const float sealing = perk(harvest.perk.sealing) + (in_camp ? perk(harvest.perk.rest) : 0.0f);
+            in.clothing_sealing = std::clamp(in.clothing_sealing + sealing, 0.0f, 1.0f);
+        }
 
         // --- Umidade: estado andado neste tique ---
         WetnessEnvironment env;
@@ -90,18 +119,31 @@ namespace Longwinter::Mapper
 
         // --- Comida e bebida: hot_drink cresce com perk (Fase 8) ---
         in.hot_food_bonus = 0.0f;
-        in.hot_drink_bonus = std::max(0.0f, harvest.perk.hot_drink);
+        in.hot_drink_bonus = harvest.hot_drink_active ? perk(harvest.perk.warm_sip) : 0.0f;
 
         // --- The lasting spells + perk de magia (Fase 8). ABOVE the shelter
         // offset: the offset reads every heat term, and magic filled below it
         // would scale with the level inside a tent ---
         out.magic = ComputeMagicHeat(harvest.magic, in, out.sheltered, mapper, thermal);
-        in.magic_bonus = out.magic.bonus + std::max(0.0f, harvest.perk.magic);
+        in.magic_bonus = out.magic.bonus + (inside_conjured ? perk(harvest.perk.conjure) : 0.0f);
 
         // --- Inside a shelter the heat received does not scale with the
         // level. Last, because it reads every heat term filled above ---
         out.shelter_heat_offset = ShelterHeatOffset(HeatReceived(in, thermal), out.sheltered, in.difficulty);
         in.magic_bonus += out.shelter_heat_offset;
+
+        // --- Isolamento dos perks: so do lado frio, julgado no ambiente
+        // FINAL do nucleo (o isolamento nao muda o ambiente, entao nao ha
+        // volta). Do lado quente o isolamento retem calor, e um perk de frio
+        // nao pode esquentar quem ja esta quente ---
+        {
+            const float sealing = std::clamp(in.clothing_sealing, 0.0f, 1.0f);
+            const float severity = GetDifficultyMultipliers(in.difficulty).severidade_ambiente;
+            const float env = (in.ambient_temp + in.wind_raw * (1.0f - sealing) + HeatReceived(in, thermal)) * severity;
+            if (std::isfinite(env) && env < 0.0f) {
+                in.clothing_insulation += perk(harvest.perk.tenacity) + (campfire_near ? perk(harvest.perk.hearth) : 0.0f);
+            }
+        }
 
         // --- Estado anterior e o tique ---
         in.prev_body_temp = state.body_temp;

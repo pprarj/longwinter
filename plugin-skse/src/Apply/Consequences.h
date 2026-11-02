@@ -51,8 +51,8 @@ namespace Longwinter::Apply
         // Fracao da vida MAXIMA a tirar neste tique, >= 0. Nunca leva a vida
         // abaixo de `dano_frio_piso_vida`.
         float health_damage = 0.0f;
-        bool kill = false;  // Morte, ou Desmaio com calor letal
-        bool faint = false; // desmaio por calor, EVENTO deste tique
+        bool kill = false;  // Morte com frio Letal, ou Desmaio com calor Letal
+        bool faint = false; // desmaio (Morte sem frio Letal, ou Desmaio com SoDesmaio), EVENTO deste tique
 
         // Continuas - o runtime as segura enquanto valerem, pelo ledger.
         float frostbite_health_penalty = 0.0f; // fracao da vida maxima, [0, 1]

@@ -43,9 +43,13 @@ namespace Longwinter::Apply
             case Stage::Congelando:
                 return params.dano_congelando_por_segundo;
             case Stage::Hipotermia:
+            case Stage::Morte:
+                // D134: fora do Realista a Morte nao mata, e quem cai nela
+                // nunca doi menos que em Hipotermia. No Realista ela mata e
+                // este valor nao e lido.
                 return params.dano_hipotermia_por_segundo;
             default:
-                return 0.0f; // Morte mata; o resto nao doi
+                return 0.0f;
             }
         }
     }
@@ -76,9 +80,15 @@ namespace Longwinter::Apply
 
         // --- Eventos: morte, desmaio, dano. Transformado congela os tres ---
         if (!input.transformed) {
+            // D134: onde o estagio final nao mata, ele desmaia - do lado
+            // quente so no regime SoDesmaio (o Basico ignora o calor), do
+            // lado frio em todo nivel cujo frio nao e Letal. O mesmo
+            // intervalo serve aos dois lados.
+            const bool cold_faint = output.stage == Stage::Morte && cold != ColdRegime::Letal;
+            const bool heat_faint = output.stage == Stage::Desmaio && heat == HeatRegime::SoDesmaio;
             if (Engine::Thermal::IsLethalStage(output.stage, heat, cold)) {
                 out.kill = true;
-            } else if (output.stage == Stage::Desmaio && heat == HeatRegime::SoDesmaio) {
+            } else if (cold_faint || heat_faint) {
                 if (state.faint_cooldown <= 0.0f) {
                     out.faint = true;
                     state.faint_cooldown = std::max(0.0f, Finite(params.desmaio_intervalo_segundos, 0.0f));
@@ -128,12 +138,15 @@ namespace Longwinter::Apply
         // D133: lentidao por estagio, nos dois lados.
         switch (output.stage) {
         case Stage::Congelando: out.thermal_slowness = Clamp01(params.lentidao_congelando); break;
-        case Stage::Hipotermia: out.thermal_slowness = Clamp01(params.lentidao_hipotermia); break;
+        case Stage::Hipotermia:
+        case Stage::Morte: out.thermal_slowness = Clamp01(params.lentidao_hipotermia); break;
         case Stage::Superaquecido: out.thermal_slowness = Clamp01(params.lentidao_superaquecido); break;
         case Stage::Exaustao: out.thermal_slowness = Clamp01(params.lentidao_exaustao); break;
         default: out.thermal_slowness = 0.0f; break;
         }
-        // Morte e Desmaio nao ganham lentidao: ja sao letal/desmaio.
+        // D133/D134: Morte anda como Hipotermia, nunca mais rapido - fora
+        // do Realista quem chega nela continua de pe entre um desmaio e
+        // outro. Desmaio (lado quente) segue sem lentidao propria.
 
         out.debt_band = ClassifyDebt(output.exposure_debt, params);
         return out;

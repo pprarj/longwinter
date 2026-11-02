@@ -82,9 +82,18 @@ Event OnPageReset(String a_page)
 	EndWhile
 EndEvent
 
+; The contract's number (major*10000 + minor*100 + patch) as x.y.z - one
+; source for the label and for GetVersion (D153).
+String Function VersionString(Int code)
+	If code <= 0
+		Return "unknown"
+	EndIf
+	Return (code / 10000) + "." + ((code / 100) % 100) + "." + (code % 100)
+EndFunction
+
 Function ShowStatus()
 	AddHeaderOption("Longwinter")
-	AddTextOption("Version", "0.2.18 (" + Longwinter.GetVersion() + ")", OPTION_FLAG_DISABLED)
+	AddTextOption("Version", VersionString(Longwinter.GetVersion()), OPTION_FLAG_DISABLED)
 	Actor player = Game.GetPlayer()
 	AddTextOption("Body temperature", Longwinter.GetTemperature(player) as Int, OPTION_FLAG_DISABLED)
 	AddTextOption("Stage", Longwinter.GetStage(player), OPTION_FLAG_DISABLED)

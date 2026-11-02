@@ -314,7 +314,7 @@ namespace Longwinter::Runtime::Consequences
             spdlog::info("KILL reason={} health_before={:.2f} max={:.2f} dead_after={:d}", why, health, max, player->IsDead());
         }
 
-        void Faint(RE::PlayerCharacter* player, RE::ActorValueOwner* owner, float push)
+        void Faint(RE::PlayerCharacter* player, RE::ActorValueOwner* owner, float push, const char* why)
         {
             const float stamina = owner->GetActorValue(RE::ActorValue::kStamina);
             owner->DamageActorValue(RE::ActorValue::kStamina, stamina);
@@ -322,7 +322,7 @@ namespace Longwinter::Runtime::Consequences
             if (process) {
                 process->KnockExplosion(player, player->GetPosition(), std::isfinite(push) ? push : 0.0f);
             }
-            spdlog::info("FAINT stamina_before={:.2f} knocked={:d} push={:.2f}", stamina, process != nullptr, push);
+            spdlog::info("FAINT reason={} stamina_before={:.2f} knocked={:d} push={:.2f}", why, stamina, process != nullptr, push);
             Visual::OnFaint();
         }
     }
@@ -483,7 +483,7 @@ namespace Longwinter::Runtime::Consequences
             Kill(player, owner, output.stage == Engine::Thermal::Stage::Morte ? "Morte" : "Desmaio");
         } else {
             if (c.faint) {
-                Faint(player, owner, params.desmaio_empurrao);
+                Faint(player, owner, params.desmaio_empurrao, output.stage == Engine::Thermal::Stage::Morte ? "Morte" : "Desmaio");
             }
             if (c.health_damage > 0.0f && max_health > 0.0f) {
                 damage_points = c.health_damage * max_health;

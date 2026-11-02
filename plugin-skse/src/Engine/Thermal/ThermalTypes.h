@@ -126,6 +126,6 @@ namespace Longwinter::Engine::Thermal
         float inercia = 1.0f;
         float dano = 1.0f;
         HeatRegime calor = HeatRegime::SoDesmaio;
-        ColdRegime frio = ColdRegime::Letal;
+        ColdRegime frio = ColdRegime::Ignorado; // padrao = Intermediario, como o calor
     };
 }

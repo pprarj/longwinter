@@ -32,7 +32,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(
     Longwinter
-    VERSION 0.2.18
+    VERSION 0.2.19
     LANGUAGES CXX
 )
 
@@ -142,6 +142,7 @@ add_executable(LongwinterTests
     tests/test_mapper_cell.cpp
     tests/test_mapper_body.cpp
     tests/test_mapper_heat_ini.cpp
+    tests/test_mapper_perks.cpp
     tests/test_mapper_camp.cpp
     tests/test_mapper_camp_plan.cpp
     tests/test_rest.cpp

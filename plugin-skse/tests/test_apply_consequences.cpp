@@ -118,7 +118,8 @@ LW_TEST(Apply_HeatSide_NeverDamages)
     }
 }
 
-// D134: Morte so mata no Realista (ColdRegime::Letal). Basico/Intermediario nao.
+// D134: Morte so mata no Realista (ColdRegime::Letal). Basico/Intermediario
+// desmaiam - "hipotermia no talo" -, e o dano de Morte e o de Hipotermia.
 LW_TEST(Apply_Morte_KillsOnlyOnRealista_D134)
 {
     ConsequenceParams lethal;
@@ -127,7 +128,8 @@ LW_TEST(Apply_Morte_KillsOnlyOnRealista_D134)
         for (const auto& params : { ConsequenceParams{}, lethal }) {
             const auto out = Once(At(Stage::Morte), level, params);
             LW_CHECK(!out.kill);
-            LW_CHECK(!out.faint);
+            LW_CHECK(out.faint);
+            LW_CHECK_EQ(out.health_damage, Once(At(Stage::Hipotermia), level, params).health_damage);
         }
     }
     for (const auto& params : { ConsequenceParams{}, lethal }) {
