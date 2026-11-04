@@ -35,6 +35,12 @@ namespace Longwinter::Engine::Thermal
         // and the heat received pay their own. 0 when nothing is drying.
         // The core turns it into a loss in the environment (EvaporativeCost).
         float evaporation = 0.0f;
+        // D166: how much of the wetness reaches the body, [0, 1]. The wet
+        // clothing's insulation loss, its aggravation of a cold target, the
+        // drying cost, the cold-margin rates and the wet hold all read
+        // wetness * wet_weight. 1 = all of it (every caller before D166);
+        // the Mapper lowers it in a mild region (Assemble).
+        float wet_weight = 1.0f;
 
         // --- Calor recebido (Q24, Q38, Q36) ---
         ThermalHeatSources heat_sources; // fontes proximas, com raio

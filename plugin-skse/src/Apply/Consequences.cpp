@@ -109,6 +109,11 @@ namespace Longwinter::Apply
                 const float floor = Clamp01(params.dano_frio_piso_vida);
                 const float room = std::max(0.0f, Clamp01(input.health_fraction) - floor);
                 out.health_damage = std::min(wanted, room);
+                // D164: on the floor, while the cold still bites, no regen.
+                const float margin = Clamp01(params.dano_frio_piso_margem);
+                if (wanted > 0.0f && Clamp01(input.health_fraction) <= floor + margin) {
+                    out.health_regen_penalty = 1.0f;
+                }
             }
         }
 
@@ -143,15 +148,20 @@ namespace Longwinter::Apply
         // D133: lentidao por estagio, nos dois lados.
         switch (output.stage) {
         case Stage::Congelando: out.thermal_slowness = Clamp01(params.lentidao_congelando); break;
-        case Stage::Hipotermia:
-        case Stage::Morte: out.thermal_slowness = Clamp01(params.lentidao_hipotermia); break;
+        case Stage::Hipotermia: out.thermal_slowness = Clamp01(params.lentidao_hipotermia); break;
+        case Stage::Morte:
+            out.thermal_slowness = std::max(Clamp01(params.lentidao_morte), Clamp01(params.lentidao_hipotermia));
+            break;
         case Stage::Superaquecido: out.thermal_slowness = Clamp01(params.lentidao_superaquecido); break;
         case Stage::Exaustao: out.thermal_slowness = Clamp01(params.lentidao_exaustao); break;
+        case Stage::Desmaio:
+            out.thermal_slowness = std::max(Clamp01(params.lentidao_desmaio), Clamp01(params.lentidao_exaustao));
+            break;
         default: out.thermal_slowness = 0.0f; break;
         }
-        // D133/D134: Morte anda como Hipotermia, nunca mais rapido - fora
-        // do Realista quem chega nela continua de pe entre um desmaio e
-        // outro. Desmaio (lado quente) segue sem lentidao propria.
+        // D163 (over D133/D134): Morte and Desmaio have their own slowness,
+        // never less than the stage before - outside the Realistic level the
+        // player stays on their feet there between two faints.
 
         out.debt_band = ClassifyDebt(output.exposure_debt, params);
         return out;

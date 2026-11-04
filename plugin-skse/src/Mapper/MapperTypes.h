@@ -122,6 +122,9 @@ namespace Longwinter::Mapper
         // night, before the weather terms and the caps (interior: the
         // place). Snow wets by it (M4).
         float air_temp = 0.0f;
+        // D166: how mild the region is, [0, 1] (RegionMildness) - 0 in an
+        // interior and in a region at or over chuva_amena_fracao.
+        float mildness = 0.0f;
         // What the sun added to the place on a clear day out in the open;
         // 0 otherwise. A shelter shades it and puts its own in its place.
         float sun_term = 0.0f;

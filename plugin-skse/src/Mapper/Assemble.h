@@ -77,6 +77,9 @@ namespace Longwinter::Mapper
         float exposure_debt = 0.0f;
         bool frostbite_marker = false;
         float wetness = 0.0f;
+        // D166: seconds of steady rain on the actor, [0, chuva_amena_minutos
+        // * 60] - up in the rain, down as fast out of it. In memory only.
+        float rain_seconds = 0.0f;
     };
 
     struct Assembled
@@ -98,6 +101,10 @@ namespace Longwinter::Mapper
         // What the lasting spells put into magic_bonus, before the offset.
         MagicHeat magic;
         ClothingTotals clothing;
+        // D166: the steady-rain clock after this tick, its progress used in
+        // this tick (from the clock before), and the weight on the wetness.
+        float rain_seconds = 0.0f;
+        float rain_progress = 0.0f;
     };
 
     Assembled Assemble(const Harvest& harvest,
@@ -109,6 +116,8 @@ namespace Longwinter::Mapper
 
     // O estado seguinte. A umidade ja foi andada no Assemble e vem do input.
     ActorThermalState Advance(const Engine::Thermal::ThermalInput& input, const Engine::Thermal::ThermalOutput& output);
+    // D166: the same, carrying the steady-rain clock of the tick.
+    ActorThermalState Advance(const Assembled& assembled, const Engine::Thermal::ThermalOutput& output);
 
     // Onde o corpo assentaria se as entradas deste tique ficassem paradas: o
     // mesmo tique com um delta enorme, partindo de onde o corpo esta agora.

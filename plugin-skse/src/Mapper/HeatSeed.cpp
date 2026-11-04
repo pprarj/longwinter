@@ -22,7 +22,7 @@ namespace Longwinter::Mapper
         constexpr std::string_view kSkyrim = "Skyrim.esm";
 
         constexpr std::array kSeed{
-            // --- Large (26+1 alias: forja alta como fogueira para secagem D) ---
+            // --- Large (26 from the Campfire list + the smelter, D167) ---
             HeatSeedEntry{ 0x051577, kSkyrim, HeatTier::Large, "GiantCampfire01Burning" },
             HeatSeedEntry{ 0x0F597F, kSkyrim, HeatTier::Large, "GiantCampfire01BurningDirt01" },
             HeatSeedEntry{ 0x0F6304, kSkyrim, HeatTier::Large, "GiantCampfire01BurningDirt02Blank" },
@@ -49,7 +49,10 @@ namespace Longwinter::Mapper
             HeatSeedEntry{ 0x0CBB2F, kSkyrim, HeatTier::Large, "Campfire01LandBurningRocks01" },
             HeatSeedEntry{ 0x101A51, kSkyrim, HeatTier::Large, "Campfire01LandBurningTundra01" },
             HeatSeedEntry{ 0x035F49, kSkyrim, HeatTier::Large, "Campfire01Burning" },
-            // --- Medium (20) ---
+            // D167: the smelter heats like the forge (2026-11-04 round); the
+            // Campfire list has it Medium.
+            HeatSeedEntry{ 0x09C6CE, kSkyrim, HeatTier::Large, "CraftingSmelterMarker1" },
+            // --- Medium (19) ---
             HeatSeedEntry{ 0x0AF8BA, kSkyrim, HeatTier::Medium, "LightCampFire01" },
             HeatSeedEntry{ 0x0B345A, kSkyrim, HeatTier::Medium, "DBFireLight01" },
             HeatSeedEntry{ 0x0B345B, kSkyrim, HeatTier::Medium, "DBFireLight01NS" },
@@ -69,7 +72,6 @@ namespace Longwinter::Mapper
             HeatSeedEntry{ 0x106112, kSkyrim, HeatTier::Medium, "FXfireWithEmbersHeavySCALED" },
             HeatSeedEntry{ 0x1092E2, kSkyrim, HeatTier::Medium, "FXfireWithEmbersHeavyToggle" },
             HeatSeedEntry{ 0x04318B, kSkyrim, HeatTier::Medium, "FXfireWithEmbersLogs01" },
-            HeatSeedEntry{ 0x09C6CE, kSkyrim, HeatTier::Medium, "CraftingSmelterMarker1" },
             // --- Small (4) ---
             HeatSeedEntry{ 0x0CD824, kSkyrim, HeatTier::Small, "FXfireWithEmbers01_Cheap" },
             HeatSeedEntry{ 0x0AA71C, kSkyrim, HeatTier::Small, "FXfireWithEmbers02Toggle" },

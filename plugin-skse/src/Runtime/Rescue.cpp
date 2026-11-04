@@ -1,5 +1,6 @@
 #include "Runtime/Rescue.h"
 
+#include "Mapper/Body.h"
 #include "Mapper/MapperParams.h"
 #include "Runtime/Camp.h"
 #include "Runtime/Config.h"
@@ -20,10 +21,19 @@ namespace Longwinter::Runtime::Rescue
         using Apply::FaintOutcome;
         using Apply::FaintSide;
 
-        // The body falls before the screen goes black: the ragdoll is the
-        // last thing the player sees.
-        constexpr float kFallSeconds = 2.0f;
-        constexpr float kFadeInSeconds = 1.0f;
+        // D162: the fall, the black and the fade back come from the ini
+        // (Apply::FaintTimesOf). The body goes down by animation, stays down
+        // through the black and the fade, and gets up once the screen is
+        // back; this long is the get-up given before the controls return.
+        constexpr float kRiseSeconds = 2.5f;
+        // D162: the idles, all Skyrim.esm, from 0_Master.hkx, no conditions
+        // (read 2026-11-04). The knock-out is the one the vanilla
+        // knocked-out-and-carried scenes play on the player (Dawnguard's
+        // temple, the Dark Brotherhood's abduction), and Frostfall's rescue
+        // does the same; the get-up is its pair.
+        constexpr RE::FormID kIdleKnockOut = 0x000D17FB; // TG05_KnockOut
+        constexpr RE::FormID kIdleGetUp = 0x000D17FA;    // TG05_GetUp
+        constexpr RE::FormID kIdleStop = 0x0010D9EE;     // IdleStop_Loose
         // The move happens shortly after the screen is black.
         constexpr float kWorkDelaySeconds = 0.5f;
         // A move that never arrives (a cell that does not load) gives up.
@@ -50,8 +60,10 @@ namespace Longwinter::Runtime::Rescue
         enum class Phase
         {
             Idle,
-            Falling,
-            Black
+            Falling, // the knock-out plays, the screen still on
+            Black,   // the hours, the robbery, the move
+            Waking,  // the fade back from black, the body still down
+            Rising   // the get-up, the controls still locked
         };
 
         enum class DestKind
@@ -80,6 +92,9 @@ namespace Longwinter::Runtime::Rescue
             Phase phase = Phase::Idle;
             float clock = 0.0f;
             float black_seconds = 0.0f;
+            float fall_seconds = 3.0f;
+            float fade_in_seconds = 3.0f;
+            bool lying = false; // the knock-out was taken: the body is down by animation
             Apply::FaintDecision decision;
             Destination dest;
             std::vector<RE::ActorHandle> followers; // standing, near: they go along
@@ -451,6 +466,78 @@ namespace Longwinter::Runtime::Rescue
             void SetObject(const RE::BSTSmartPointer<RE::BSScript::Object>&) override {}
         };
 
+        // D162: why the body cannot go down by animation now, or null.
+        const char* NoAnimation(RE::PlayerCharacter* player)
+        {
+            RE::AIProcess* process = player->GetActorRuntimeData().currentProcess;
+            const RE::ActorState* state = player->AsActorState();
+            if (!process || !state) {
+                return "noactor";
+            }
+            if (player->IsDead()) {
+                return "dead";
+            }
+            if (player->IsOnMount()) {
+                return "mounted";
+            }
+            if (state->IsSwimming()) {
+                return "swimming";
+            }
+            if (state->IsSitting()) {
+                return "sitting";
+            }
+            if (player->IsInKillMove()) {
+                return "killmove";
+            }
+            if (const RE::TESRace* race = player->GetRace()) {
+                const char* id = race->GetFormEditorID();
+                if (Mapper::MapForm(id ? id : "", false) != Engine::Thermal::ActorForm::None) {
+                    return "transformed";
+                }
+            }
+            return nullptr;
+        }
+
+        bool PlayIdle(RE::PlayerCharacter* player, RE::FormID id, const char* what)
+        {
+            RE::AIProcess* process = player->GetActorRuntimeData().currentProcess;
+            auto* idle = RE::TESForm::LookupByID<RE::TESIdleForm>(id);
+            if (!process || !idle) {
+                spdlog::info("RESCUE idle {} id={:08X} ok=0 skip={}", what, id, idle ? "noprocess" : "noform");
+                return false;
+            }
+            // true means the request was taken, not that the pose showed -
+            // that is for the eye (TESTPLAN).
+            const bool ok = process->PlayIdle(player, idle, nullptr);
+            spdlog::info("RESCUE idle {} id={:08X} ok={:d}", what, id, ok);
+            return ok;
+        }
+
+        // The body goes down by animation, or not at all: no ragdoll in the
+        // rescue. Where the animation cannot play, only the fade.
+        void LieDown(RE::PlayerCharacter* player, const char* when)
+        {
+            auto& s = S();
+            if (const char* skip = NoAnimation(player)) {
+                spdlog::info("RESCUE lie {} ok=0 skip={} (fade only)", when, skip);
+                s.lying = false;
+                return;
+            }
+            s.lying = PlayIdle(player, kIdleKnockOut, when) || s.lying;
+        }
+
+        void GetUp(RE::PlayerCharacter* player)
+        {
+            auto& s = S();
+            if (!s.lying) {
+                return;
+            }
+            s.lying = false;
+            if (!PlayIdle(player, kIdleGetUp, "getup")) {
+                PlayIdle(player, kIdleStop, "stop");
+            }
+        }
+
         // Game.FadeOutGame(false, true, hold, fade): black at once, held for
         // `hold` seconds, then back in `fade`.
         void HoldBlack(float hold)
@@ -461,9 +548,10 @@ namespace Longwinter::Runtime::Rescue
                 return;
             }
             RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback = RE::make_smart<NoAnswer>();
-            auto* args = RE::MakeFunctionArguments(false, true, static_cast<float>(hold), static_cast<float>(kFadeInSeconds));
+            const float fade = S().fade_in_seconds;
+            auto* args = RE::MakeFunctionArguments(false, true, static_cast<float>(hold), static_cast<float>(fade));
             const bool queued = vm->DispatchStaticCall("Game", "FadeOutGame", args, callback);
-            spdlog::info("RESCUE black hold={:.1f}s queued={:d}", hold, queued);
+            spdlog::info("RESCUE black hold={:.1f}s fade={:.1f}s queued={:d}", hold, fade, queued);
         }
 
         // The clock moves: hour of the day and the days passed together. The
@@ -548,6 +636,9 @@ namespace Longwinter::Runtime::Rescue
             if (s.decision.follower_goes) {
                 BringFollowers(player);
             }
+            if (s.lying) {
+                LieDown(player, "arrived");
+            }
             const RE::NiPoint3 at = player->GetPosition();
             const RE::TESObjectCELL* cell = player->GetParentCell();
             spdlog::info("RESCUE arrived cell={:08X} at=({:.1f},{:.1f},{:.1f})", cell ? cell->GetFormID() : 0, at.x, at.y, at.z);
@@ -593,6 +684,9 @@ namespace Longwinter::Runtime::Rescue
                 if (d.follower_goes) {
                     BringFollowers(player);
                 }
+                if (s.lying) {
+                    LieDown(player, "moved");
+                }
                 break;
             case DestKind::None:
                 spdlog::info("RESCUE move kind=none");
@@ -619,19 +713,46 @@ namespace Longwinter::Runtime::Rescue
             return true;
         }
 
-        void Finish(RE::PlayerCharacter* player)
+        // The black is over: the fade back starts, the body still down. The
+        // faint is held from here, so the fade and the get-up never faint.
+        void StartWaking()
+        {
+            auto& s = S();
+            const auto& params = Config::Get().Consequences();
+            Consequences::HoldFaint(params.resgate_intervalo_apos_acordar_segundos);
+            s.phase = Phase::Waking;
+            s.clock = 0.0f;
+            spdlog::info("RESCUE waking fade={:.1f}s lying={:d} hold_faint={:.0f}s", s.fade_in_seconds, s.lying,
+                params.resgate_intervalo_apos_acordar_segundos);
+        }
+
+        // The screen is back: say what happened, and get up.
+        void Wake(RE::PlayerCharacter* player)
+        {
+            auto& s = S();
+            const auto& params = Config::Get().Consequences();
+            const std::string message = Apply::FaintWakeText(s.decision, s.gold_taken);
+            if (params.resgate_caixa_ao_acordar) {
+                RE::DebugMessageBox(message.c_str());
+            } else {
+                RE::SendHUDMessage::ShowHUDMessage(message.c_str());
+            }
+            const bool was_lying = s.lying;
+            GetUp(player);
+            const RE::NiPoint3 at = player->GetPosition();
+            spdlog::info("RESCUE wake outcome={} side={} hours={:.2f} gold_taken={} moved={:d} body={:.2f} wet={:.3f} dest='{}' at=({:.1f},{:.1f},{:.1f}) box={:d} getup={:d} msg='{}'",
+                Apply::ToString(s.decision.outcome), Apply::ToString(s.decision.side), s.decision.hours, s.gold_taken,
+                s.dest.kind != DestKind::None, s.decision.body_temp, s.decision.wetness, s.dest.text, at.x, at.y, at.z,
+                params.resgate_caixa_ao_acordar, was_lying, message);
+            s.phase = Phase::Rising;
+            s.clock = 0.0f;
+        }
+
+        void Finish()
         {
             auto& s = S();
             SetControls(true);
-            const auto& params = Config::Get().Consequences();
-            Consequences::HoldFaint(params.resgate_intervalo_apos_acordar_segundos);
-            const std::string message = Apply::FaintMessage(s.decision, s.gold_taken);
-            RE::SendHUDMessage::ShowHUDMessage(message.c_str());
-            const RE::NiPoint3 at = player->GetPosition();
-            spdlog::info("RESCUE wake outcome={} side={} hours={:.2f} gold_taken={} moved={:d} body={:.2f} wet={:.3f} dest='{}' at=({:.1f},{:.1f},{:.1f}) hold_faint={:.0f}s msg='{}'",
-                Apply::ToString(s.decision.outcome), Apply::ToString(s.decision.side), s.decision.hours, s.gold_taken,
-                s.dest.kind != DestKind::None, s.decision.body_temp, s.decision.wetness, s.dest.text, at.x, at.y, at.z,
-                params.resgate_intervalo_apos_acordar_segundos, message);
+            spdlog::info("RESCUE done controls=on");
             s.phase = Phase::Idle;
         }
 
@@ -746,6 +867,7 @@ namespace Longwinter::Runtime::Rescue
         s.phase = Phase::Idle;
         s.arrival_pending = false;
         s.wake_pending = false;
+        s.lying = false;
         s.followers.clear();
         s.fire = {};
         s.order_primed = false;
@@ -816,13 +938,19 @@ namespace Longwinter::Runtime::Rescue
         s.followers = followers.nearby;
         s.phase = Phase::Falling;
         s.clock = 0.0f;
-        s.black_seconds = (std::max)(1.0f, std::isfinite(params.resgate_tela_preta_segundos) ? params.resgate_tela_preta_segundos : 6.0f);
+        const Apply::FaintTimes times = Apply::FaintTimesOf(params);
+        s.fall_seconds = times.fall;
+        s.black_seconds = times.black;
+        s.fade_in_seconds = times.fade_in;
         s.work_done = false;
         s.work_queued = false;
         s.gold_taken = 0;
         s.arrival_pending = false;
+        s.lying = false;
         SetControls(false);
-        spdlog::info("RESCUE begin outcome={} dest='{}' black={:.1f}s", Apply::ToString(d.outcome), s.dest.text, s.black_seconds);
+        LieDown(player, "fall");
+        spdlog::info("RESCUE begin outcome={} dest='{}' fall={:.1f}s black={:.1f}s fade={:.1f}s lying={:d}", Apply::ToString(d.outcome),
+            s.dest.text, s.fall_seconds, s.black_seconds, s.fade_in_seconds, s.lying);
         return d;
     }
 
@@ -854,10 +982,22 @@ namespace Longwinter::Runtime::Rescue
         }
         s.clock += frame_delta;
         if (s.phase == Phase::Falling) {
-            if (s.clock >= kFallSeconds) {
+            if (s.clock >= s.fall_seconds) {
                 HoldBlack(s.black_seconds);
                 s.phase = Phase::Black;
                 s.clock = 0.0f;
+            }
+            return;
+        }
+        if (s.phase == Phase::Waking) {
+            if (s.clock >= s.fade_in_seconds) {
+                Wake(player);
+            }
+            return;
+        }
+        if (s.phase == Phase::Rising) {
+            if (s.clock >= kRiseSeconds) {
+                Finish();
             }
             return;
         }
@@ -895,7 +1035,7 @@ namespace Longwinter::Runtime::Rescue
             return; // wake only after the arrival
         }
         if (s.work_done && s.clock >= s.black_seconds) {
-            Finish(player);
+            StartWaking();
         }
     }
 

@@ -295,4 +295,35 @@ namespace Longwinter::Apply
         }
         return "You wake.";
     }
+
+    std::string FaintWakeText(const FaintDecision& decision, int gold_taken)
+    {
+        std::string text = FaintMessage(decision, gold_taken);
+        if (decision.outcome == FaintOutcome::Morte) {
+            return text;
+        }
+        const float hours = std::isfinite(decision.hours) ? decision.hours : 0.0f;
+        const long rounded = std::lround(hours);
+        if (hours < 0.5f) {
+            text += " Less than an hour has passed.";
+        } else if (rounded == 1) {
+            text += " About an hour has passed.";
+        } else {
+            text += " About " + std::to_string(rounded) + " hours have passed.";
+        }
+        return text;
+    }
+
+    FaintTimes FaintTimesOf(const ConsequenceParams& params)
+    {
+        auto pick = [](float value, float fallback, float low, float high) {
+            const float v = std::isfinite(value) ? value : fallback;
+            return std::clamp(v, low, high);
+        };
+        FaintTimes t;
+        t.fall = pick(params.resgate_queda_segundos, 3.0f, 0.0f, 15.0f);
+        t.black = std::max(1.0f, std::isfinite(params.resgate_tela_preta_segundos) ? params.resgate_tela_preta_segundos : 6.0f);
+        t.fade_in = pick(params.resgate_volta_do_preto_segundos, 3.0f, 0.0f, 15.0f);
+        return t;
+    }
 }

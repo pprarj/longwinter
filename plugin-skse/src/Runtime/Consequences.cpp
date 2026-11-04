@@ -46,6 +46,8 @@ namespace Longwinter::Runtime::Consequences
                 return RE::ActorValue::kLeftWeaponSpeedMultiply;
             case Axis::Bow:
                 return RE::ActorValue::kBowSpeedBonus;
+            case Axis::HealRate:
+                return RE::ActorValue::kHealRateMult;
             default:
                 return RE::ActorValue::kNone;
             }
@@ -59,6 +61,7 @@ namespace Longwinter::Runtime::Consequences
             LW_GLOB_LEDGER_WEAPON_RIGHT,
             LW_GLOB_LEDGER_WEAPON_LEFT,
             LW_GLOB_LEDGER_BOW,
+            LW_GLOB_LEDGER_HEAL_RATE,
         };
 
         struct State
@@ -315,15 +318,19 @@ namespace Longwinter::Runtime::Consequences
             spdlog::info("KILL reason={} health_before={:.2f} max={:.2f} dead_after={:d}", why, health, max, player->IsDead());
         }
 
-        void Faint(RE::PlayerCharacter* player, RE::ActorValueOwner* owner, float push, const char* why)
+        // D162: with the rescue on, the rescue lays the body down by
+        // animation (Rescue::Begin); the ragdoll knock stays for the faint
+        // without a rescue.
+        void Faint(RE::PlayerCharacter* player, RE::ActorValueOwner* owner, float push, bool knock, const char* why)
         {
             const float stamina = owner->GetActorValue(RE::ActorValue::kStamina);
             owner->DamageActorValue(RE::ActorValue::kStamina, stamina);
             RE::AIProcess* process = player->GetActorRuntimeData().currentProcess;
-            if (process) {
+            const bool knocked = knock && process != nullptr;
+            if (knocked) {
                 process->KnockExplosion(player, player->GetPosition(), std::isfinite(push) ? push : 0.0f);
             }
-            spdlog::info("FAINT reason={} stamina_before={:.2f} knocked={:d} push={:.2f}", why, stamina, process != nullptr, push);
+            spdlog::info("FAINT reason={} stamina_before={:.2f} knocked={:d} push={:.2f}", why, stamina, knocked, push);
             Visual::OnFaint();
         }
     }
@@ -495,7 +502,7 @@ namespace Longwinter::Runtime::Consequences
             killed = true;
         } else {
             if (c.faint) {
-                Faint(player, owner, params.desmaio_empurrao, why);
+                Faint(player, owner, params.desmaio_empurrao, !params.resgate_ligado, why);
                 // D158: the fall opens the rescue - read the world, draw the
                 // outcome, and run it under a black screen. Death (B) is the
                 // outcome of a failed rescue where the level makes it lethal.

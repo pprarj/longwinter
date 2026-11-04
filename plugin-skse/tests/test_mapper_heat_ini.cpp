@@ -24,14 +24,15 @@ using namespace Longwinter::Engine::Thermal;
 
 // A semente conferida elemento a elemento contra as FormLists do Campfire
 // (houseCARL, 2026-09-24): 26 Large, 20 Medium, 4 Small, 10 Other -- Large ja inclui forjas, sem alias extra.
+// D167: the smelter moved from Medium to Large - 27 and 19.
 LW_TEST(Mapper_HeatSeed_CountsPerTier_MatchCampfireLists)
 {
     int counts[4]{};
     for (const auto& entry : HeatSeed()) {
         ++counts[static_cast<int>(entry.tier)];
     }
-    LW_CHECK_EQ(counts[static_cast<int>(HeatTier::Large)], 26);
-    LW_CHECK_EQ(counts[static_cast<int>(HeatTier::Medium)], 20);
+    LW_CHECK_EQ(counts[static_cast<int>(HeatTier::Large)], 27);
+    LW_CHECK_EQ(counts[static_cast<int>(HeatTier::Medium)], 19);
     LW_CHECK_EQ(counts[static_cast<int>(HeatTier::Small)], 4);
     LW_CHECK_EQ(counts[static_cast<int>(HeatTier::Other)], 10);
 }

@@ -31,6 +31,11 @@ namespace Longwinter::Apply
         // o estagio Morte, e so ele: a letalidade fica legivel pelo estagio,
         // e ninguem morre de "dor acumulada" numa faixa que diz "doi".
         float dano_frio_piso_vida = 0.10f;
+        // D164: within this fraction of maximum health above the floor, while
+        // cold damage runs, natural health regeneration stops. Without it the
+        // engine regenerates a sliver, the next tick takes it back, and the
+        // bar saws against the floor (2026-11-04 round).
+        float dano_frio_piso_margem = 0.02f;
 
         // --- Congelamento terminal (Q29) ---
 
@@ -100,6 +105,13 @@ namespace Longwinter::Apply
         float lentidao_hipotermia = 0.30f;
         float lentidao_superaquecido = 0.15f;
         float lentidao_exaustao = 0.30f;
+        // D163: the last stage of each side has its own slowness, never less
+        // than the stage before it (Hipotermia, Exaustao). 0.75: the engine
+        // runs at 370 and walks at 80 units/s (MOVT NPC_Default_MT and
+        // NPC_1HM_MT, read 2026-11-04); a run at (1 - 0.75) * 370 = 92.5 is
+        // 1.16 walks, "running is close to walking". SpeedMult scales both.
+        float lentidao_morte = 0.75f;
+        float lentidao_desmaio = 0.75f;
 
         // --- Calor letal no Realista ---
 
@@ -215,6 +227,14 @@ namespace Longwinter::Apply
         float resgate_calor_seguidor_alcance = 2.0f;
         // The black screen, and the game hours that pass under it (drawn).
         float resgate_tela_preta_segundos = 6.0f;
+        // D162: the fall before the black (the knock-out animation plays in
+        // it), and the fade back from black. The body stays down through
+        // the black and the fade, and gets up only once the screen is back.
+        float resgate_queda_segundos = 3.0f;
+        float resgate_volta_do_preto_segundos = 3.0f;
+        // D162: on waking, a message box (what happened, the hours, the gold)
+        // instead of the corner notification.
+        bool resgate_caixa_ao_acordar = true;
         float resgate_horas_min = 2.0f;
         float resgate_horas_max = 6.0f;
         // The body on waking. Where you fell: the bottom of the stage before

@@ -143,7 +143,8 @@ namespace Longwinter::Engine::Thermal
 
     bool WetColdHoldsWarming(const ThermalInput& input, const ThermalParams& params)
     {
-        const float wetness = Clamp(SanitizeFinite(input.wetness, 0.0f), 0.0f, 1.0f);
+        const float wetness = Clamp(SanitizeFinite(input.wetness, 0.0f), 0.0f, 1.0f)
+                            * Clamp(SanitizeFinite(input.wet_weight, 1.0f), 0.0f, 1.0f);
         const float wet_line = SanitizeFinite(params.molhado_sem_recuperar, 2.0f);
         if (wetness <= 0.0f || wetness < wet_line) {
             return false;
@@ -192,6 +193,9 @@ namespace Longwinter::Engine::Thermal
         input.clothing_volume = std::max(0.0f, SanitizeFinite(input.clothing_volume, 0.0f));
         input.wetness = Clamp(SanitizeFinite(input.wetness, 0.0f), 0.0f, 1.0f);
         input.evaporation = std::max(0.0f, SanitizeFinite(input.evaporation, 0.0f));
+        input.wet_weight = Clamp(SanitizeFinite(input.wet_weight, 1.0f), 0.0f, 1.0f);
+        // D166: the wetness the body feels (see ThermalInput::wet_weight).
+        const float wet_body = input.wetness * input.wet_weight;
         input.hot_food_bonus = SanitizeFinite(input.hot_food_bonus, 0.0f);
         input.hot_drink_bonus = SanitizeFinite(input.hot_drink_bonus, 0.0f);
         input.magic_bonus = SanitizeFinite(input.magic_bonus, 0.0f);
@@ -233,20 +237,20 @@ namespace Longwinter::Engine::Thermal
         // line stays one formula for every case.
         // D160 (M2): drying costs heat, and the cost enters here, beside the
         // wind - in the target, never in the accumulator (Q25).
-        const float custo_secar = EvaporativeCost(input.evaporation, params);
+        const float custo_secar = EvaporativeCost(input.evaporation, params) * input.wet_weight;
         const float env = (input.ambient_temp + vento_efetivo + calor_recebido - custo_secar) * mult.severidade_ambiente;
         output.evaporative_cost = custo_secar;
         output.skin_wind = input.wind_raw;
 
         // --- Passo 2: o alvo ---
         const float isolamento_efetivo =
-            input.clothing_insulation * (1.0f - input.wetness * params.perda_por_molhado);
+            input.clothing_insulation * (1.0f - wet_body * params.perda_por_molhado);
 
         float t_alvo = ClothedTarget(env, isolamento_efetivo, params) + input.activity;
 
         // A umidade agrava o alvo frio (Q25) - nunca no acumulador.
         if (t_alvo < 0.0f) {
-            t_alvo *= (1.0f + input.wetness * params.agravo_molhado);
+            t_alvo *= (1.0f + wet_body * params.agravo_molhado);
         }
 
         // Choque de agua gelida - Frostfall ColdWaterEffect 40/60/80 + frigid timer 30s:
@@ -265,9 +269,9 @@ namespace Longwinter::Engine::Thermal
         // recovering from the cold (taxa_aquecer); from the band's lower edge
         // up it is heating past comfort (taxa_calor).
         const bool esfriando = t_alvo < input.prev_body_temp;
-        const bool agua_gelida = input.wetness >= 0.50f && t_alvo < -35.0f && esfriando;
+        const bool agua_gelida = wet_body >= 0.50f && t_alvo < -35.0f && esfriando;
         const bool frigid_swim = input.is_swimming && input.wetness >= 0.90f && input.ambient_temp < -15.0f && esfriando;
-        const bool frigid_margin = !input.is_swimming && input.wetness >= 0.90f && input.ambient_temp < -15.0f && esfriando && t_alvo < -35.0f;
+        const bool frigid_margin = !input.is_swimming && wet_body >= 0.90f && input.ambient_temp < -15.0f && esfriando && t_alvo < -35.0f;
         const bool frigid = frigid_swim || frigid_margin;
         // D160: the two multipliers are [Modelo] fEsfriarAguaGelidaPlena / fEsfriarAguaGelida.
         const float mult_gelida = std::max(0.0f, SanitizeFinite(params.esfriar_agua_gelida, 1.0f));

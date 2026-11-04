@@ -94,6 +94,10 @@ namespace Longwinter::Mapper
             { "Celula", "fTetoNeveRegiao", &MP::teto_neve_regiao },
             { "Celula", "fTetoNeveRegiaoFracao", &MP::teto_neve_regiao_fracao },
             { "Celula", "fTetoChuva", &MP::teto_chuva },
+            { "Celula", "fChuvaAmenaFracao", &MP::chuva_amena_fracao },
+            { "Celula", "fChuvaAmenaMinutos", &MP::chuva_amena_minutos },
+            { "Celula", "fTetoChuvaAmeno", &MP::teto_chuva_ameno },
+            { "Celula", "fUmidadeAmenaPeso", &MP::umidade_amena_peso },
             { "Celula", "fCostaFator", &MP::costa_fator },
             { "Celula", "fCostaLimiar", &MP::costa_limiar },
             { "Celula", "fRelaxamentoPorSegundo", &MP::celula_relaxamento_por_segundo },
@@ -210,6 +214,7 @@ namespace Longwinter::Mapper
             { "Consequencias", "fDanoCongelando", nullptr, nullptr, nullptr, &CP::dano_congelando_por_segundo },
             { "Consequencias", "fDanoHipotermia", nullptr, nullptr, nullptr, &CP::dano_hipotermia_por_segundo },
             { "Consequencias", "fDanoPisoVida", nullptr, nullptr, nullptr, &CP::dano_frio_piso_vida },
+            { "Consequencias", "fDanoPisoMargem", nullptr, nullptr, nullptr, &CP::dano_frio_piso_margem },
             { "Consequencias", "fCongelamentoPenalidadeVida", nullptr, nullptr, nullptr, &CP::congelamento_penalidade_vida },
             { "Consequencias", "fMagickaFrioInicio", nullptr, nullptr, nullptr, &CP::magicka_frio_inicio },
             { "Consequencias", "fMagickaFrioPleno", nullptr, nullptr, nullptr, &CP::magicka_frio_pleno },
@@ -230,6 +235,8 @@ namespace Longwinter::Mapper
             { "Consequencias", "fLentidaoHipotermia", nullptr, nullptr, nullptr, &CP::lentidao_hipotermia },
             { "Consequencias", "fLentidaoSuperaquecido", nullptr, nullptr, nullptr, &CP::lentidao_superaquecido },
             { "Consequencias", "fLentidaoExaustao", nullptr, nullptr, nullptr, &CP::lentidao_exaustao },
+            { "Consequencias", "fLentidaoMorte", nullptr, nullptr, nullptr, &CP::lentidao_morte },
+            { "Consequencias", "fLentidaoDesmaio", nullptr, nullptr, nullptr, &CP::lentidao_desmaio },
             { "Consequencias", "fArcoEscala", nullptr, nullptr, nullptr, &CP::arco_escala },
             { "Consequencias", "fPassoMinimo", nullptr, nullptr, nullptr, &CP::passo_minimo },
             { "Consequencias", "fRefrescoCarga", nullptr, nullptr, nullptr, &CP::refresco_carga },
@@ -251,6 +258,8 @@ namespace Longwinter::Mapper
             { "Desmaio", "fCalorSaidaAlcance", nullptr, nullptr, nullptr, &CP::resgate_calor_saida_alcance_m },
             { "Desmaio", "fCalorSeguidorAlcance", nullptr, nullptr, nullptr, &CP::resgate_calor_seguidor_alcance },
             { "Desmaio", "fTelaPreta", nullptr, nullptr, nullptr, &CP::resgate_tela_preta_segundos },
+            { "Desmaio", "fQueda", nullptr, nullptr, nullptr, &CP::resgate_queda_segundos },
+            { "Desmaio", "fVoltaDoPreto", nullptr, nullptr, nullptr, &CP::resgate_volta_do_preto_segundos },
             { "Desmaio", "fHorasMin", nullptr, nullptr, nullptr, &CP::resgate_horas_min },
             { "Desmaio", "fHorasMax", nullptr, nullptr, nullptr, &CP::resgate_horas_max },
             { "Desmaio", "fCorpoNoLugarFrio", nullptr, nullptr, nullptr, &CP::resgate_corpo_no_lugar_frio },
@@ -466,6 +475,7 @@ namespace Longwinter::Mapper
         apply_bool("Consequencias", "bRefrescarVelocidade", consequences.refrescar_velocidade);
         apply_bool("Desmaio", "bResgate", consequences.resgate_ligado);
         apply_bool("Desmaio", "bAntesDaMorte", consequences.resgate_desmaio_antes_da_morte);
+        apply_bool("Desmaio", "bCaixaAoAcordar", consequences.resgate_caixa_ao_acordar);
         apply_bool("NPCs", "bLigado", consequences.npc_ligado);
         apply_bool("Visual", "bMensagem", visual.mensagem_ligada);
         apply_bool("Visual", "bMensagemCor", visual.mensagem_cor);

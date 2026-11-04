@@ -1,5 +1,7 @@
 #include "Runtime/Hud.h"
 
+#include "Engine/Thermal/StageTable.h"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -246,6 +248,12 @@ namespace Longwinter::Runtime::Hud
                 drawRect(cx, y + 1.0f, w, barH - 2.0f, DirectX::XMVectorSet(1.0f, 0.48f, 0.18f, 0.95f));
             }
             drawRect(cx - 1.0f, y, 2.0f, barH, DirectX::XMVectorSet(1.0f, 1.0f, 1.0f, 0.55f));
+            // D165: the stage borders on both sides, the same line as the
+            // wetness bar's levels, read from the stage table.
+            for (const float border : Longwinter::Engine::Thermal::StageBorders()) {
+                const float f = Longwinter::Engine::Thermal::ThermalBarFraction(border);
+                drawRect(x0 + barW * f - 1.0f, y, 2.0f, barH, DirectX::XMVectorSet(1.0f, 1.0f, 1.0f, 0.60f));
+            }
 
             const float wet = std::clamp(wetness, 0.0f, 1.0f);
             if (wet > 0.01f) {

@@ -33,7 +33,12 @@ namespace Longwinter::Mapper
         // abrigo em que o ator esta (Fase 3a). O abrigo e do ator, nao da
         // celula: entra DEPOIS do estado por celula, para uma tenda montada
         // nao esquentar a celula inteira para quem esta fora dela ---
-        out.cell = DeriveCellClimate(harvest.cell, mapper);
+        // D166: the steady-rain clock, read before this tick (its progress
+        // shapes this tick) and moved after it.
+        const float rain_span = std::max(0.0f, std::isfinite(mapper.chuva_amena_minutos) ? mapper.chuva_amena_minutos : 0.0f) * 60.0f;
+        const float rain_before = std::isfinite(state.rain_seconds) ? std::clamp(state.rain_seconds, 0.0f, rain_span) : 0.0f;
+        out.rain_progress = rain_span > 0.0f ? rain_before / rain_span : 1.0f;
+        out.cell = DeriveCellClimate(harvest.cell, mapper, out.rain_progress);
         CellClimate place = out.cell;
         place.ambient_temp = cells.Update(harvest.cell.cell_id, out.cell.ambient_temp, dt, mapper);
         out.shelter = ResolveShelter(harvest.shelters, mapper);
@@ -136,6 +141,17 @@ namespace Longwinter::Mapper
         out.wet = StepWetnessDetailed(state.wetness, in.clothing_sealing, env, dt, mapper);
         in.evaporation = out.wet.evaporation;
 
+        // D166: in a mild region the wetness reaches the body by
+        // umidade_amena_peso, growing to all of it with the steady rain.
+        {
+            const float rest = std::clamp(std::isfinite(mapper.umidade_amena_peso) ? mapper.umidade_amena_peso : 1.0f, 0.0f, 1.0f);
+            const float mild_weight = rest + (1.0f - rest) * out.rain_progress;
+            in.wet_weight = 1.0f + (mild_weight - 1.0f) * out.cell.mildness;
+            const float rain_in = env.exposed_rain ? std::clamp(1.0f - env.rain_block, 0.0f, 1.0f) : 0.0f;
+            const float moved = rain_in > 0.0f ? rain_in * dt : -dt;
+            out.rain_seconds = std::clamp(rain_before + moved, 0.0f, rain_span);
+        }
+
         // --- Ator ---
         in.activity = MapActivity(harvest.activity, mapper);
         in.race = MapRace(harvest.race_editor_id);
@@ -174,7 +190,7 @@ namespace Longwinter::Mapper
             const float sealing = std::clamp(in.clothing_sealing, 0.0f, 1.0f);
             const float severity = GetDifficultyMultipliers(in.difficulty).severidade_ambiente;
             const float env_final = (in.ambient_temp + in.wind_raw * (1.0f - sealing) + HeatReceived(in, thermal)
-                                        - EvaporativeCost(in.evaporation, thermal)) * severity;
+                                        - EvaporativeCost(in.evaporation, thermal) * in.wet_weight) * severity;
             if (std::isfinite(env_final) && env_final < 0.0f) {
                 in.clothing_insulation += perk(harvest.perk.tenacity) + (campfire_near ? perk(harvest.perk.hearth) : 0.0f);
             }
@@ -208,6 +224,13 @@ namespace Longwinter::Mapper
         next.exposure_debt = output.exposure_debt;
         next.frostbite_marker = output.frostbite_marker;
         next.wetness = input.wetness;
+        return next;
+    }
+
+    ActorThermalState Advance(const Assembled& assembled, const ThermalOutput& output)
+    {
+        ActorThermalState next = Advance(assembled.input, output);
+        next.rain_seconds = assembled.rain_seconds;
         return next;
     }
 }

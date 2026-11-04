@@ -142,4 +142,20 @@ namespace Longwinter::Apply
 
     // O aviso ao acordar: o que aconteceu, e no roubo quanto ouro se foi.
     std::string FaintMessage(const FaintDecision& decision, int gold_taken);
+
+    // D162: the waking text - what happened (FaintMessage) and the hours
+    // that passed, rounded: "About 3 hours have passed."
+    std::string FaintWakeText(const FaintDecision& decision, int gold_taken);
+
+    // D162: the three timings of the sequence, sanitized: the fall before
+    // the black, the black, and the fade back. NaN or infinite falls back to
+    // the default (3, 6, 3); the fall and the fade stay in [0, 15], the
+    // black is at least 1.
+    struct FaintTimes
+    {
+        float fall = 3.0f;
+        float black = 6.0f;
+        float fade_in = 3.0f;
+    };
+    FaintTimes FaintTimesOf(const ConsequenceParams& params);
 }

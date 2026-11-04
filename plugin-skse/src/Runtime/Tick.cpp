@@ -140,7 +140,7 @@ namespace Longwinter::Runtime::Tick
             if (assembled.input.actor_form == Engine::Thermal::ActorForm::None) {
                 Engine::Thermal::ReconcileStageAcrossRelief(output, stage_before_relief);
             }
-            state.player = Mapper::Advance(assembled.input, output);
+            state.player = Mapper::Advance(assembled, output);
             // D160: the level of the clothing's water, told when it worsens
             // and when the clothing is dry again - behind the same switch as
             // the stage messages ([Visual] bMensagem).

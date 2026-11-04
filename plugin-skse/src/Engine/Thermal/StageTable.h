@@ -16,9 +16,24 @@
 #include "Engine/Thermal/ThermalOutput.h"
 #include "Engine/Thermal/ThermalTypes.h"
 
+#include <array>
+#include <span>
+
 namespace Longwinter::Engine::Thermal
 {
     Stage ClassifyStage(float body_temp);
+
+    // D165: the eight stage borders, coldest first: Morte | Hipotermia |
+    // Congelando | ComFrio | Fresco, then Morno | Quente | Superaquecido |
+    // Exaustao | Desmaio. ClassifyStage reads them, and so do the thermal
+    // bar's marks - one table, no copy of the numbers. On the cold side the
+    // border belongs to the colder stage; on the hot side to the hotter one.
+    inline constexpr std::array<float, 8> kStageBorders{ -90.0f, -70.0f, -50.0f, -25.0f, 25.0f, 50.0f, 70.0f, 90.0f };
+    std::span<const float> StageBorders();
+
+    // D165: where a body temperature sits on the thermal bar, [0, 1] from
+    // the left (-100) to the right (+100) end; 0.5 is the zero line.
+    float ThermalBarFraction(float body_temp);
 
     // D126: the relief (a drink, a Soothe) moves the carried body BEFORE the
     // core runs, so the core compares against an already-relieved previous

@@ -73,9 +73,10 @@ LW_TEST(Fase10_D133_ThermalSlowness_ByStage_BothSides) {
     LW_CHECK_NEAR(sl(Stage::Exaustao), 0.30f, 1e-6f);
     LW_CHECK_NEAR(sl(Stage::Morno), 0.0f, 1e-6f);
     LW_CHECK_NEAR(sl(Stage::Fresco), 0.0f, 1e-6f);
-    // D133/D134: o pior estagio frio nunca anda mais rapido que Hipotermia.
-    LW_CHECK_NEAR(sl(Stage::Morte), 0.30f, 1e-6f);
-    LW_CHECK_NEAR(sl(Stage::Desmaio), 0.0f, 1e-6f);
+    // D163 (over D133/D134): the last stage of each side has its own
+    // slowness, never less than the stage before.
+    LW_CHECK_NEAR(sl(Stage::Morte), 0.75f, 1e-6f);
+    LW_CHECK_NEAR(sl(Stage::Desmaio), 0.75f, 1e-6f);
 }
 LW_TEST(Fase10_D133_SpeedAxis_MultiplicativeComposition) {
     Consequences c; c.volume.movimento = 0.16f; c.thermal_slowness = 0.30f;

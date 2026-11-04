@@ -42,6 +42,7 @@ namespace Longwinter::Apply
         WeaponRight,
         WeaponLeft,
         Bow,
+        HealRate, // D164
         Count
     };
 

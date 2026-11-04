@@ -262,7 +262,7 @@ namespace Longwinter::Runtime::Npcs
                 follower ? Consequences::TickParams(thermal, entry->state.body_temp, entry->state.exposure_debt) : thermal;
             const Mapper::Assembled assembled = Mapper::Assemble(harvest, entry->state, cells, delta_seconds, mapper, thermal);
             const Engine::Thermal::ThermalOutput output = Engine::Thermal::Tick(assembled.input, tick_params);
-            entry->state = Mapper::Advance(assembled.input, output);
+            entry->state = Mapper::Advance(assembled, output);
             Contract::Stage(actor->GetFormID(), Mapper::ContractReadingOf(output.body_temp, output.stage, assembled.shelter.grade));
 
             Apply::ConsequenceInput in;

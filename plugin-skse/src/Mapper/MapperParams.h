@@ -146,6 +146,18 @@ namespace Longwinter::Mapper
         float teto_neve_regiao = -75.0f;
         float teto_neve_regiao_fracao = 0.45f;
         float teto_chuva = -28.0f;
+        // D166: a mild region (snow share under chuva_amena_fracao, linear
+        // from 0) feels rain slowly. Just wet, the wetness reaches the body
+        // only by umidade_amena_peso and the rain holds the place under
+        // teto_chuva_ameno; under steady rain both grow to the full value
+        // (weight 1, teto_chuva) in chuva_amena_minutos real minutes, and
+        // fall back as fast out of it. A region at or over the fraction is
+        // as before. 0.30 leaves the Dawnstar coast (0.60) alone; 15 minutes
+        // is D166's "hypothermia only after a long exposure".
+        float chuva_amena_fracao = 0.30f;
+        float chuva_amena_minutos = 15.0f;
+        float teto_chuva_ameno = 0.0f;
+        float umidade_amena_peso = 0.0f;
         // D160: the cold coast, as parameters (same values): outside, the
         // place is held at or under SeaColdFloor * costa_fator where that is
         // colder than costa_limiar. It runs BEFORE the shelter now, so the

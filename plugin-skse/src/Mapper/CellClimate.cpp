@@ -156,7 +156,17 @@ namespace Longwinter::Mapper
         return out;
     }
 
-    CellClimate DeriveCellClimate(const CellSnapshot& cell, const MapperParams& params)
+    float RegionMildness(float snow_share, const MapperParams& params)
+    {
+        const float fraction = Finite(params.chuva_amena_fracao, 0.0f);
+        if (!(fraction > 0.0f)) {
+            return 0.0f;
+        }
+        const float share = std::clamp(Finite(snow_share, 0.0f), 0.0f, 1.0f);
+        return std::clamp(1.0f - share / fraction, 0.0f, 1.0f);
+    }
+
+    CellClimate DeriveCellClimate(const CellSnapshot& cell, const MapperParams& params, float rain_progress)
     {
         CellClimate out;
 
@@ -234,8 +244,16 @@ namespace Longwinter::Mapper
                 ambient = std::min(ambient, params.teto_neve_regiao);
             }
         }
-        if (cell.weather_rain && ambient > params.teto_chuva) {
-            ambient = params.teto_chuva;
+        // D166: in a mild region the rain cap starts at teto_chuva_ameno and
+        // reaches teto_chuva with the steady rain's progress.
+        out.mildness = RegionMildness(snow_share, params);
+        if (cell.weather_rain) {
+            const float progress = std::clamp(Finite(rain_progress, 1.0f), 0.0f, 1.0f);
+            const float mild_cap = params.teto_chuva_ameno + (params.teto_chuva - params.teto_chuva_ameno) * progress;
+            const float cap = params.teto_chuva + (mild_cap - params.teto_chuva) * out.mildness;
+            if (ambient > cap) {
+                ambient = cap;
+            }
         }
         out.sunny_day = clear_sky && !night;
 

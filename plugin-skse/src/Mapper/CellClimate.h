@@ -23,7 +23,14 @@
 
 namespace Longwinter::Mapper
 {
-    CellClimate DeriveCellClimate(const CellSnapshot& cell, const MapperParams& params);
+    // D166: `rain_progress` [0, 1] is how far steady rain has gone in a mild
+    // region (Assemble keeps the clock): the rain cap there runs from
+    // teto_chuva_ameno at 0 to teto_chuva at 1. 1 = the cap of before D166.
+    CellClimate DeriveCellClimate(const CellSnapshot& cell, const MapperParams& params, float rain_progress = 1.0f);
+
+    // D166: 1 in a region with no snow in its weather list, falling in a
+    // line to 0 at chuva_amena_fracao. 0 when the fraction is not positive.
+    float RegionMildness(float snow_share, const MapperParams& params);
     float SeaColdFloor(float world_y);
 
     // Uma lista de tempos de uma Region que toca a celula: o cabecalho RDAT
