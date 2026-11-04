@@ -6,6 +6,7 @@
 // O que vem do proprio ator: umidade (estado que a Fase 2 mantem entre
 // tiques), atividade, raca e forma.
 
+#include "Engine/Thermal/ThermalParams.h"
 #include "Engine/Thermal/ThermalTypes.h"
 #include "Mapper/MapperParams.h"
 
@@ -26,25 +27,68 @@ namespace Longwinter::Mapper
         float snow_block = 0.0f;
         float shelter_dry = 0.0f;
         bool is_interior = false;
+        // D160 (M1): a clear day on the clothing - exterior, out of any
+        // shelter. The Assemble fills it false inside a shelter.
         bool sunny_day = false;
-        float wind_speed = 0.0f; // 0..1 weather wind
+        // D160 (M1): windSpeed 0..1 on the clothing's surface; 0 indoors and
+        // inside a shelter (the Assemble fills it so).
+        float wind_speed = 0.0f;
         // D157: the place temperature the actor is in (after the shelter and
         // the water). Colder than secar_frio_inicio, drying slows down,
         // unless the actor is near heat. 0 = no slow-down.
         float ambient_temp = 0.0f;
+        // D160 (M4): the air temperature of the place - the climate's base
+        // with the night, before the weather terms - for the snow.
+        float air_temp = 0.0f;
+        // D114/D160: the skin spell's spare heat, which dries as heat does
+        // but is not a heat source for "near heat".
+        float magic_heat = 0.0f;
+        // D160: the one "near heat" line, [Modelo] fMolhadoCalorLimiar
+        // (ThermalParams::molhado_calor_limiar). The Assemble copies it.
+        float near_heat_line = Engine::Thermal::ThermalParams{}.molhado_calor_limiar;
     };
 
     // D157: the drying multiplier from the cold, in [secar_frio_minimo, 1].
-    // 1 from secar_frio_inicio up and near heat; secar_frio_minimo from
-    // secar_frio_pleno down; linear between.
-    float ColdDryingFactor(float ambient_temp, float heat_received, const MapperParams& params);
+    // 1 from secar_frio_inicio up and near heat (heat above
+    // `near_heat_line`); secar_frio_minimo from secar_frio_pleno down;
+    // linear between.
+    float ColdDryingFactor(float ambient_temp, float heat_received, const MapperParams& params,
+        float near_heat_line = Engine::Thermal::ThermalParams{}.molhado_calor_limiar);
 
-    // Um passo da umidade [0,1]. Nadar encharca na hora; chuva e neve molham
-    // na proporcao do que a vedacao NAO barra; fora disso seca, mais devagar
-    // quanto mais vedada a roupa (N-3: a velocidade de secagem sai da
-    // vedacao) e mais depressa perto do fogo. Dentro de um abrigo a chuva e
-    // a neve chegam na proporcao que ele nao barra, e a secagem dele soma a
-    // da roupa sem freio de vedacao - seca pelado tambem (D030).
+    // D160 (M4): how much of molhar_neve falling snow wets, in
+    // [neve_seca_fator, 1], by the air temperature.
+    float SnowWetFactor(float air_temp, const MapperParams& params);
+
+    // D160: one tick of the clothing's water, every term apart (the dump and
+    // the scenarios read them). Rates are wetness per second.
+    struct WetnessStep
+    {
+        float wetness = 0.0f;   // after the tick, [0,1]
+        float wetting = 0.0f;   // rain or snow reaching the clothing
+        float drying = 0.0f;    // every drying term together
+        float dry_air = 0.0f;   // base x air x wind x sun x brake x the air's own
+        float dry_heat = 0.0f;  // from the heat received and the skin's spare
+        float dry_shelter = 0.0f; // the shelter's own
+        float dry_sun = 0.0f;   // the part of dry_air the sun added
+        float air_factor = 1.0f;  // f_ar used for the air's drying (1 near heat)
+        float wind_factor = 1.0f; // f_vento
+        float sun_factor = 1.0f;  // f_sol
+        float snow_factor = 1.0f; // SnowWetFactor, 1 without snow
+        // M2: the drying the body pays for - the air's, at the air's own
+        // temperature (no near-heat lift), without the sun; and the shelter's
+        // own the same way. 0 when there was no water to dry.
+        float evaporation = 0.0f;
+    };
+
+    // D160 (M1, M3, M4): one step of the wetness [0,1]. Swimming soaks at
+    // once. Otherwise wetting and drying run together as one balance per
+    // tick: wetting = the rain (or the snow, by the air temperature) that
+    // neither the sealing nor the shelter stops; drying = secar x f_ar x
+    // f_vento x f_sol x brake x the air's own, plus the heat received's own
+    // drying, plus the shelter's. The sealing brakes the drying (N-3).
+    WetnessStep StepWetnessDetailed(float previous, float sealing, const WetnessEnvironment& env, float delta_seconds, const MapperParams& params);
+
+    // StepWetnessDetailed(...).wetness.
     float StepWetness(float previous, float sealing, const WetnessEnvironment& env, float delta_seconds, const MapperParams& params);
 
     struct ActivityState

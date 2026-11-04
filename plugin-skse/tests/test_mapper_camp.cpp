@@ -327,7 +327,9 @@ LW_TEST(Mapper_Shelter_Material_RainAndDrying)
         auto fRain = with(forrada, true, false);
         fRain.is_interior = false;
         LW_CHECK_NEAR(StepWetness(0.5f, 0.0f, eRain, 10.0f, params), 0.5 - 0.008 * 10, 1e-5);
-        LW_CHECK_NEAR(StepWetness(0.5f, 0.0f, fRain, 10.0f, params), 0.5 + 0.020 * 10, 1e-5);
+        // D160 (M3): wetting and drying are one balance - the Forrada's own
+        // drying (0.002/s) works in the rain too.
+        LW_CHECK_NEAR(StepWetness(0.5f, 0.0f, fRain, 10.0f, params), 0.5 + (0.020 - 0.002) * 10, 1e-5);
     }
 
     // A Encerada seca mais rapido que a Forrada, e as duas mais que nada.

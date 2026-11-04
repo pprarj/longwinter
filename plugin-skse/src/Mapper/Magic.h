@@ -50,6 +50,9 @@ namespace Longwinter::Mapper
         // heat rule applied). The two limits are measured against it.
         float environment = 0.0f;
         float bonus = 0.0f; // skin - cooling: what goes into magic_bonus
+        // D114/D160: what the skin line could not spend on warming (the part
+        // the deficit cap threw away), >= 0. It dries the clothing as heat.
+        float skin_spare = 0.0f;
     };
 
     // The environment the core computes, without the magic term: the core's

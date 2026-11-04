@@ -16,15 +16,16 @@ namespace Longwinter::Mapper
             return std::isfinite(value) ? value : fallback;
         }
 
-        // "Near a fire" for drying: the line the weather factors below
-        // already used, and the default of [Modelo] fMolhadoCalorLimiar.
-        constexpr float kDryingNearHeat = 5.0f;
+        float Line(float near_heat_line)
+        {
+            return Finite(near_heat_line, Engine::Thermal::ThermalParams{}.molhado_calor_limiar);
+        }
     }
 
-    float ColdDryingFactor(float ambient_temp, float heat_received, const MapperParams& params)
+    float ColdDryingFactor(float ambient_temp, float heat_received, const MapperParams& params, float near_heat_line)
     {
         const float heat = std::max(0.0f, Finite(heat_received, 0.0f));
-        if (heat > kDryingNearHeat) {
+        if (heat > Line(near_heat_line)) {
             return 1.0f;
         }
         const float minimo = std::clamp(Finite(params.secar_frio_minimo, 1.0f), 0.0f, 1.0f);
@@ -41,63 +42,97 @@ namespace Longwinter::Mapper
         return 1.0f - t * (1.0f - minimo);
     }
 
-    float StepWetness(float previous, float sealing, const WetnessEnvironment& env, float delta_seconds, const MapperParams& params)
+    float SnowWetFactor(float air_temp, const MapperParams& params)
     {
+        const float seca = std::clamp(Finite(params.neve_seca_fator, 1.0f), 0.0f, 1.0f);
+        const float umida = Finite(params.neve_umida_acima, 0.0f);
+        const float fria = Finite(params.neve_seca_abaixo, umida);
+        const float air = Finite(air_temp, umida);
+        if (air >= umida) {
+            return 1.0f;
+        }
+        if (fria >= umida || air <= fria) {
+            return seca;
+        }
+        const float t = (umida - air) / (umida - fria);
+        return 1.0f - t * (1.0f - seca);
+    }
+
+    WetnessStep StepWetnessDetailed(float previous, float sealing, const WetnessEnvironment& env, float delta_seconds, const MapperParams& params)
+    {
+        WetnessStep out;
         const float prev = std::clamp(Finite(previous, 0.0f), 0.0f, 1.0f);
         const float seal = std::clamp(Finite(sealing, 0.0f), 0.0f, 1.0f);
         const float dt = std::max(0.0f, Finite(delta_seconds, 0.0f));
 
         if (env.swimming) {
-            return 1.0f;
+            out.wetness = 1.0f;
+            return out;
         }
 
         const float rain_pass = 1.0f - std::clamp(Finite(env.rain_block, 0.0f), 0.0f, 1.0f);
         const float snow_pass = 1.0f - std::clamp(Finite(env.snow_block, 0.0f), 0.0f, 1.0f);
 
-        float rate = 0.0f;
+        // --- Wetting (M4: the snow by the air temperature) ---
         if (env.exposed_rain) {
-            rate = params.molhar_chuva * (1.0f - seal) * rain_pass;
+            out.wetting = std::max(0.0f, Finite(params.molhar_chuva, 0.0f)) * (1.0f - seal) * rain_pass;
         } else if (env.exposed_snow) {
-            rate = params.molhar_neve * (1.0f - seal) * snow_pass;
+            out.snow_factor = SnowWetFactor(env.air_temp, params);
+            out.wetting = std::max(0.0f, Finite(params.molhar_neve, 0.0f)) * out.snow_factor * (1.0f - seal) * snow_pass;
         }
 
-        if (rate > 0.0f) {
-            return std::clamp(prev + rate * dt, 0.0f, 1.0f);
-        }
+        // --- Drying (M1): one rate, every factor apart ---
+        const float base = std::max(0.0f, Finite(params.secar, 0.0f));
+        const float brake = std::clamp(1.0f - Finite(params.secar_vedacao_freio, 0.0f) * seal, 0.0f, 1.0f);
+        const float fires = std::max(0.0f, Finite(env.heat_received, 0.0f));
+        const float magic = std::max(0.0f, Finite(env.magic_heat, 0.0f));
 
-        const float heat = std::max(0.0f, Finite(env.heat_received, 0.0f));
-        const float brake = std::clamp(1.0f - params.secar_vedacao_freio * seal, 0.0f, 1.0f);
-        // A-F: fatores compostos para nao deixar secagem igual em todo lugar.
-        // - A interior sem fogo: *0.55 (troca de ar baixa)
-        // - B interior com fogo:     (1+heat*secar_por_calor) domina -> rapida
-        // - C ceu aberto bom/sol/vento: *1.35 sol, *1.15 vento
-        // - D ceu aberto bom + fogo:  os dois -> mais rapida
-        // - E ceu aberto chuva/neve sem fogo: 0 ou 0.15 (nao seca / seca lenta)
-        // - F ceu aberto ruim + fogo: fogo compensa parcial (0.35 chuva, 0.55 neve)
-        // Usa exposicao EFETIVA (apos block do abrigo) - tenda Encerada bloqueia chuva.
-        const bool effective_rain = env.exposed_rain && rain_pass > 0.01f;
-        const bool effective_snow = env.exposed_snow && snow_pass > 0.01f;
-        float weather_mul = 1.0f;
+        // The air: its temperature (D157) - lifted to 1 near heat, where the
+        // fire warms the air around the clothing; the body pays only the air's
+        // own, unlifted.
+        const float air_own = ColdDryingFactor(env.ambient_temp, 0.0f, params, env.near_heat_line);
+        out.air_factor = ColdDryingFactor(env.ambient_temp, fires, params, env.near_heat_line);
+
+        // The air's own allowance: indoors it barely moves; precipitation that
+        // actually reaches the actor saturates it (a shelter that stops the
+        // rain leaves the air as it is, as before).
+        float air_allows = 1.0f;
         if (env.is_interior) {
-            weather_mul = (heat > kDryingNearHeat) ? 1.0f : 0.55f; // A vs B
-        } else {
-            if (effective_rain) {
-                weather_mul = (heat > kDryingNearHeat) ? 0.35f : 0.0f; // E chuva vs F chuva+fogo
-            } else if (effective_snow) {
-                weather_mul = (heat > kDryingNearHeat) ? 0.55f : 0.15f; // E neve vs F neve+fogo
-            } else {
-                // ceu aberto bom: sol e vento aceleram
-                weather_mul = 1.0f;
-                if (env.sunny_day) weather_mul *= 1.35f; // C/D sol
-                if (env.wind_speed > 0.30f) weather_mul *= 1.15f;
-            }
+            air_allows = std::max(0.0f, Finite(params.secar_interior, 1.0f));
+        } else if (env.exposed_rain && rain_pass > 0.01f) {
+            air_allows = std::max(0.0f, Finite(params.secar_chuva_ar, 1.0f));
+        } else if (env.exposed_snow && snow_pass > 0.01f) {
+            air_allows = std::max(0.0f, Finite(params.secar_neve_ar, 1.0f));
         }
-        // D157: the cold slows all of it, the shelter's own drying too -
-        // near heat the factor is 1 and the heat term speeds it as before.
-        const float cold = ColdDryingFactor(env.ambient_temp, heat, params);
-        const float dry = ((params.secar * brake * (1.0f + heat * params.secar_por_calor) * weather_mul)
-            + std::max(0.0f, Finite(env.shelter_dry, 0.0f))) * cold;
-        return std::clamp(prev - dry * dt, 0.0f, 1.0f);
+
+        const float wind = env.is_interior ? 0.0f : std::clamp(Finite(env.wind_speed, 0.0f), 0.0f, 1.0f);
+        out.wind_factor = 1.0f + std::max(0.0f, Finite(params.secar_vento, 0.0f)) * wind;
+        const bool sun = env.sunny_day && !env.is_interior;
+        out.sun_factor = sun ? 1.0f + std::max(0.0f, Finite(params.secar_sol, 0.0f)) : 1.0f;
+
+        const float air_no_sun = base * out.air_factor * out.wind_factor * brake * air_allows;
+        out.dry_air = air_no_sun * out.sun_factor;
+        out.dry_sun = out.dry_air - air_no_sun;
+        out.dry_heat = base * std::max(0.0f, Finite(params.secar_por_calor, 0.0f)) * (fires + magic) * brake;
+        // The shelter's own drying (D030), slowed by the cold as the air's
+        // is (D157); it dries the naked too, so no brake.
+        const float shelter = std::max(0.0f, Finite(env.shelter_dry, 0.0f));
+        out.dry_shelter = shelter * out.air_factor;
+        out.drying = out.dry_air + out.dry_heat + out.dry_shelter;
+
+        // --- M3: one balance per tick ---
+        out.wetness = std::clamp(prev + (out.wetting - out.drying) * dt, 0.0f, 1.0f);
+
+        // --- M2: what the body pays - only while there is water to dry ---
+        if (prev > 0.0f || out.wetting > 0.0f) {
+            out.evaporation = (base * air_own * out.wind_factor * brake * air_allows) + shelter * air_own;
+        }
+        return out;
+    }
+
+    float StepWetness(float previous, float sealing, const WetnessEnvironment& env, float delta_seconds, const MapperParams& params)
+    {
+        return StepWetnessDetailed(previous, sealing, env, delta_seconds, params).wetness;
     }
 
     float MapActivity(const ActivityState& state, const MapperParams& params)

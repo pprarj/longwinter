@@ -129,10 +129,47 @@ namespace Longwinter::Mapper
 
         // --- Umidade, por segundo real ---
         float molhar_chuva = 0.020f;    // encharca em ~50 s sem vedacao
-        float molhar_neve = 0.005f;     // neve molha devagar
+        // D160 (M4): the rate of WET snow, near freezing - 0.8 of the rain
+        // (the study, rule 5: snow near 0 soaks almost like rain). Colder
+        // snow wets less: see neve_* below. Was 0.005 for every snow.
+        float molhar_neve = 0.016f;
         float secar = 0.004f;           // seca em ~4 min sem vedacao nem calor
         float secar_vedacao_freio = 0.6f; // vedacao 1.0 seca 60% mais devagar
-        float secar_por_calor = 0.05f;  // cada ponto de calor recebido acelera 5%
+        // D160 (M1): the heat received ADDS a drying of its own,
+        // secar * secar_por_calor * heat (with the sealing brake), instead of
+        // multiplying the air's. 0.10 makes a large fire at 1 m (53) dry
+        // 5.3 times the base rate - inside the Frostfall range (a fire dries
+        // 3 to 10 times its base) - and is the value that lets that fire
+        // beat the rain under a Forrada tent while a small fire in the open
+        // does not (Docs/FASE-10-UMIDADE-ANEXO.md, S4a and S4b). Was 0.05.
+        float secar_por_calor = 0.10f;
+        // D160 (M1): the wind on the clothing's surface speeds the drying:
+        // f_vento = 1 + secar_vento * windSpeed (0..1). 2 gives 2.4 at the
+        // strongest vanilla blizzard (0.698) - convective transfer grows with
+        // the wind (study, rules 2-3), kept linear and modest. Interior and
+        // inside a shelter: no wind.
+        float secar_vento = 2.0f;
+        // D160 (M1): a clear day out in the open dries 1 + secar_sol faster.
+        // 0.35 is the 1.35 the code carried; Frostfall's sun is 15/10.5 = 1.43.
+        float secar_sol = 0.35f;
+        // D160 (M1): what the air itself allows, besides its temperature.
+        // Indoors the air barely moves (0.55, the code's old "A"). In the
+        // rain the air is saturated: 0, the code's old "rain without fire".
+        // In falling snow 0.15, the old "snow without fire". The fire's own
+        // drying is not touched by these.
+        float secar_interior = 0.55f;
+        float secar_chuva_ar = 0.0f;
+        float secar_neve_ar = 0.15f;
+        // D160 (M4): snow wets by the air temperature of the place (the
+        // climate's base, with the night, before the weather terms):
+        // molhar_neve at or above neve_umida_acima, molhar_neve *
+        // neve_seca_fator at or below neve_seca_abaixo, linear between.
+        // Scale conversion (study rule 5: wet snow -7 to +4 C; this scale
+        // runs about 1.2 points per degree, Whiterun clear near +1, Dawnstar
+        // clear near -23): -5 is the wet line, -25 the dry one.
+        float neve_umida_acima = -5.0f;
+        float neve_seca_abaixo = -25.0f;
+        float neve_seca_fator = 0.02f;
         // D157: no frio a secagem anda devagar, salvo perto de calor. De
         // secar_frio_inicio para baixo cai em linha ate secar_frio_minimo em
         // secar_frio_pleno. Dawnstar em tempo firme (~-23): fator ~0.22, a

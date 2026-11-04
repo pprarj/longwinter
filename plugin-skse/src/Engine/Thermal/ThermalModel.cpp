@@ -155,6 +155,21 @@ namespace Longwinter::Engine::Thermal
         return SumHeatSources(input.heat_sources, params) < SanitizeFinite(params.molhado_calor_limiar, 5.0f);
     }
 
+    float EvaporativeCost(float evaporation, const ThermalParams& params)
+    {
+        const float rate = std::max(0.0f, SanitizeFinite(evaporation, 0.0f));
+        const float maximo = std::max(0.0f, SanitizeFinite(params.custo_secar_maximo, 0.0f));
+        if (rate <= 0.0f || maximo <= 0.0f) {
+            return 0.0f;
+        }
+        const float meia = std::max(0.0f, SanitizeFinite(params.custo_secar_meia, 0.0f));
+        if (meia <= 0.0f) {
+            return maximo; // degenerate half-point: any drying pays the maximum
+        }
+        const float per_minute = rate * 60.0f; // custo_secar_meia is per minute
+        return maximo * per_minute / (per_minute + meia);
+    }
+
     float HeatReceived(const ThermalInput& input, const ThermalParams& params)
     {
         return SumHeatSources(input.heat_sources, params)
@@ -176,6 +191,7 @@ namespace Longwinter::Engine::Thermal
         input.clothing_sealing = Clamp(SanitizeFinite(input.clothing_sealing, 0.0f), 0.0f, 1.0f);
         input.clothing_volume = std::max(0.0f, SanitizeFinite(input.clothing_volume, 0.0f));
         input.wetness = Clamp(SanitizeFinite(input.wetness, 0.0f), 0.0f, 1.0f);
+        input.evaporation = std::max(0.0f, SanitizeFinite(input.evaporation, 0.0f));
         input.hot_food_bonus = SanitizeFinite(input.hot_food_bonus, 0.0f);
         input.hot_drink_bonus = SanitizeFinite(input.hot_drink_bonus, 0.0f);
         input.magic_bonus = SanitizeFinite(input.magic_bonus, 0.0f);
@@ -198,6 +214,7 @@ namespace Longwinter::Engine::Thermal
             output.exposure_debt = input.prev_exposure_debt;
             output.frostbite_marker = input.prev_frostbite_marker;
             output.volume_penalty = ComputeVolumePenalty(input.clothing_volume, params);
+            output.skin_wind = input.wind_raw;
             return output;
         }
 
@@ -214,7 +231,12 @@ namespace Longwinter::Engine::Thermal
         // exactly where the fires are. Inside a shelter the heat received is
         // NOT scaled; the Mapper hands it over pre-divided (Camp.h), so this
         // line stays one formula for every case.
-        const float env = (input.ambient_temp + vento_efetivo + calor_recebido) * mult.severidade_ambiente;
+        // D160 (M2): drying costs heat, and the cost enters here, beside the
+        // wind - in the target, never in the accumulator (Q25).
+        const float custo_secar = EvaporativeCost(input.evaporation, params);
+        const float env = (input.ambient_temp + vento_efetivo + calor_recebido - custo_secar) * mult.severidade_ambiente;
+        output.evaporative_cost = custo_secar;
+        output.skin_wind = input.wind_raw;
 
         // --- Passo 2: o alvo ---
         const float isolamento_efetivo =
@@ -232,8 +254,9 @@ namespace Longwinter::Engine::Thermal
         // Frostfall te deixa congelando antes de sair do barco (shipwreck 22s desmaio).
         // Nao copia valores/nomes: -18 aqui equivale a empurrar o alvo para perto
         // de -100 quando agua<-15 e molhado, suficiente para 22s->Hipotermia.
+        // D160: the magnitude is [Modelo] fChoqueNado.
         if (input.is_swimming && input.wetness >= 0.50f && t_alvo < -15.0f) {
-            t_alvo -= 22.0f;
+            t_alvo -= std::max(0.0f, SanitizeFinite(params.choque_nado, 0.0f));
         }
 
         // --- Passo 3: a inercia (Q28) - tres taxas ---
@@ -246,7 +269,11 @@ namespace Longwinter::Engine::Thermal
         const bool frigid_swim = input.is_swimming && input.wetness >= 0.90f && input.ambient_temp < -15.0f && esfriando;
         const bool frigid_margin = !input.is_swimming && input.wetness >= 0.90f && input.ambient_temp < -15.0f && esfriando && t_alvo < -35.0f;
         const bool frigid = frigid_swim || frigid_margin;
-        const float taxa_esfriar_ef = frigid ? params.taxa_esfriar * 6.0f : (agua_gelida ? params.taxa_esfriar * 3.0f : params.taxa_esfriar);
+        // D160: the two multipliers are [Modelo] fEsfriarAguaGelidaPlena / fEsfriarAguaGelida.
+        const float mult_gelida = std::max(0.0f, SanitizeFinite(params.esfriar_agua_gelida, 1.0f));
+        const float mult_plena = std::max(0.0f, SanitizeFinite(params.esfriar_agua_gelida_plena, 1.0f));
+        const float taxa_esfriar_ef = frigid ? params.taxa_esfriar * mult_plena
+            : (agua_gelida ? params.taxa_esfriar * mult_gelida : params.taxa_esfriar);
         // DifficultyTable.h: o numero da tabela escala a INERCIA
         // (resistencia a mudar), entao a taxa efetiva e o INVERSO dele.
         const float fator_tempo = input.delta_seconds / params.tique_segundos;
@@ -259,6 +286,7 @@ namespace Longwinter::Engine::Thermal
         // D156: wet in the cold, away from heat, the body does not warm.
         // Only the warming side is held; cooling runs as above.
         if (!esfriando && WetColdHoldsWarming(input, params)) {
+            output.wet_cold_held = body_temp > input.prev_body_temp;
             body_temp = input.prev_body_temp;
         }
 

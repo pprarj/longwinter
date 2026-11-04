@@ -166,6 +166,7 @@ add_executable(LongwinterTests
     tests/test_apply_visual.cpp
     tests/test_fase10_etapaA.cpp
     tests/test_fase10_wet_cold.cpp
+    tests/test_fase10_umidade.cpp
     tests/test_apply_faint.cpp
 )
 target_link_libraries(LongwinterTests PRIVATE LongwinterMapper)

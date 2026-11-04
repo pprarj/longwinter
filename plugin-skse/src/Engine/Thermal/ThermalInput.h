@@ -30,6 +30,12 @@ namespace Longwinter::Engine::Thermal
         // entrada e um so de proposito.
         float wetness = 0.0f; // Molhado, [0,1]
 
+        // D160 (M2): the drying the body pays for this tick, in wetness per
+        // second - the ambient part (air, wind, the shelter's own); the sun
+        // and the heat received pay their own. 0 when nothing is drying.
+        // The core turns it into a loss in the environment (EvaporativeCost).
+        float evaporation = 0.0f;
+
         // --- Calor recebido (Q24, Q38, Q36) ---
         ThermalHeatSources heat_sources; // fontes proximas, com raio
         float hot_food_bonus = 0.0f;

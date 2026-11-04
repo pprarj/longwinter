@@ -201,7 +201,9 @@ LW_TEST(Mapper_Assemble_FillsEveryField)
     LW_CHECK(in.clothing_insulation > 0.0f);
     LW_CHECK(in.clothing_sealing > 0.0f);
     LW_CHECK(in.clothing_volume > 0.0f);
-    LW_CHECK(in.wetness > 0.2f); // nevando no exterior, vedacao parcial
+    // Snowing outside, partial sealing, a Large fire at 2 m: the wetness
+    // moved this tick (D160, M3: the fire's drying beats this snow).
+    LW_CHECK(std::abs(in.wetness - 0.2f) > 1e-4f);
     LW_CHECK_EQ(in.heat_sources.size(), static_cast<std::size_t>(1));
     LW_CHECK_NEAR(in.activity, mapper.atividade_correr, 1e-6);
     LW_CHECK(in.race == PlayableRace::Nord);

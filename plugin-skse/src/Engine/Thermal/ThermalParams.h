@@ -109,5 +109,33 @@ namespace Longwinter::Engine::Thermal
         float molhado_sem_recuperar = 0.30f;
         float molhado_frio_limiar = 0.0f;
         float molhado_calor_limiar = 5.0f;
+
+        // D160 (M2) - drying costs heat. The part of the drying the body pays
+        // for (ThermalInput::evaporation, wetness per second) enters the
+        // ENVIRONMENT as a loss, the same place the wind enters - never the
+        // body's accumulator (Q25: that diverged to -100). The cost
+        // saturates: cost = maximo * rate / (rate + meia). Physics gives a
+        // cost proportional to the rate, but the game dries clothing many
+        // times faster than the world does, so a linear cost would turn a
+        // short drying in mild air into a deep freeze; the saturation keeps
+        // the paid total honest in the cold and bounded in the mild.
+        // 30 is about what a dressed body loses to a clear Dawnstar day
+        // (resting metabolism, ~100 W, against ~5 W per degree for 1.5 clo,
+        // ~1.2 points of this scale per degree); 0.048 per minute (0.0008/s) is
+        // the paid rate of a dressed traveller drying on that day in a light
+        // breeze. The half rate is per MINUTE so the menu can show it.
+        // [Modelo] fCustoSecarMaximo, fCustoSecarMeia.
+        float custo_secar_maximo = 30.0f;
+        float custo_secar_meia = 0.048f; // wetness per minute
+
+        // The cold-water terms, as parameters (D160). Values are the ones
+        // the code carried since the swim-shock rule: the target drops by
+        // `choque_nado` when swimming wet in a cold target; cooling runs
+        // `esfriar_agua_gelida` times faster soaked in a deep cold target,
+        // and `esfriar_agua_gelida_plena` times in frigid water.
+        // [Modelo] fChoqueNado, fEsfriarAguaGelida, fEsfriarAguaGelidaPlena.
+        float choque_nado = 22.0f;
+        float esfriar_agua_gelida = 3.0f;
+        float esfriar_agua_gelida_plena = 6.0f;
     };
 }

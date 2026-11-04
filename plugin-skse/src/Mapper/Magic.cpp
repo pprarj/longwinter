@@ -49,7 +49,9 @@ namespace Longwinter::Mapper
         const float sealing = std::clamp(Finite(probe.clothing_sealing), 0.0f, 1.0f);
         const float wind = Finite(probe.wind_raw) * (1.0f - sealing);
         const float severity = GetDifficultyMultipliers(probe.difficulty).severidade_ambiente;
-        return (Finite(probe.ambient_temp) + wind + Finite(heat) + offset) * severity;
+        // D160: the drying cost is part of the core's first step.
+        const float drying = EvaporativeCost(probe.evaporation, thermal);
+        return (Finite(probe.ambient_temp) + wind + Finite(heat) + offset - drying) * severity;
     }
 
     const char* ToString(MagicTier tier)
@@ -98,6 +100,7 @@ namespace Longwinter::Mapper
         const float surplus = Positive(out.environment) / per_degree;
 
         out.skin = std::min(TierDegrees(params.magia_pele, magic.skin), deficit);
+        out.skin_spare = std::max(0.0f, TierDegrees(params.magia_pele, magic.skin) - out.skin);
         out.cooling = std::min(TierDegrees(params.magia_vento, magic.cooling), surplus);
         out.bonus = out.skin - out.cooling;
         return out;

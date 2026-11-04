@@ -39,6 +39,13 @@ namespace Longwinter::Engine::Thermal
     // the heat line. Food, drink, magic and race are not heat sources here.
     bool WetColdHoldsWarming(const ThermalInput& input, const ThermalParams& params);
 
+    // D160 (M2): what drying at `evaporation` (wetness per second, the part
+    // the body pays) takes from the environment, >= 0, before the
+    // difficulty. custo_secar_maximo * r / (r + custo_secar_meia), with r the
+    // rate per minute (custo_secar_meia is per minute);
+    // 0 for no drying, and never NaN.
+    float EvaporativeCost(float evaporation, const ThermalParams& params);
+
     // The target the body settles at, before activity, from what the world
     // does to it (`env`, already scaled by difficulty) and what the clothing
     // does back. Clothing never ADDS heat of its own - that is what made a
