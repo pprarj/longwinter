@@ -32,7 +32,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(
     Longwinter
-    VERSION 0.2.22
+    VERSION 0.2.23
     LANGUAGES CXX
 )
 
@@ -206,6 +206,7 @@ add_commonlibsse_plugin(
     AUTHOR "Awrawra"
     SOURCES
         src/plugin.cpp
+        src/PluginDeclaration.cpp
         src/Runtime/Camp.cpp
         src/Runtime/Config.cpp
         src/Runtime/Consequences.cpp
@@ -222,6 +223,13 @@ add_commonlibsse_plugin(
         src/Runtime/Tick.cpp
         src/Runtime/Visual.cpp
 )
+
+# The generated __LongwinterPlugin.cpp declares StructCompatibility::Independent only; the hand-written
+# src/PluginDeclaration.cpp adds the Address Library v5 bit (D159), so the generated unit leaves the
+# target - two definitions of SKSEPlugin_Version would not link.
+get_target_property(Longwinter_sources ${PROJECT_NAME} SOURCES)
+list(REMOVE_ITEM Longwinter_sources "${CMAKE_CURRENT_BINARY_DIR}/__${PROJECT_NAME}Plugin.cpp")
+set_target_properties(${PROJECT_NAME} PROPERTIES SOURCES "${Longwinter_sources}")
 
 target_compile_features(${PROJECT_NAME} PRIVATE cxx_std_23)
 
