@@ -133,6 +133,13 @@ namespace Longwinter::Mapper
         float secar = 0.004f;           // seca em ~4 min sem vedacao nem calor
         float secar_vedacao_freio = 0.6f; // vedacao 1.0 seca 60% mais devagar
         float secar_por_calor = 0.05f;  // cada ponto de calor recebido acelera 5%
+        // D157: no frio a secagem anda devagar, salvo perto de calor. De
+        // secar_frio_inicio para baixo cai em linha ate secar_frio_minimo em
+        // secar_frio_pleno. Dawnstar em tempo firme (~-23): fator ~0.22, a
+        // metade da umidade em ~9 min reais em vez de ~2; de noite (~-43) 0.15.
+        float secar_frio_inicio = 0.0f;
+        float secar_frio_pleno = -25.0f;
+        float secar_frio_minimo = 0.15f;
 
         // --- Atividade (termo unico do nucleo) ---
         float atividade_andar = 0.0f;

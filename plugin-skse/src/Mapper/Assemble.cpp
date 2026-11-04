@@ -106,11 +106,13 @@ namespace Longwinter::Mapper
         env.exposed_rain = !harvest.cell.interior && harvest.cell.weather_rain;
         env.exposed_snow = !harvest.cell.interior && harvest.cell.weather_snow;
         env.heat_received = SumHeatSources(in.heat_sources, thermal);
+        env.ambient_temp = in.ambient_temp; // D157: the place after shelter and water
         const ShelterWetness shelter_wet = ShelterWetnessOf(out.shelter, mapper);
         env.rain_block = shelter_wet.rain_block;
         env.snow_block = shelter_wet.snow_block;
         env.shelter_dry = shelter_wet.dry;
         in.wetness = StepWetness(state.wetness, in.clothing_sealing, env, dt, mapper);
+        out.cold_drying = ColdDryingFactor(env.ambient_temp, env.heat_received, mapper);
 
         // --- Ator ---
         in.activity = MapActivity(harvest.activity, mapper);
@@ -151,6 +153,7 @@ namespace Longwinter::Mapper
         in.prev_frostbite_marker = state.frostbite_marker;
         in.is_swimming = harvest.activity.swimming;
         in.delta_seconds = dt;
+        out.wet_cold_hold = WetColdHoldsWarming(in, thermal);
 
         return out;
     }

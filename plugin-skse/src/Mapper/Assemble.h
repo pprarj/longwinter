@@ -88,6 +88,10 @@ namespace Longwinter::Mapper
         // Inside a shelter: what was added to magic_bonus so the heat
         // received reaches the target unscaled (ShelterHeatOffset). 0 outside.
         float shelter_heat_offset = 0.0f;
+        // D156/D157, for the tick dump: whether the wet-cold rule held the
+        // warming this tick, and the cold factor on the drying.
+        bool wet_cold_hold = false;
+        float cold_drying = 1.0f;
         // What the lasting spells put into magic_bonus, before the offset.
         MagicHeat magic;
         ClothingTotals clothing;

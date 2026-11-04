@@ -236,6 +236,9 @@ LW_TEST(Mapper_Shelter_SameGuarantee_AllThreeLevels)
 // do grau. E o corpo, partindo de -75, NAO chega a Morte enquanto seca: a
 // secagem vence a inercia com estes parametros. Isso e aritmetica; o ritmo
 // em jogo e item de teste em jogo (T024).
+// D157: no frio da nevasca, sem fogo, a secagem cai a 0.15 dela - a Forrada
+// (0.006/s pelado) leva ~1100 s para secar, e o laco anda 500 tiques (1500 s).
+// D156: molhado no frio o corpo nao sobe enquanto seca; so pode cair.
 LW_TEST(Mapper_Shelter_NakedSoaked_Basica_DriesAndConverges)
 {
     MapperParams mapper;
@@ -260,10 +263,13 @@ LW_TEST(Mapper_Shelter_NakedSoaked_Basica_DriesAndConverges)
 
         float previous_wetness = state.wetness;
         bool reached_death = false;
-        for (int tick = 0; tick < 200; ++tick) {
+        for (int tick = 0; tick < 500; ++tick) {
             const auto assembled = Assemble(harvest, state, cells, 3.0f, mapper, thermal);
             const auto out = Tick(assembled.input, thermal);
             LW_CHECK(assembled.input.wetness <= previous_wetness);
+            if (assembled.input.wetness >= thermal.molhado_sem_recuperar) {
+                LW_CHECK(out.body_temp <= state.body_temp + 1e-4f);
+            }
             previous_wetness = assembled.input.wetness;
             // Com agravo 0.55 a barra cai mais: na Basica encharcado pode tocar Morte 1 tique
             // antes de secar o suficiente para voltar - isso e o preco da letalidade norte (P1).

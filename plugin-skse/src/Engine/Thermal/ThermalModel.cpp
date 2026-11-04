@@ -141,6 +141,20 @@ namespace Longwinter::Engine::Thermal
         return out;
     }
 
+    bool WetColdHoldsWarming(const ThermalInput& input, const ThermalParams& params)
+    {
+        const float wetness = Clamp(SanitizeFinite(input.wetness, 0.0f), 0.0f, 1.0f);
+        const float wet_line = SanitizeFinite(params.molhado_sem_recuperar, 2.0f);
+        if (wetness <= 0.0f || wetness < wet_line) {
+            return false;
+        }
+        const float ambient = SanitizeFinite(input.ambient_temp, 0.0f);
+        if (!(ambient < SanitizeFinite(params.molhado_frio_limiar, 0.0f))) {
+            return false;
+        }
+        return SumHeatSources(input.heat_sources, params) < SanitizeFinite(params.molhado_calor_limiar, 5.0f);
+    }
+
     float HeatReceived(const ThermalInput& input, const ThermalParams& params)
     {
         return SumHeatSources(input.heat_sources, params)
@@ -241,6 +255,12 @@ namespace Longwinter::Engine::Thermal
             ? Approach(input.prev_body_temp, t_alvo, taxa_esfriar_ef / mult.inercia, fator_tempo)
             : WarmAcrossComfortEdge(input.prev_body_temp, t_alvo, params.taxa_aquecer / mult.inercia,
                   params.taxa_calor / mult.inercia, fator_tempo);
+
+        // D156: wet in the cold, away from heat, the body does not warm.
+        // Only the warming side is held; cooling runs as above.
+        if (!esfriando && WetColdHoldsWarming(input, params)) {
+            body_temp = input.prev_body_temp;
+        }
 
         body_temp = Clamp(SanitizeFinite(body_temp, input.prev_body_temp), kBodyTempMin, kBodyTempMax);
 

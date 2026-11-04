@@ -34,6 +34,11 @@ namespace Longwinter::Engine::Thermal
     // same sum when a shelter changes how it is scaled.
     float HeatReceived(const ThermalInput& input, const ThermalParams& params);
 
+    // D156: true when the body may not warm this tick - wet at or above the
+    // line, the place colder than the cold line, and the heat sources below
+    // the heat line. Food, drink, magic and race are not heat sources here.
+    bool WetColdHoldsWarming(const ThermalInput& input, const ThermalParams& params);
+
     // The target the body settles at, before activity, from what the world
     // does to it (`env`, already scaled by difficulty) and what the clothing
     // does back. Clothing never ADDS heat of its own - that is what made a

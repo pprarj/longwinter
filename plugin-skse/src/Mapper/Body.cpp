@@ -15,6 +15,30 @@ namespace Longwinter::Mapper
         {
             return std::isfinite(value) ? value : fallback;
         }
+
+        // "Near a fire" for drying: the line the weather factors below
+        // already used, and the default of [Modelo] fMolhadoCalorLimiar.
+        constexpr float kDryingNearHeat = 5.0f;
+    }
+
+    float ColdDryingFactor(float ambient_temp, float heat_received, const MapperParams& params)
+    {
+        const float heat = std::max(0.0f, Finite(heat_received, 0.0f));
+        if (heat > kDryingNearHeat) {
+            return 1.0f;
+        }
+        const float minimo = std::clamp(Finite(params.secar_frio_minimo, 1.0f), 0.0f, 1.0f);
+        const float inicio = Finite(params.secar_frio_inicio, 0.0f);
+        const float pleno = Finite(params.secar_frio_pleno, inicio);
+        const float ambient = Finite(ambient_temp, inicio);
+        if (ambient >= inicio) {
+            return 1.0f;
+        }
+        if (pleno >= inicio || ambient <= pleno) {
+            return minimo;
+        }
+        const float t = (inicio - ambient) / (inicio - pleno);
+        return 1.0f - t * (1.0f - minimo);
     }
 
     float StepWetness(float previous, float sealing, const WetnessEnvironment& env, float delta_seconds, const MapperParams& params)
@@ -55,12 +79,12 @@ namespace Longwinter::Mapper
         const bool effective_snow = env.exposed_snow && snow_pass > 0.01f;
         float weather_mul = 1.0f;
         if (env.is_interior) {
-            weather_mul = (heat > 5.0f) ? 1.0f : 0.55f; // A vs B
+            weather_mul = (heat > kDryingNearHeat) ? 1.0f : 0.55f; // A vs B
         } else {
             if (effective_rain) {
-                weather_mul = (heat > 5.0f) ? 0.35f : 0.0f; // E chuva vs F chuva+fogo
+                weather_mul = (heat > kDryingNearHeat) ? 0.35f : 0.0f; // E chuva vs F chuva+fogo
             } else if (effective_snow) {
-                weather_mul = (heat > 5.0f) ? 0.55f : 0.15f; // E neve vs F neve+fogo
+                weather_mul = (heat > kDryingNearHeat) ? 0.55f : 0.15f; // E neve vs F neve+fogo
             } else {
                 // ceu aberto bom: sol e vento aceleram
                 weather_mul = 1.0f;
@@ -68,8 +92,11 @@ namespace Longwinter::Mapper
                 if (env.wind_speed > 0.30f) weather_mul *= 1.15f;
             }
         }
-        const float dry = (params.secar * brake * (1.0f + heat * params.secar_por_calor) * weather_mul)
-            + std::max(0.0f, Finite(env.shelter_dry, 0.0f));
+        // D157: the cold slows all of it, the shelter's own drying too -
+        // near heat the factor is 1 and the heat term speeds it as before.
+        const float cold = ColdDryingFactor(env.ambient_temp, heat, params);
+        const float dry = ((params.secar * brake * (1.0f + heat * params.secar_por_calor) * weather_mul)
+            + std::max(0.0f, Finite(env.shelter_dry, 0.0f))) * cold;
         return std::clamp(prev - dry * dt, 0.0f, 1.0f);
     }
 

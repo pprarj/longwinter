@@ -79,6 +79,9 @@ namespace Longwinter::Mapper
             F(kClothing, "Modelo", "fDescansoBonusAquecer", "Rested: faster warming", "0.5", 0.0f, 2.0f, 0.05f, 2),
             F(kClothing, "Modelo", "fDescansoReducaoDivida", "Rested: slower debt", "0.5", 0.0f, 1.0f, 0.05f, 2),
             F(kClothing, "Modelo", "fIsolamentoTeto", "Most cold clothing can block", "0.88", 0.0f, 1.0f, 0.01f, 2),
+            F(kClothing, "Modelo", "fMolhadoSemRecuperar", "Wet: no warming from", "0.30", 0.0f, 2.0f, 0.05f, 2),
+            F(kClothing, "Modelo", "fMolhadoFrioLimiar", "Wet: cold below", "0", -50.0f, 30.0f, 1.0f, 0),
+            F(kClothing, "Modelo", "fMolhadoCalorLimiar", "Wet: heat that lets you warm", "5", 0.0f, 50.0f, 1.0f, 0),
 
             // Weather & Water.
             F(kWeather, "Celula", "fInteriorHabitado", "Inhabited interior", "0", -50.0f, 50.0f, 1.0f, 0),
@@ -103,6 +106,9 @@ namespace Longwinter::Mapper
             F(kWeather, "Umidade", "fSecar", "Drying", "0.004", 0.0f, 0.05f, 0.001f, 3),
             F(kWeather, "Umidade", "fSecarVedacaoFreio", "Sealed clothing dries slower", "0.6", 0.0f, 1.0f, 0.05f, 2),
             F(kWeather, "Umidade", "fSecarPorCalor", "Drying by heat", "0.05", 0.0f, 0.5f, 0.01f, 2),
+            F(kWeather, "Umidade", "fSecarFrioInicio", "Cold slows drying from", "0", -50.0f, 30.0f, 1.0f, 0),
+            F(kWeather, "Umidade", "fSecarFrioPleno", "Cold drying slowest at", "-25", -100.0f, 0.0f, 1.0f, 0),
+            F(kWeather, "Umidade", "fSecarFrioMinimo", "Drying left in deep cold", "0.15", 0.0f, 1.0f, 0.05f, 2),
 
             // Activity & Fire.
             F(kActivity, "Atividade", "fAndar", "Walking", "0", -20.0f, 40.0f, 1.0f, 0),

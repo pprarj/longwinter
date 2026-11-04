@@ -262,7 +262,9 @@ LW_TEST(Mapper_Magic_Skin_RainDoesNotWeakenIt)
     const float degrees = TierDegrees(params.magia_pele, MagicTier::Aprendiz);
     const auto target = [&](ThermalInput input, float wetness) {
         input.wetness = wetness;
-        input.prev_body_temp = -50.0f;
+        // From above: wet in the cold the body may not warm (D156), so a
+        // target is only read where the body falls onto it.
+        input.prev_body_temp = 100.0f;
         return ProjectSettled(input, Tick(input, thermal), thermal).body_temp;
     };
     for (const auto level : kLevels) {

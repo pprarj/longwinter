@@ -28,7 +28,16 @@ namespace Longwinter::Mapper
         bool is_interior = false;
         bool sunny_day = false;
         float wind_speed = 0.0f; // 0..1 weather wind
+        // D157: the place temperature the actor is in (after the shelter and
+        // the water). Colder than secar_frio_inicio, drying slows down,
+        // unless the actor is near heat. 0 = no slow-down.
+        float ambient_temp = 0.0f;
     };
+
+    // D157: the drying multiplier from the cold, in [secar_frio_minimo, 1].
+    // 1 from secar_frio_inicio up and near heat; secar_frio_minimo from
+    // secar_frio_pleno down; linear between.
+    float ColdDryingFactor(float ambient_temp, float heat_received, const MapperParams& params);
 
     // Um passo da umidade [0,1]. Nadar encharca na hora; chuva e neve molham
     // na proporcao do que a vedacao NAO barra; fora disso seca, mais devagar

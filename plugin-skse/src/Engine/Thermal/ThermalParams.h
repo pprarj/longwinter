@@ -96,5 +96,18 @@ namespace Longwinter::Engine::Thermal
         // restam -12 mesmo com isolamento infinito; em -50 restam -6.
         // Parametro, ini [Modelo] fIsolamentoTeto.
         float isolamento_teto = 0.88f;
+
+        // D156 - wet in the cold does not recover. With wetness at or above
+        // `molhado_sem_recuperar`, a place colder than `molhado_frio_limiar`
+        // and less than `molhado_calor_limiar` from heat sources (fires,
+        // forges - SumHeatSources), the body does not warm at all; it may
+        // still cool. Next to heat it recovers as before. 0 for the cold
+        // line puts a clear day on the Dawnstar coast (about -23) on the
+        // cold side and a clear day in Whiterun (about +1) on the mild one.
+        // 5 for the heat is the same "near a fire" line the drying uses.
+        // A wetness line above 1 turns the rule off.
+        float molhado_sem_recuperar = 0.30f;
+        float molhado_frio_limiar = 0.0f;
+        float molhado_calor_limiar = 5.0f;
     };
 }
