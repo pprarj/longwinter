@@ -12,6 +12,7 @@
 #include "Runtime/Contract.h"
 #include "Runtime/Magic.h"
 #include "Runtime/Reader.h"
+#include "Runtime/Rescue.h"
 #include "Runtime/Rest.h"
 #include "Runtime/Settings.h"
 #include "Runtime/SettingsPage.h"
@@ -79,6 +80,7 @@ namespace
             Longwinter::Runtime::Camp::Initialize();
             Longwinter::Runtime::Rest::Initialize();
             Longwinter::Runtime::Consequences::Initialize();
+            Longwinter::Runtime::Rescue::Initialize();
             Longwinter::Runtime::Magic::Initialize();
             Longwinter::Runtime::Thermometer::Initialize();
             Longwinter::Runtime::SettingsPage::Register();

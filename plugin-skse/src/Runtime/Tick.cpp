@@ -13,6 +13,7 @@
 #include "Runtime/Magic.h"
 #include "Runtime/Npcs.h"
 #include "Runtime/Reader.h"
+#include "Runtime/Rescue.h"
 #include "Runtime/Rest.h"
 #include "Runtime/Thermometer.h"
 #include "Runtime/Visual.h"
@@ -90,6 +91,7 @@ namespace Longwinter::Runtime::Tick
             // O canal do harness (D038): antes da colheita, para o tique que
             // segue ja ler a tenda que acabou de ser montada.
             Camp::PollDebugOrder(player, debug.acampamento);
+            Rescue::PollDebugOrder(player, debug.desmaio, state.player.wetness);
 
             const auto begin = std::chrono::steady_clock::now();
 
@@ -101,6 +103,9 @@ namespace Longwinter::Runtime::Tick
             Camp::UpdateConjured();
             // D126: the stage the player was in BEFORE the relief - the core
             // below only sees the relieved body.
+            // D158: the body and the wetness a rescue woke the player with,
+            // before anything reads the carried state.
+            Rescue::TakeWake(state.player);
             const Engine::Thermal::Stage stage_before_relief = Engine::Thermal::ClassifyStage(state.player.body_temp);
             ApplyRelief(state.player, mapper);
             // Descansado, o nucleo roda com dois termos mudados,
@@ -253,6 +258,8 @@ namespace Longwinter::Runtime::Tick
 
             // Fase 10G (D155): the blueprint follows every frame, not every tick.
             Camp::UpdateBlueprint(player, frame_delta);
+            // D158: the faint sequence runs on frames (fall, black, move, wake).
+            Rescue::Update(player, frame_delta);
 
             // Polling fallback N: debounce 500ms
             {
@@ -370,6 +377,7 @@ namespace Longwinter::Runtime::Tick
         Magic::Reset();
         Npcs::Reset();
         Visual::Reset(reason);
+        Rescue::Reset(reason);
         Hud::Reset();
         Contract::Reset();
         Thermometer::Reset(reason);

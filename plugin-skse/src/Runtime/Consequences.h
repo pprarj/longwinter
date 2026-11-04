@@ -55,6 +55,9 @@ namespace Longwinter::Runtime::Consequences
 
     // One tick: evaluate and apply to the player. Returns the dump fields
     // (keys prefixed cq_, lg_ and av_), for the TICK line.
+    // D158: after waking from a faint, no new faint for at least this long.
+    void HoldFaint(float seconds);
+
     std::string Apply(RE::PlayerCharacter* player,
         const Engine::Thermal::ThermalInput& input,
         const Engine::Thermal::ThermalOutput& output,

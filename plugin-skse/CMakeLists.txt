@@ -32,7 +32,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(
     Longwinter
-    VERSION 0.2.21
+    VERSION 0.2.22
     LANGUAGES CXX
 )
 
@@ -214,6 +214,7 @@ add_commonlibsse_plugin(
         src/Runtime/Npcs.cpp
         src/Runtime/Hud.cpp
         src/Runtime/Reader.cpp
+        src/Runtime/Rescue.cpp
         src/Runtime/Rest.cpp
         src/Runtime/Settings.cpp
         src/Runtime/SettingsPage.cpp

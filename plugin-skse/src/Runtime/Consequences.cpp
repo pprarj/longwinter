@@ -3,6 +3,7 @@
 #include "Apply/ActorAxes.h"
 #include "Apply/ModifierLedger.h"
 #include "Runtime/Config.h"
+#include "Runtime/Rescue.h"
 #include "Runtime/Visual.h"
 
 #include <array>
@@ -327,6 +328,13 @@ namespace Longwinter::Runtime::Consequences
         }
     }
 
+    void HoldFaint(float seconds)
+    {
+        auto& s = S();
+        const float hold = std::isfinite(seconds) ? (std::max)(0.0f, seconds) : 0.0f;
+        s.consequence.faint_cooldown = (std::max)(s.consequence.faint_cooldown, hold);
+    }
+
     void Initialize()
     {
         auto& s = S();
@@ -470,6 +478,7 @@ namespace Longwinter::Runtime::Consequences
         in.delta_seconds = delta_seconds;
         in.transformed = input.actor_form == Engine::Thermal::ActorForm::Lobisomem
                       || input.actor_form == Engine::Thermal::ActorForm::VampireLord;
+        in.rescue_before_death = params.resgate_ligado && params.resgate_desmaio_antes_da_morte;
         const Apply::Consequences c = Apply::Evaluate(output, in, params, s.consequence);
 
         if (!params.ligado) {
@@ -479,13 +488,28 @@ namespace Longwinter::Runtime::Consequences
 
         // --- Events ---
         float damage_points = 0.0f;
+        const char* why = output.stage == Engine::Thermal::Stage::Morte ? "Morte" : "Desmaio";
+        bool killed = false;
         if (c.kill) {
-            Kill(player, owner, output.stage == Engine::Thermal::Stage::Morte ? "Morte" : "Desmaio");
+            Kill(player, owner, why);
+            killed = true;
         } else {
             if (c.faint) {
-                Faint(player, owner, params.desmaio_empurrao, output.stage == Engine::Thermal::Stage::Morte ? "Morte" : "Desmaio");
+                Faint(player, owner, params.desmaio_empurrao, why);
+                // D158: the fall opens the rescue - read the world, draw the
+                // outcome, and run it under a black screen. Death (B) is the
+                // outcome of a failed rescue where the level makes it lethal.
+                if (params.resgate_ligado && !Rescue::Active()) {
+                    const Apply::FaintSide side =
+                        output.stage == Engine::Thermal::Stage::Morte ? Apply::FaintSide::Frio : Apply::FaintSide::Calor;
+                    const Apply::FaintDecision d = Rescue::Begin(player, side, c.faint_lethal, input.wetness, why);
+                    if (d.outcome == Apply::FaintOutcome::Morte) {
+                        Kill(player, owner, "Resgate");
+                        killed = true;
+                    }
+                }
             }
-            if (c.health_damage > 0.0f && max_health > 0.0f) {
+            if (!killed && c.health_damage > 0.0f && max_health > 0.0f) {
                 damage_points = c.health_damage * max_health;
                 owner->DamageActorValue(RE::ActorValue::kHealth, damage_points);
             }
