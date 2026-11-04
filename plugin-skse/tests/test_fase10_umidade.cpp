@@ -702,17 +702,34 @@ LW_TEST(Umidade_Caps_AreParameters_WithTheSameShape)
     snow.weather_snow = true;
     snow.region_snow_share = 0.2f;
     LW_CHECK_NEAR(DeriveCellClimate(snow, mp).ambient_temp, mp.teto_neve, 1e-5);
-    // The region cap only where the plain one fired (the old shape): with the
-    // defaults it needs a share of at least 0.45 AND a place warmer than -55
-    // before the cap - unreachable (that needs a share under 0.37).
-    mp.teto_neve_regiao_fracao = 0.1f;
-    LW_CHECK_NEAR(DeriveCellClimate(snow, mp).ambient_temp, mp.teto_neve_regiao, 1e-5);
     mp = MapperParams{};
     mp.teto_chuva = 100.0f;
     mp.teto_neve = 100.0f;
     LW_CHECK_NEAR(DeriveCellClimate(rain, mp).ambient_temp, mp.exterior_ameno + mp.tempo_chuva, 1e-4);
     LW_CHECK_NEAR(DeriveCellClimate(snow, mp).ambient_temp,
         mp.exterior_ameno - mp.exterior_amplitude_neve * 0.2f + mp.tempo_neve, 1e-4);
+}
+
+LW_TEST(Umidade_RegionCap_StandsOnItsOwn_AtTheDefaults)
+{
+    // D161: the region cap no longer waits for the plain one. Defaults only.
+    const MapperParams mp;
+    auto snowing = [](float share) {
+        CellSnapshot c = ClearDay(share, 0.0f);
+        c.weather_pleasant = false;
+        c.weather_snow = true;
+        return c;
+    };
+    // Share 0.45, by day: the place is about -60 before the caps (above -75).
+    const float mid = DeriveCellClimate(snowing(0.45f), mp).ambient_temp;
+    LW_CHECK_NEAR(mid, mp.teto_neve_regiao, 1e-5);
+    // Share 0.30: the plain cap, as before.
+    LW_CHECK_NEAR(DeriveCellClimate(snowing(0.30f), mp).ambient_temp, mp.teto_neve, 1e-5);
+    // Share 0.90: colder than the region cap on its own, never raised.
+    LW_CHECK(DeriveCellClimate(snowing(0.90f), mp).ambient_temp < mp.teto_neve_regiao - 1.0f);
+    // Share 0.45 without snow: no cap at all.
+    CellSnapshot dry = ClearDay(0.45f, 0.0f);
+    LW_CHECK(DeriveCellClimate(dry, mp).ambient_temp > mp.teto_neve);
 }
 
 LW_TEST(Umidade_Shelter_ShadesTheGeneralSun)

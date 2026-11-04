@@ -32,7 +32,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(
     Longwinter
-    VERSION 0.2.24
+    VERSION 0.2.25
     LANGUAGES CXX
 )
 

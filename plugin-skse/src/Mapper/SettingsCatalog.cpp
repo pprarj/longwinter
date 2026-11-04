@@ -107,7 +107,7 @@ namespace Longwinter::Mapper
             F(kWeather, "Celula", "fSolDia", "Sun on a clear day", "8", 0.0f, 30.0f, 1.0f, 0),
             F(kWeather, "Celula", "fSolVentoAnula", "Wind that cancels the sun", "0.6", 0.0f, 1.0f, 0.05f, 2),
             F(kWeather, "Celula", "fTetoNeve", "Snow holds the place under", "-55", -150.0f, 100.0f, 1.0f, 0),
-            F(kWeather, "Celula", "fTetoNeveRegiao", "Snow in a snowy region, under", "-75", -150.0f, 100.0f, 1.0f, 0),
+            F(kWeather, "Celula", "fTetoNeveRegiao", "Snowy region: snow holds the place under", "-75", -150.0f, 100.0f, 1.0f, 0),
             F(kWeather, "Celula", "fTetoNeveRegiaoFracao", "Snowy region from share", "0.45", 0.0f, 1.0f, 0.05f, 2),
             F(kWeather, "Celula", "fTetoChuva", "Rain holds the place under", "-28", -150.0f, 100.0f, 1.0f, 0),
             F(kWeather, "Celula", "fCostaFator", "Cold coast: share of the sea", "0.5", 0.0f, 1.0f, 0.05f, 2),

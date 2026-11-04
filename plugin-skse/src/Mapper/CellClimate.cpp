@@ -225,9 +225,11 @@ namespace Longwinter::Mapper
         ambient += night_term;
         // Fronteira: snow mata, rain fria letal (Frostfall shipwreck: antes
         // de sair do barco ja congela). D160: the caps are parameters, with
-        // the same shape - the region cap only where the plain one fired.
-        if (cell.weather_snow && ambient > params.teto_neve) {
-            ambient = params.teto_neve;
+        // the same shape. The region cap stands on its own (a share at or
+        // over the fraction): it used to sit inside the plain cap, whose
+        // condition never holds together with it at the defaults (D161).
+        if (cell.weather_snow) {
+            ambient = std::min(ambient, params.teto_neve);
             if (snow_share >= params.teto_neve_regiao_fracao) {
                 ambient = std::min(ambient, params.teto_neve_regiao);
             }
