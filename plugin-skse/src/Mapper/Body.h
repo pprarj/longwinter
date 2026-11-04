@@ -70,6 +70,9 @@ namespace Longwinter::Mapper
         float dry_heat = 0.0f;  // from the heat received and the skin's spare
         float dry_shelter = 0.0f; // the shelter's own
         float dry_sun = 0.0f;   // the part of dry_air the sun added
+        float dry_base = 0.0f;  // the base rate: secar x brake x the air's own
+        float dry_still = 0.0f; // dry_base x f_ar: the air with no wind and no sun
+        float dry_wind = 0.0f;  // the part of dry_air the wind added
         float air_factor = 1.0f;  // f_ar used for the air's drying (1 near heat)
         float wind_factor = 1.0f; // f_vento
         float sun_factor = 1.0f;  // f_sol
@@ -90,6 +93,31 @@ namespace Longwinter::Mapper
 
     // StepWetnessDetailed(...).wetness.
     float StepWetness(float previous, float sealing, const WetnessEnvironment& env, float delta_seconds, const MapperParams& params);
+
+    // D160: the named levels of the clothing's water. Dry is 0; damp, wet
+    // and soaked from nivel_umido, nivel_molhado, nivel_encharcado.
+    enum class WetnessLevel
+    {
+        Seco,
+        Umido,
+        Molhado,
+        Encharcado
+    };
+
+    const char* ToString(WetnessLevel level);
+    WetnessLevel WetnessLevelOf(float wetness, const MapperParams& params);
+
+    // What the player is told, and the level now announced. A message when
+    // the level worsens, and when the clothing is dry (0) after a level was
+    // announced. Going down is silent and waits nivel_histerese under the
+    // line; while there is water it stops at damp. nullptr = say nothing.
+    struct WetnessNotice
+    {
+        WetnessLevel announced = WetnessLevel::Seco;
+        const char* message = nullptr;
+    };
+
+    WetnessNotice StepWetnessNotice(WetnessLevel announced, float wetness, const MapperParams& params);
 
     struct ActivityState
     {

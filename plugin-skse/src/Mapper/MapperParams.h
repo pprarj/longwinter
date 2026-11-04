@@ -117,10 +117,41 @@ namespace Longwinter::Mapper
         float tempo_neve = -43.0f;
         float tempo_chuva = -8.0f;
         float tempo_agradavel = 3.0f;
-        float noite = -20.0f;     // entre hora_noite_inicio e hora_noite_fim
+        // D160 (M5): the night in two values. A cloudy night (and any night
+        // with rain or snow) keeps -20 - the D015 ladder's worst case is a
+        // snowy night, so it does not move. A clear night loses heat to the
+        // open sky and is colder: 8 more (clear nights run some 5 to 8 C
+        // under overcast ones; ~1.2 points of this scale per degree).
+        float noite = -20.0f;       // cloudy night, between hora_noite_inicio and hora_noite_fim
+        float noite_limpa = -28.0f; // clear night (the weather flagged pleasant)
         float hora_noite_inicio = 20.0f;
         float hora_noite_fim = 6.0f;
         float vento_max = 75.0f;  // windSpeed 1.0 -> Vento_bruto = -75; a nevasca vanilla da -52
+        // D160 (M5): the sun of a clear day, out in the open, warms the place
+        // by sol_dia, shrinking in a line with the wind to nothing at
+        // sol_vento_anula (windSpeed 0..1). 8 is about 6.5 C of direct sun
+        // on a dressed body in calm air (the radiant gain of a clear day in
+        // apparent-temperature terms) at ~1.2 points per degree; 0.6 is a
+        // strong wind, which carries the gain away. Inside a shelter the
+        // general sun is shaded and the tent's own (sol x retem_sol) takes
+        // its place - never both.
+        float sol_dia = 8.0f;
+        float sol_vento_anula = 0.6f;
+        // D160: the precipitation caps, as parameters (they were fixed in
+        // the code, same values). Falling snow over teto_neve drops to it -
+        // and to teto_neve_regiao where the region's snow share is at least
+        // teto_neve_regiao_fracao; rain over teto_chuva drops to it. A cap
+        // set to 100 never fires and leaves the weather term alone.
+        float teto_neve = -55.0f;
+        float teto_neve_regiao = -75.0f;
+        float teto_neve_regiao_fracao = 0.45f;
+        float teto_chuva = -28.0f;
+        // D160: the cold coast, as parameters (same values): outside, the
+        // place is held at or under SeaColdFloor * costa_fator where that is
+        // colder than costa_limiar. It runs BEFORE the shelter now, so the
+        // tent's floor and sun hold on the northern coast.
+        float costa_fator = 0.5f;
+        float costa_limiar = -8.0f;
 
         // --- Estado por celula (cautela da BACKLOG, temperatura de comodo):
         // quanto a temperatura corrente anda por segundo em direcao a
@@ -177,6 +208,19 @@ namespace Longwinter::Mapper
         float secar_frio_inicio = 0.0f;
         float secar_frio_pleno = -25.0f;
         float secar_frio_minimo = 0.15f;
+        // D160: the named levels of the clothing's water - damp from
+        // nivel_umido, wet from nivel_molhado, soaked from nivel_encharcado;
+        // dry is 0. Frostfall's documented ranges (damp above 0, wet from
+        // 200, drenched from 550, of 750) give 0.27 and 0.73; damp starts at
+        // 0.05 rather than above 0 so a few flakes do not speak. The player
+        // is told when the level worsens and when the clothing is dry again;
+        // going down a level waits nivel_histerese under its line, so a
+        // balance hovering on a line does not repeat the message (0.03 is
+        // half a tick of rain without sealing, 0.020 x 3 s).
+        float nivel_umido = 0.05f;
+        float nivel_molhado = 0.27f;
+        float nivel_encharcado = 0.73f;
+        float nivel_histerese = 0.03f;
 
         // --- Atividade (termo unico do nucleo) ---
         float atividade_andar = 0.0f;

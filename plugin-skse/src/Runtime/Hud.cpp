@@ -39,6 +39,7 @@ namespace Longwinter::Runtime::Hud
         {
             float bodyTemp = 0.0f;
             float wetness = 0.0f;
+            float marks[3] = { 0.0f, 0.0f, 0.0f };
             std::mutex mutex;
             bool has = false;
         };
@@ -206,7 +207,7 @@ namespace Longwinter::Runtime::Hud
 
         // D132: one bar, neutral centre, cold grows blue to the left, heat
         // grows orange to the right; wetness is a thin bar underneath.
-        void DrawBar(ID3D11DeviceContext* ctx, float bodyTemp, float wetness)
+        void DrawBar(ID3D11DeviceContext* ctx, float bodyTemp, float wetness, const float (&marks)[3])
         {
             auto& res = R();
             D3D11_VIEWPORT vp{};
@@ -250,13 +251,19 @@ namespace Longwinter::Runtime::Hud
             if (wet > 0.01f) {
                 drawRect(x0, y + barH + gap, barW * wet, wetH, DirectX::XMVectorSet(0.43f, 0.78f, 1.0f, 0.90f));
             }
+            // D160: the level lines - damp, wet, soaked.
+            for (const float mark : marks) {
+                if (mark > 0.0f && mark < 1.0f) {
+                    drawRect(x0 + barW * mark - 1.0f, y + barH + gap, 2.0f, wetH, DirectX::XMVectorSet(1.0f, 1.0f, 1.0f, 0.60f));
+                }
+            }
 
             res.batch->End();
         }
 
         // Auto-hide: near neutral and dry for 5 s, the bar goes away; it
         // comes back as soon as either moves. Returns the numbers to draw.
-        bool TakeFrame(float& bodyTemp, float& wetness)
+        bool TakeFrame(float& bodyTemp, float& wetness, float (&marks)[3])
         {
             std::lock_guard<std::mutex> lk(S().mutex);
             if (!S().has) {
@@ -264,6 +271,9 @@ namespace Longwinter::Runtime::Hud
             }
             bodyTemp = S().bodyTemp;
             wetness = S().wetness;
+            for (int i = 0; i < 3; ++i) {
+                marks[i] = S().marks[i];
+            }
             static auto lastActive = std::chrono::steady_clock::now();
             const bool active = (std::abs(bodyTemp) > 5.0f || wetness > 0.05f);
             const auto now = std::chrono::steady_clock::now();
@@ -278,7 +288,8 @@ namespace Longwinter::Runtime::Hud
         {
             float bodyTemp = 0.0f;
             float wetness = 0.0f;
-            if (!a_swap || g_failed.load(std::memory_order_relaxed) || !TakeFrame(bodyTemp, wetness)) {
+            float marks[3] = { 0.0f, 0.0f, 0.0f };
+            if (!a_swap || g_failed.load(std::memory_order_relaxed) || !TakeFrame(bodyTemp, wetness, marks)) {
                 return;
             }
             auto* raw = reinterpret_cast<IDXGISwapChain*>(a_swap);
@@ -297,7 +308,7 @@ namespace Longwinter::Runtime::Hud
             backup.Save(ctx.Get());
             try {
                 if (EnsureResources(dev.Get(), ctx.Get())) {
-                    DrawBar(ctx.Get(), bodyTemp, wetness);
+                    DrawBar(ctx.Get(), bodyTemp, wetness, marks);
                 }
             } catch (const std::exception& e) {
                 spdlog::warn("HUD: exception in draw: {}", e.what());
@@ -347,12 +358,15 @@ namespace Longwinter::Runtime::Hud
         }
     }
 
-    void Update(float bodyTemp, float wetness)
+    void Update(float bodyTemp, float wetness, float markDamp, float markWet, float markSoaked)
     {
         {
             std::lock_guard<std::mutex> lk(S().mutex);
             S().bodyTemp = bodyTemp;
             S().wetness = wetness;
+            S().marks[0] = markDamp;
+            S().marks[1] = markWet;
+            S().marks[2] = markSoaked;
             S().has = true;
         }
         // Lazy hook: the swapchain exists only after the renderer is up.

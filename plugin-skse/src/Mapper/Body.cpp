@@ -110,7 +110,10 @@ namespace Longwinter::Mapper
         const bool sun = env.sunny_day && !env.is_interior;
         out.sun_factor = sun ? 1.0f + std::max(0.0f, Finite(params.secar_sol, 0.0f)) : 1.0f;
 
-        const float air_no_sun = base * out.air_factor * out.wind_factor * brake * air_allows;
+        out.dry_base = base * brake * air_allows;
+        out.dry_still = out.dry_base * out.air_factor;
+        const float air_no_sun = out.dry_still * out.wind_factor;
+        out.dry_wind = air_no_sun - out.dry_still;
         out.dry_air = air_no_sun * out.sun_factor;
         out.dry_sun = out.dry_air - air_no_sun;
         out.dry_heat = base * std::max(0.0f, Finite(params.secar_por_calor, 0.0f)) * (fires + magic) * brake;
@@ -133,6 +136,79 @@ namespace Longwinter::Mapper
     float StepWetness(float previous, float sealing, const WetnessEnvironment& env, float delta_seconds, const MapperParams& params)
     {
         return StepWetnessDetailed(previous, sealing, env, delta_seconds, params).wetness;
+    }
+
+    const char* ToString(WetnessLevel level)
+    {
+        switch (level) {
+        case WetnessLevel::Seco: return "Seco";
+        case WetnessLevel::Umido: return "Umido";
+        case WetnessLevel::Molhado: return "Molhado";
+        case WetnessLevel::Encharcado: return "Encharcado";
+        }
+        return "?";
+    }
+
+    WetnessLevel WetnessLevelOf(float wetness, const MapperParams& params)
+    {
+        const float w = std::clamp(Finite(wetness, 0.0f), 0.0f, 1.0f);
+        if (w <= 0.0f) {
+            return WetnessLevel::Seco;
+        }
+        if (w >= Finite(params.nivel_encharcado, 2.0f)) {
+            return WetnessLevel::Encharcado;
+        }
+        if (w >= Finite(params.nivel_molhado, 2.0f)) {
+            return WetnessLevel::Molhado;
+        }
+        if (w >= Finite(params.nivel_umido, 2.0f)) {
+            return WetnessLevel::Umido;
+        }
+        return WetnessLevel::Seco;
+    }
+
+    namespace
+    {
+        const char* NoticeText(WetnessLevel level)
+        {
+            switch (level) {
+            case WetnessLevel::Seco: return "Your clothes are dry.";
+            case WetnessLevel::Umido: return "Your clothes are damp.";
+            case WetnessLevel::Molhado: return "Your clothes are wet.";
+            case WetnessLevel::Encharcado: return "You are soaked to the skin.";
+            }
+            return nullptr;
+        }
+    }
+
+    WetnessNotice StepWetnessNotice(WetnessLevel announced, float wetness, const MapperParams& params)
+    {
+        WetnessNotice out;
+        out.announced = announced;
+        const float w = std::clamp(Finite(wetness, 0.0f), 0.0f, 1.0f);
+        const WetnessLevel now = WetnessLevelOf(w, params);
+        if (static_cast<int>(now) > static_cast<int>(announced)) {
+            out.announced = now;
+            out.message = NoticeText(now);
+            return out;
+        }
+        if (announced == WetnessLevel::Seco) {
+            return out;
+        }
+        if (w <= 0.0f) {
+            out.announced = WetnessLevel::Seco;
+            out.message = NoticeText(WetnessLevel::Seco);
+            return out;
+        }
+        const float h = std::max(0.0f, Finite(params.nivel_histerese, 0.0f));
+        WetnessLevel lowered = WetnessLevelOf(std::min(1.0f, w + h), params);
+        if (lowered == WetnessLevel::Seco) {
+            lowered = WetnessLevel::Umido;
+        }
+        if (static_cast<int>(lowered) < static_cast<int>(announced)) {
+            out.announced = lowered;
+        }
+        return out;
     }
 
     float MapActivity(const ActivityState& state, const MapperParams& params)

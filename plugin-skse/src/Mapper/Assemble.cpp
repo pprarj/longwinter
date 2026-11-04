@@ -37,11 +37,29 @@ namespace Longwinter::Mapper
         CellClimate place = out.cell;
         place.ambient_temp = cells.Update(harvest.cell.cell_id, out.cell.ambient_temp, dt, mapper);
         out.shelter = ResolveShelter(harvest.shelters, mapper);
+        const bool under_shelter = out.shelter.grade != ShelterGrade::None;
+        // D160 (M5): a shelter shades the general sun (ApplyShelter does it
+        // too, for every caller); shaded here, before the coast, so the
+        // coast never caps a sun that is then taken off a second time.
+        if (under_shelter) {
+            place.ambient_temp -= place.sun_term;
+            place.sun_term = 0.0f;
+        }
+        // D160: the cold coast, BEFORE the shelter - the tent's floor and
+        // sun hold on the northern coast (it used to run after, and undo
+        // them).
+        if (!harvest.cell.interior) {
+            const float coast_spread = SeaColdFloor(harvest.cell.world_y) * mapper.costa_fator;
+            if (coast_spread < mapper.costa_limiar && place.ambient_temp > coast_spread) {
+                place.ambient_temp = coast_spread;
+            }
+        }
         out.sheltered = ApplyShelter(place, out.shelter, in.difficulty, mapper);
         in.ambient_temp = out.sheltered.ambient_temp;
         in.wind_raw = out.sheltered.wind_raw;
 
-        // Agua + costa: margem molhada NAO cura (afterglow) + costa fria espalha.
+        // Agua: margem molhada NAO cura (afterglow). D160: a margem so no
+        // exterior; a costa fria foi para antes do abrigo.
         {
             const float region_share_geo = harvest.cell.has_region_weather ? harvest.cell.region_snow_share
                 : harvest.cell.has_climate_weather                           ? harvest.cell.climate_snow_share
@@ -50,14 +68,8 @@ namespace Longwinter::Mapper
             if (harvest.activity.swimming) {
                 in.ambient_temp = std::min(in.ambient_temp, agua_floor);
                 in.wind_raw = 0.0f;
-            } else if (state.wetness >= 0.50f && harvest.near_water) {
+            } else if (!harvest.cell.interior && state.wetness >= 0.50f && harvest.near_water) {
                 in.ambient_temp = std::min(in.ambient_temp, agua_floor);
-            }
-            if (!harvest.cell.interior) {
-                const float coast_spread = SeaColdFloor(harvest.cell.world_y) * 0.50f;
-                if (coast_spread < -8.0f && in.ambient_temp > coast_spread) {
-                    in.ambient_temp = coast_spread;
-                }
             }
         }
 
@@ -100,19 +112,29 @@ namespace Longwinter::Mapper
             in.clothing_sealing = std::clamp(in.clothing_sealing + sealing, 0.0f, 1.0f);
         }
 
-        // --- Umidade: estado andado neste tique ---
+        // --- Umidade (D160): the balance of this tick. A first pass gives
+        // what the body pays for the drying (the cost reads neither the heat
+        // received nor the magic, so the skin's spare, computed below with
+        // the cost in it, cannot change it); the final pass adds the skin's
+        // spare as heat. The sealing perk above was judged without the cost:
+        // it reads the side, and the cost only deepens the cold side ---
         WetnessEnvironment env;
         env.swimming = harvest.activity.swimming;
         env.exposed_rain = !harvest.cell.interior && harvest.cell.weather_rain;
         env.exposed_snow = !harvest.cell.interior && harvest.cell.weather_snow;
         env.heat_received = SumHeatSources(in.heat_sources, thermal);
         env.ambient_temp = in.ambient_temp; // D157: the place after shelter and water
+        env.air_temp = out.cell.air_temp;
+        env.is_interior = harvest.cell.interior;
+        env.wind_speed = (harvest.cell.interior || under_shelter) ? 0.0f : harvest.cell.weather_wind_speed;
+        env.sunny_day = out.cell.sunny_day && !under_shelter;
+        env.near_heat_line = thermal.molhado_calor_limiar;
         const ShelterWetness shelter_wet = ShelterWetnessOf(out.shelter, mapper);
         env.rain_block = shelter_wet.rain_block;
         env.snow_block = shelter_wet.snow_block;
         env.shelter_dry = shelter_wet.dry;
-        in.wetness = StepWetness(state.wetness, in.clothing_sealing, env, dt, mapper);
-        out.cold_drying = ColdDryingFactor(env.ambient_temp, env.heat_received, mapper);
+        out.wet = StepWetnessDetailed(state.wetness, in.clothing_sealing, env, dt, mapper);
+        in.evaporation = out.wet.evaporation;
 
         // --- Ator ---
         in.activity = MapActivity(harvest.activity, mapper);
@@ -129,6 +151,16 @@ namespace Longwinter::Mapper
         out.magic = ComputeMagicHeat(harvest.magic, in, out.sheltered, mapper, thermal);
         in.magic_bonus = out.magic.bonus + (inside_conjured ? perk(harvest.perk.conjure) : 0.0f);
 
+        // D114/D160: what the skin could not spend on warming dries the
+        // clothing as heat - the final pass of the balance.
+        if (out.magic.skin_spare > 0.0f) {
+            env.magic_heat = out.magic.skin_spare;
+            out.wet = StepWetnessDetailed(state.wetness, in.clothing_sealing, env, dt, mapper);
+        }
+        in.wetness = out.wet.wetness;
+        out.cold_drying = out.wet.air_factor;
+        out.wet_level = WetnessLevelOf(in.wetness, mapper);
+
         // --- Inside a shelter the heat received does not scale with the
         // level. Last, because it reads every heat term filled above ---
         out.shelter_heat_offset = ShelterHeatOffset(HeatReceived(in, thermal), out.sheltered, in.difficulty);
@@ -141,8 +173,9 @@ namespace Longwinter::Mapper
         {
             const float sealing = std::clamp(in.clothing_sealing, 0.0f, 1.0f);
             const float severity = GetDifficultyMultipliers(in.difficulty).severidade_ambiente;
-            const float env = (in.ambient_temp + in.wind_raw * (1.0f - sealing) + HeatReceived(in, thermal)) * severity;
-            if (std::isfinite(env) && env < 0.0f) {
+            const float env_final = (in.ambient_temp + in.wind_raw * (1.0f - sealing) + HeatReceived(in, thermal)
+                                        - EvaporativeCost(in.evaporation, thermal)) * severity;
+            if (std::isfinite(env_final) && env_final < 0.0f) {
                 in.clothing_insulation += perk(harvest.perk.tenacity) + (campfire_near ? perk(harvest.perk.hearth) : 0.0f);
             }
         }

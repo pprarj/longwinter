@@ -236,6 +236,8 @@ namespace
 
     struct Walk
     {
+        float body_max_wet = -1000.0f; // the highest body while wet at or over the line
+        float t_line = -1.0f;          // seconds until the wetness fell under the line
         float body_max = -1000.0f;
         float body_end = 0.0f;
         float wetness_end = 0.0f;
@@ -257,6 +259,9 @@ namespace
             walk.body_max = std::max(walk.body_max, out.body_temp);
             if (a.input.wetness >= thermal.molhado_sem_recuperar) {
                 walk.always_held = walk.always_held && a.wet_cold_hold;
+                walk.body_max_wet = std::max(walk.body_max_wet, out.body_temp);
+            } else if (walk.t_line < 0.0f) {
+                walk.t_line = (i + 1) * 3.0f;
             }
             state = Advance(a.input, out);
         }
@@ -266,14 +271,17 @@ namespace
     }
 }
 
-// Soaked, out of the water, clear day, no fire: five real minutes later the
-// body has not risen and the clothes are still more than half wet.
+// Soaked, out of the water, clear day, no fire: while the clothes are wet at
+// or over the line the body does not rise. D160: the calm clear noon now
+// carries the sun (M5) and dries faster (M1) - naked, the clothes reach the
+// line in a little over four real minutes (was more than five); still more
+// than three.
 LW_TEST(WetCold_Assemble_DawnstarShipwreck_NoFire)
 {
     const Walk walk = WalkShore(DawnstarShore(), 100);
-    LW_CHECK(walk.body_max <= -80.0f + 1e-3f);
+    LW_CHECK(walk.body_max_wet <= -80.0f + 1e-3f);
     LW_CHECK(walk.always_held);
-    LW_CHECK(walk.wetness_end > 0.5f);
+    LW_CHECK(walk.t_line > 180.0f);
 }
 
 // The same shore with a camp fire at 1.5 m: the body recovers and the
@@ -285,5 +293,5 @@ LW_TEST(WetCold_Assemble_DawnstarShipwreck_WithFire)
     const Walk walk = WalkShore(harvest, 100);
     const Walk no_fire = WalkShore(DawnstarShore(), 100);
     LW_CHECK(walk.body_end > -60.0f);
-    LW_CHECK(walk.wetness_end < no_fire.wetness_end);
+    LW_CHECK(walk.t_line > 0.0f && walk.t_line < no_fire.t_line);
 }

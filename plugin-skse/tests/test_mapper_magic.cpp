@@ -268,10 +268,15 @@ LW_TEST(Mapper_Magic_Skin_RainDoesNotWeakenIt)
         return ProjectSettled(input, Tick(input, thermal), thermal).body_temp;
     };
     for (const auto level : kLevels) {
-        const auto without = Settle(Scene(ColdSunnyNoon(), false), level).assembled.input;
+        // D160 (M5): without the general sun, so the place stays as deep in
+        // the cold as this comparison needs (the clothing must not reach the
+        // deficit cap).
+        MapperParams no_sun;
+        no_sun.sol_dia = 0.0f;
+        const auto without = Settle(Scene(ColdSunnyNoon(), false), level, no_sun).assembled.input;
         auto harvest = Scene(ColdSunnyNoon(), false);
         harvest.magic.skin = MagicTier::Aprendiz;
-        const auto with = Settle(harvest, level).assembled.input;
+        const auto with = Settle(harvest, level, no_sun).assembled.input;
         auto as_clothing = without;
         as_clothing.clothing_insulation += degrees;
         LW_CHECK(target(without, 1.0f) > -100.0f);

@@ -118,6 +118,15 @@ namespace Longwinter::Mapper
         // Inside a shelter of any grade. The heat received is not scaled by
         // the level there (ShelterHeatOffset), so the Mapper needs to know.
         bool sheltered = false;
+        // D160 (M5): the air of the place - the climate's base with the
+        // night, before the weather terms and the caps (interior: the
+        // place). Snow wets by it (M4).
+        float air_temp = 0.0f;
+        // What the sun added to the place on a clear day out in the open;
+        // 0 otherwise. A shelter shades it and puts its own in its place.
+        float sun_term = 0.0f;
+        bool night = false;       // the night hours, exterior
+        bool night_clear = false; // and a clear sky: the colder night
     };
 
     struct ClothingTotals

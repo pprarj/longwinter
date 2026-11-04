@@ -124,6 +124,19 @@ namespace Longwinter::Mapper
         std::format_to(out, " vento_efetivo={:.2f} lugar_mais_vento={:.2f}", effective_wind, in.ambient_temp + effective_wind);
         std::format_to(out, " wetness={:.3f} heat_sources={} wet_cold_hold={:d} cold_drying={:.3f}", in.wetness, in.heat_sources.size(),
             assembled.wet_cold_hold, assembled.cold_drying);
+        // D160: the water's balance, every term (rates per second), what
+        // the body paid for it, and the place's sun and night.
+        const WetnessStep& w = assembled.wet;
+        std::format_to(out, " wet_level={} wet_wetting={:.5f} wet_snow_factor={:.3f} wet_drying={:.5f} dry_base={:.5f} dry_air={:.5f}"
+                            " dry_wind={:.5f} dry_sun={:.5f} dry_heat={:.5f} dry_shelter={:.5f}",
+            ToString(assembled.wet_level), w.wetting, w.snow_factor, w.drying, w.dry_base, w.dry_still, w.dry_wind, w.dry_sun,
+            w.dry_heat, w.dry_shelter);
+        std::format_to(out, " f_ar={:.3f} f_vento={:.3f} f_sol={:.3f} evaporation={:.5f} evaporative_cost={:.2f} skin_wind={:.2f}"
+                            " wet_cold_held={:d} magic_skin_spare={:.2f}",
+            w.air_factor, w.wind_factor, w.sun_factor, w.evaporation, output.evaporative_cost, output.skin_wind, output.wet_cold_held,
+            assembled.magic.skin_spare);
+        std::format_to(out, " air_temp={:.2f} sun_term={:.2f} night={:d} night_clear={:d}", assembled.cell.air_temp,
+            assembled.cell.sun_term, assembled.cell.night, assembled.cell.night_clear);
         for (const auto& source : in.heat_sources) {
             std::format_to(out, " heat={:.1f}@{:.2f}m", source.output, source.distance);
         }

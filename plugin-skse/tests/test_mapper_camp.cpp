@@ -426,7 +426,10 @@ LW_TEST(Mapper_Shelter_Sun_NoShelterEverOverheats)
     const auto winter = MapClothing(WinterSet(), params);
     const auto sunny = DeriveCellClimate(ColdSunnyNoon(), params);
     LW_CHECK(sunny.sunny_day);
-    LW_CHECK_NEAR(sunny.ambient_temp, -46.14, 0.01);
+    // D160 (M5): the open place carries the general sun (+8, calm); the
+    // shelter shades it and keeps only its own.
+    LW_CHECK_NEAR(sunny.ambient_temp, -46.14 + 8.0, 0.01);
+    LW_CHECK_NEAR(sunny.sun_term, 8.0, 1e-4);
     for (const auto grade : kGrades) {
         for (const auto material : kMaterials) {
             const Shelter shelter{ grade, material };
@@ -471,7 +474,7 @@ LW_TEST(Mapper_Shelter_Sun_NoShelterEverOverheats)
 // than the sunny floor, the tent adds nothing beyond taking the wind away.
 // On Realista the sunny floor of the special Forrada is -35 / 1.4 + 20 = -5;
 // in a lightly snowed region (0.25) at noon the place is above that, and
-// passes whole. Adding the sun to the PLACE instead would warm the tent
+// passes whole - less the open sky's sun the canvas shades (D160). Adding the sun to the PLACE instead would warm the tent
 // most where the place is already mild - the tent creating heat the world
 // outside does not have.
 LW_TEST(Mapper_Shelter_Sun_RaisesFloorNotPlace)
@@ -483,7 +486,8 @@ LW_TEST(Mapper_Shelter_Sun_RaisesFloorNotPlace)
     LW_CHECK(place.sunny_day);
     LW_CHECK(place.ambient_temp > -35.0f / 1.4f + 20.0f);
     const auto inside = ApplyShelter(place, { ShelterGrade::Especial, ShelterMaterial::Forrada }, Difficulty::Realista, params);
-    LW_CHECK_NEAR(inside.ambient_temp, place.ambient_temp, 1e-5);
+    LW_CHECK(place.ambient_temp - place.sun_term > -35.0f / 1.4f + 20.0f);
+    LW_CHECK_NEAR(inside.ambient_temp, place.ambient_temp - place.sun_term, 1e-5);
     const auto winter = MapClothing(WinterSet(), params);
     const auto kept = Settle(inside, winter, Difficulty::Realista);
     LW_CHECK(static_cast<int>(kept.stage) < static_cast<int>(Stage::Superaquecido));
@@ -923,7 +927,9 @@ LW_TEST(Mapper_Shelter_CampFire_MildDay_DressedNeverOverheats)
     MapperParams params;
     const auto mild = MildSunnyNoon(params);
     LW_CHECK(mild.sunny_day);
-    LW_CHECK(mild.ambient_temp < 0.0f);
+    // D160 (M5): inside, the general sun is shaded - the place in the tent
+    // is the open place without it.
+    LW_CHECK(mild.ambient_temp - mild.sun_term < 0.0f);
     const auto winter = MapClothing(WinterSet(), params);
     const auto bear = MapClothing(BearSet(), params);
     LW_CHECK_NEAR(winter.insulation, 64.0, 1e-4);

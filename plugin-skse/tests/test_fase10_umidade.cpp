@@ -9,7 +9,10 @@
 #include "TestFramework.h"
 
 #include "Engine/Thermal/ThermalModel.h"
+#include "Mapper/Assemble.h"
 #include "Mapper/Body.h"
+#include "Mapper/Camp.h"
+#include "Mapper/CellClimate.h"
 
 #include <algorithm>
 #include <cmath>
@@ -624,4 +627,203 @@ LW_TEST(Umidade_ColdWaterTerms_AreParameters)
     tp.esfriar_agua_gelida_plena = 1.0f;
     const float without = Tick(in, tp).body_temp;
     LW_CHECK(with_shock < without);
+}
+
+// ---------------------------------------------------------------------------
+// Etapa B: the place's sun and night (M5), the caps and the coast as
+// parameters, the shelter's shade, the adapter's three fields, the levels
+// ---------------------------------------------------------------------------
+
+namespace
+{
+    CellSnapshot ClearDay(float share, float wind)
+    {
+        CellSnapshot c;
+        c.cell_id = 0xB0;
+        c.has_region_weather = true;
+        c.region_snow_share = share;
+        c.weather_pleasant = true;
+        c.weather_wind_speed = wind;
+        c.game_hour = 12.0f;
+        return c;
+    }
+}
+
+LW_TEST(Umidade_M5_Sun_ClearDay_ShrinksWithTheWind)
+{
+    const MapperParams mp;
+    const float base = mp.exterior_ameno - mp.exterior_amplitude_neve * 0.25f;
+    const CellClimate calm = DeriveCellClimate(ClearDay(0.25f, 0.0f), mp);
+    LW_CHECK(calm.sunny_day);
+    LW_CHECK_NEAR(calm.sun_term, mp.sol_dia, 1e-5);
+    LW_CHECK_NEAR(calm.ambient_temp, base + mp.tempo_agradavel + mp.sol_dia, 1e-4);
+    LW_CHECK_NEAR(calm.air_temp, base, 1e-4);
+    LW_CHECK_NEAR(DeriveCellClimate(ClearDay(0.25f, 0.3f), mp).sun_term, mp.sol_dia * 0.5f, 1e-4);
+    LW_CHECK_NEAR(DeriveCellClimate(ClearDay(0.25f, 0.6f), mp).sun_term, 0.0, 1e-6);
+    LW_CHECK_NEAR(DeriveCellClimate(ClearDay(0.25f, 0.9f), mp).sun_term, 0.0, 1e-6);
+    CellSnapshot cloudy = ClearDay(0.25f, 0.0f);
+    cloudy.weather_pleasant = false;
+    LW_CHECK_NEAR(DeriveCellClimate(cloudy, mp).sun_term, 0.0, 1e-6);
+    CellSnapshot inside = ClearDay(0.25f, 0.0f);
+    inside.interior = true;
+    const CellClimate in = DeriveCellClimate(inside, mp);
+    LW_CHECK_NEAR(in.sun_term, 0.0, 1e-6);
+    LW_CHECK_NEAR(in.air_temp, in.ambient_temp, 1e-6);
+}
+
+LW_TEST(Umidade_M5_Night_ClearIsColderThanCloudy)
+{
+    const MapperParams mp;
+    const float base = mp.exterior_ameno - mp.exterior_amplitude_neve * 0.25f;
+    CellSnapshot clear = ClearDay(0.25f, 0.0f);
+    clear.game_hour = 23.0f;
+    const CellClimate c = DeriveCellClimate(clear, mp);
+    LW_CHECK(c.night && c.night_clear && !c.sunny_day);
+    LW_CHECK_NEAR(c.sun_term, 0.0, 1e-6);
+    LW_CHECK_NEAR(c.ambient_temp, base + mp.tempo_agradavel + mp.noite_limpa, 1e-4);
+    LW_CHECK_NEAR(c.air_temp, base + mp.noite_limpa, 1e-4);
+    CellSnapshot cloudy = clear;
+    cloudy.weather_pleasant = false;
+    const CellClimate n = DeriveCellClimate(cloudy, mp);
+    LW_CHECK(n.night && !n.night_clear);
+    LW_CHECK_NEAR(n.ambient_temp, base + mp.noite, 1e-4);
+    LW_CHECK(c.air_temp < n.air_temp);
+}
+
+LW_TEST(Umidade_Caps_AreParameters_WithTheSameShape)
+{
+    MapperParams mp;
+    CellSnapshot rain = ClearDay(0.0f, 0.0f);
+    rain.weather_pleasant = false;
+    rain.weather_rain = true;
+    LW_CHECK_NEAR(DeriveCellClimate(rain, mp).ambient_temp, mp.teto_chuva, 1e-5);
+    CellSnapshot snow = rain;
+    snow.weather_rain = false;
+    snow.weather_snow = true;
+    snow.region_snow_share = 0.2f;
+    LW_CHECK_NEAR(DeriveCellClimate(snow, mp).ambient_temp, mp.teto_neve, 1e-5);
+    // The region cap only where the plain one fired (the old shape): with the
+    // defaults it needs a share of at least 0.45 AND a place warmer than -55
+    // before the cap - unreachable (that needs a share under 0.37).
+    mp.teto_neve_regiao_fracao = 0.1f;
+    LW_CHECK_NEAR(DeriveCellClimate(snow, mp).ambient_temp, mp.teto_neve_regiao, 1e-5);
+    mp = MapperParams{};
+    mp.teto_chuva = 100.0f;
+    mp.teto_neve = 100.0f;
+    LW_CHECK_NEAR(DeriveCellClimate(rain, mp).ambient_temp, mp.exterior_ameno + mp.tempo_chuva, 1e-4);
+    LW_CHECK_NEAR(DeriveCellClimate(snow, mp).ambient_temp,
+        mp.exterior_ameno - mp.exterior_amplitude_neve * 0.2f + mp.tempo_neve, 1e-4);
+}
+
+LW_TEST(Umidade_Shelter_ShadesTheGeneralSun)
+{
+    const MapperParams mp;
+    const CellClimate open = DeriveCellClimate(ClearDay(0.0f, 0.0f), mp);
+    LW_CHECK(open.sun_term > 0.0f);
+    Shelter tent;
+    tent.grade = ShelterGrade::Basica;
+    const CellClimate inside = ApplyShelter(open, tent, Difficulty::Intermediario, mp);
+    LW_CHECK_NEAR(inside.sun_term, 0.0, 1e-6);
+    LW_CHECK(inside.ambient_temp <= open.ambient_temp - open.sun_term + 1e-4f);
+}
+
+LW_TEST(Umidade_Assemble_FillsWindSunAndInterior)
+{
+    const MapperParams mp;
+    const ThermalParams tp;
+    Harvest h;
+    h.cell = ClearDay(0.25f, 0.4f);
+    h.race_editor_id = "NordRace";
+    ActorThermalState state;
+    state.wetness = 0.5f;
+    CellTemperatureState cells;
+    const Assembled out = Assemble(h, state, cells, 3.0f, mp, tp);
+    LW_CHECK_NEAR(out.wet.wind_factor, 1.0 + mp.secar_vento * 0.4, 1e-5);
+    LW_CHECK_NEAR(out.wet.sun_factor, 1.0 + mp.secar_sol, 1e-5);
+    LW_CHECK(out.input.evaporation > 0.0f);
+    LW_CHECK_NEAR(out.input.evaporation, out.wet.evaporation, 1e-9);
+    LW_CHECK(out.wet_level == WetnessLevel::Molhado);
+    h.cell.interior = true;
+    CellTemperatureState cells2;
+    const Assembled in = Assemble(h, state, cells2, 3.0f, mp, tp);
+    LW_CHECK_NEAR(in.wet.wind_factor, 1.0, 1e-6);
+    LW_CHECK_NEAR(in.wet.sun_factor, 1.0, 1e-6);
+}
+
+LW_TEST(Umidade_Assemble_WaterMarginOnlyOutside_CoastIsAParameter)
+{
+    const MapperParams mp;
+    const ThermalParams tp;
+    Harvest h;
+    h.cell.interior = true;
+    h.cell.cell_id = 0xB1;
+    h.near_water = true;
+    h.race_editor_id = "NordRace";
+    ActorThermalState state;
+    state.wetness = 0.6f;
+    CellTemperatureState cells;
+    const Assembled in = Assemble(h, state, cells, 3.0f, mp, tp);
+    LW_CHECK_NEAR(in.input.ambient_temp, in.cell.ambient_temp, 1e-5);
+    // Outside, the margin still holds the water's cold.
+    h.cell = ClearDay(0.0f, 0.0f);
+    CellTemperatureState cells2;
+    const Assembled out = Assemble(h, state, cells2, 3.0f, mp, tp);
+    LW_CHECK(out.input.ambient_temp < out.cell.ambient_temp);
+    // The coast: a mild place far north is held under the sea's cold.
+    h.near_water = false;
+    h.cell.world_y = 40000.0f;
+    CellTemperatureState cells3;
+    const float coast = SeaColdFloor(40000.0f) * mp.costa_fator;
+    LW_CHECK_NEAR(Assemble(h, state, cells3, 3.0f, mp, tp).input.ambient_temp, coast, 1e-3);
+    MapperParams off = mp;
+    off.costa_fator = 0.0f;
+    CellTemperatureState cells4;
+    LW_CHECK(Assemble(h, state, cells4, 3.0f, off, tp).input.ambient_temp > coast);
+}
+
+LW_TEST(Umidade_Levels_AndWhatThePlayerIsTold)
+{
+    const MapperParams mp;
+    LW_CHECK(WetnessLevelOf(0.0f, mp) == WetnessLevel::Seco);
+    LW_CHECK(WetnessLevelOf(0.04f, mp) == WetnessLevel::Seco);
+    LW_CHECK(WetnessLevelOf(0.05f, mp) == WetnessLevel::Umido);
+    LW_CHECK(WetnessLevelOf(0.27f, mp) == WetnessLevel::Molhado);
+    LW_CHECK(WetnessLevelOf(0.73f, mp) == WetnessLevel::Encharcado);
+    LW_CHECK(WetnessLevelOf(std::numeric_limits<float>::quiet_NaN(), mp) == WetnessLevel::Seco);
+
+    WetnessNotice n = StepWetnessNotice(WetnessLevel::Seco, 0.1f, mp);
+    LW_CHECK(n.announced == WetnessLevel::Umido && n.message != nullptr);
+    n = StepWetnessNotice(WetnessLevel::Molhado, 0.26f, mp); // inside the hysteresis
+    LW_CHECK(n.announced == WetnessLevel::Molhado && n.message == nullptr);
+    n = StepWetnessNotice(WetnessLevel::Molhado, 0.23f, mp); // down: silent
+    LW_CHECK(n.announced == WetnessLevel::Umido && n.message == nullptr);
+    n = StepWetnessNotice(WetnessLevel::Umido, 0.01f, mp);   // still water: stays damp
+    LW_CHECK(n.announced == WetnessLevel::Umido && n.message == nullptr);
+    n = StepWetnessNotice(WetnessLevel::Umido, 0.0f, mp);    // dry: told
+    LW_CHECK(n.announced == WetnessLevel::Seco && n.message != nullptr);
+    n = StepWetnessNotice(WetnessLevel::Seco, 0.01f, mp);    // a few flakes: nothing
+    LW_CHECK(n.announced == WetnessLevel::Seco && n.message == nullptr);
+    n = StepWetnessNotice(WetnessLevel::Seco, 1.0f, mp);     // into the water: soaked at once
+    LW_CHECK(n.announced == WetnessLevel::Encharcado && n.message != nullptr);
+
+    // Rain on the open road, then a large fire: four messages, no more -
+    // damp, wet, soaked, dry - however the balance wobbles near a line.
+    WetnessEnvironment rain;
+    rain.exposed_rain = true;
+    rain.ambient_temp = 5.0f;
+    WetnessEnvironment fire;
+    fire.ambient_temp = 5.0f;
+    fire.heat_received = 53.0f;
+    WetnessLevel announced = WetnessLevel::Seco;
+    float wet = 0.0f;
+    int messages = 0;
+    for (int i = 0; i < 4000; ++i) {
+        const WetnessEnvironment& env = i < 200 ? rain : fire;
+        wet = StepWetness(wet, 0.2f, env, kDt, mp);
+        const WetnessNotice step = StepWetnessNotice(announced, wet, mp);
+        messages += step.message ? 1 : 0;
+        announced = step.announced;
+    }
+    LW_CHECK_EQ(messages, 4);
+    LW_CHECK(announced == WetnessLevel::Seco);
 }

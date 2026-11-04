@@ -93,10 +93,15 @@ namespace Longwinter::Mapper
         // the tent is never warmer than the place outside where the floor
         // does not hold.
         const float sun = place.sunny_day ? ShelterSunOf(shelter, level, params) : 0.0f;
+        // D160 (M5): inside, the general sun of the open place is shaded;
+        // the tent's own (above) takes its place - never both.
+        const float shaded = place.ambient_temp - (std::isfinite(place.sun_term) ? (std::max)(0.0f, place.sun_term) : 0.0f);
+        out.ambient_temp = shaded;
+        out.sun_term = 0.0f;
         out.wind_raw = 0.0f;
         out.sheltered = true;
         if (std::isfinite(floor)) {
-            out.ambient_temp = (std::max)(place.ambient_temp, floor / sev + sun);
+            out.ambient_temp = (std::max)(shaded, floor / sev + sun);
             out.shelter_floor = floor;
             out.shelter_sun = sun;
         }

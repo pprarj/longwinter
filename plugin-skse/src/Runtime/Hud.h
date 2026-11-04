@@ -7,6 +7,7 @@ namespace Longwinter::Runtime::Hud
     // Arms the Present hook (retried lazily from Update until the swapchain
     // exists). Called only when [Visual] bBarra is on - off, nothing hooks.
     void Install();
-    void Update(float bodyTemp, float wetness);
+    // D160: the wetness bar marks the level lines (0 = no mark).
+    void Update(float bodyTemp, float wetness, float markDamp = 0.0f, float markWet = 0.0f, float markSoaked = 0.0f);
     void Reset();
 }

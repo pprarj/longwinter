@@ -37,6 +37,10 @@ namespace Longwinter::Runtime::Tick
             Mapper::ActorThermalState player;
             Mapper::CellTemperatureState cells;
             Engine::Thermal::Stage last_stage = Engine::Thermal::Stage::Morno;
+            // D160: the wetness level last told to the player; set silently
+            // on the first tick after a load.
+            Mapper::WetnessLevel wet_announced = Mapper::WetnessLevel::Seco;
+            bool wet_announce_ready = false;
             double cost_sum_us = 0.0;
             double cost_max_us = 0.0;
             std::uint32_t cost_samples = 0;
@@ -137,6 +141,24 @@ namespace Longwinter::Runtime::Tick
                 Engine::Thermal::ReconcileStageAcrossRelief(output, stage_before_relief);
             }
             state.player = Mapper::Advance(assembled.input, output);
+            // D160: the level of the clothing's water, told when it worsens
+            // and when the clothing is dry again - behind the same switch as
+            // the stage messages ([Visual] bMensagem).
+            if (!state.wet_announce_ready) {
+                state.wet_announced = Mapper::WetnessLevelOf(state.player.wetness, mapper);
+                state.wet_announce_ready = true;
+            } else {
+                const Mapper::WetnessNotice notice = Mapper::StepWetnessNotice(state.wet_announced, state.player.wetness, mapper);
+                if (notice.message) {
+                    const bool shown = Config::Get().Visual().mensagem_ligada;
+                    if (shown) {
+                        RE::SendHUDMessage::ShowHUDMessage(notice.message);
+                    }
+                    spdlog::info("WET level {} -> {} wetness={:.3f} shown={:d} text=\"{}\"", Mapper::ToString(state.wet_announced),
+                        Mapper::ToString(notice.announced), state.player.wetness, shown, notice.message);
+                }
+                state.wet_announced = notice.announced;
+            }
             // The public contract (D140 P6): the player first, the NPC pass
             // below adds who it serves, the board commits after it.
             Contract::BeginTick();
@@ -179,7 +201,7 @@ namespace Longwinter::Runtime::Tick
             Visual::OnTick(player, output, delta_seconds);
             if (Config::Get().Visual().barra_ligada) {
                 Hud::Install();
-                Hud::Update(output.body_temp, assembled.input.wetness);
+                Hud::Update(output.body_temp, assembled.input.wetness, mapper.nivel_umido, mapper.nivel_molhado, mapper.nivel_encharcado);
             } else {
                 Hud::Reset();
             }
@@ -359,6 +381,7 @@ namespace Longwinter::Runtime::Tick
     {
         auto& state = S();
         state.player = {};
+        state.wet_announce_ready = false;
         // A temperatura se refaz do mundo em segundos e zera; a divida e o
         // marcador sao historia - nada no mundo os recalcula -, e voltam do save.
         const Consequences::Restored restored = Consequences::OnGameLoaded(new_game);

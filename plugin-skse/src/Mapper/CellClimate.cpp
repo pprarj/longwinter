@@ -168,6 +168,7 @@ namespace Longwinter::Mapper
                 if (kind != InteriorKind::None) {
                     out.ambient_temp = InteriorValue(kind, params);
                     out.source = CellSource::InteriorLocation;
+                    out.air_temp = out.ambient_temp;
                     return out;
                 }
             }
@@ -177,10 +178,12 @@ namespace Longwinter::Mapper
                 const float warmth = (static_cast<float>(cell.ambient_r) - static_cast<float>(cell.ambient_b)) / 255.0f;
                 out.ambient_temp = params.interior_padrao + warmth * params.luz_amplitude;
                 out.source = CellSource::InteriorLighting;
+                out.air_temp = out.ambient_temp;
                 return out;
             }
             out.ambient_temp = params.interior_padrao;
             out.source = CellSource::InteriorDefault;
+            out.air_temp = out.ambient_temp;
             return out;
         }
 
@@ -200,7 +203,18 @@ namespace Longwinter::Mapper
         }
         snow_share = std::clamp(Finite(snow_share, 0.0f), 0.0f, 1.0f);
 
-        float ambient = params.exterior_ameno - params.exterior_amplitude_neve * snow_share;
+        const float base = params.exterior_ameno - params.exterior_amplitude_neve * snow_share;
+        const bool night = IsNight(cell.game_hour, params);
+        // D160 (M5): a clear night is colder than a cloudy one. The same
+        // branch that picks `tempo_agradavel` below: snow and rain beat the
+        // pleasant flag, and count as cloud.
+        const bool clear_sky = !cell.weather_snow && !cell.weather_rain && cell.weather_pleasant;
+        const float night_term = night ? (clear_sky ? params.noite_limpa : params.noite) : 0.0f;
+        out.night = night;
+        out.night_clear = night && clear_sky;
+        out.air_temp = base + night_term;
+
+        float ambient = base;
         if (cell.weather_snow) {
             ambient += params.tempo_neve;
         } else if (cell.weather_rain) {
@@ -208,23 +222,30 @@ namespace Longwinter::Mapper
         } else if (cell.weather_pleasant) {
             ambient += params.tempo_agradavel;
         }
-        const bool night = IsNight(cell.game_hour, params);
-        if (night) {
-            ambient += params.noite;
+        ambient += night_term;
+        // Fronteira: snow mata, rain fria letal (Frostfall shipwreck: antes
+        // de sair do barco ja congela). D160: the caps are parameters, with
+        // the same shape - the region cap only where the plain one fired.
+        if (cell.weather_snow && ambient > params.teto_neve) {
+            ambient = params.teto_neve;
+            if (snow_share >= params.teto_neve_regiao_fracao) {
+                ambient = std::min(ambient, params.teto_neve_regiao);
+            }
         }
-        // Fronteira: snow mata, rain fria letal (Frostfall shipwreck: antes de sair do barco ja congela)
-        if (cell.weather_snow && ambient > -55.0f) {
-            ambient = -55.0f;
-            if (snow_share >= 0.45f) ambient = std::min(ambient, -75.0f);
+        if (cell.weather_rain && ambient > params.teto_chuva) {
+            ambient = params.teto_chuva;
         }
-        if (cell.weather_rain && ambient > -28.0f) {
-            ambient = -28.0f;
-        }
-        // O mesmo ramo que escolheu `tempo_agradavel` acima: neve e chuva
-        // vencem o flag de agradavel.
-        out.sunny_day = !cell.weather_snow && !cell.weather_rain && cell.weather_pleasant && !night;
+        out.sunny_day = clear_sky && !night;
 
         const float wind = std::clamp(Finite(cell.weather_wind_speed, 0.0f), 0.0f, 1.0f);
+        // D160 (M5): the sun of a clear day, shrinking with the wind.
+        if (out.sunny_day) {
+            const float sol = std::max(0.0f, Finite(params.sol_dia, 0.0f));
+            const float anula = Finite(params.sol_vento_anula, 0.0f);
+            const float keep = anula > 0.0f ? std::clamp(1.0f - wind / anula, 0.0f, 1.0f) : 1.0f;
+            out.sun_term = sol * keep;
+            ambient += out.sun_term;
+        }
         out.ambient_temp = ambient;
         out.wind_raw = -wind * params.vento_max;
         return out;

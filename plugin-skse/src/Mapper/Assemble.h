@@ -92,6 +92,9 @@ namespace Longwinter::Mapper
         // warming this tick, and the cold factor on the drying.
         bool wet_cold_hold = false;
         float cold_drying = 1.0f;
+        // D160: the water's balance this tick, every term, and its level.
+        WetnessStep wet;
+        WetnessLevel wet_level = WetnessLevel::Seco;
         // What the lasting spells put into magic_bonus, before the offset.
         MagicHeat magic;
         ClothingTotals clothing;
