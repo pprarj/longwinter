@@ -484,6 +484,7 @@ namespace Longwinter::Mapper
         apply_bool("Visual", "bDesmaioFade", visual.desmaio_fade);
         apply_bool("Visual", "bBeber", visual.beber_ligado);
         apply_bool("Visual", "bBarra", visual.barra_ligada);
+        apply_bool("Visual", "bEfeitoEstagio", visual.efeito_estagio_ligado);
         apply_bool("CSF", "bLigado", mapper.csf_ligado);
         apply_bool("Acampamento", "bBlueprint", mapper.blueprint_ligado);
         ApplyVisual(ini, visual, result);

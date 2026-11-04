@@ -125,6 +125,10 @@ namespace Longwinter::Apply
         // installed - the way out for a conflict with a render mod.
         bool barra_ligada = true;
 
+        // D170: the stage's display-only effect in Active Effects - its name
+        // and what it is doing now. Applies nothing; the ledger bites.
+        bool efeito_estagio_ligado = true;
+
         // --- The optional thermometer (D142 B, D147), section [Thermometer] ---
         ThermometerParams termometro;
 

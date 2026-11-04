@@ -296,6 +296,7 @@ namespace Longwinter::Mapper
             B(kVisual, "Visual", "bBeber", "Drinking animation", "0"),
             T(kVisual, "Visual", "sBeberIdle", "Drinking idle (Plugin|FormID)", "Skyrim.esm|0D33B0"),
             B(kVisual, "Visual", "bBarra", "Temperature bar", "1"),
+            B(kVisual, "Visual", "bEfeitoEstagio", "Stage effect in Active Effects", "1"),
 
             // Messages.
             T(kMessages, "Visual", "sMensagemMortePiora", "Death, worse", "You are freezing to death. Get warm now."),
@@ -382,5 +383,26 @@ namespace Longwinter::Mapper
             }
         }
         return false;
+    }
+
+    std::vector<std::int32_t> PageEntryIndices(std::string_view page)
+    {
+        std::vector<std::int32_t> out;
+        for (std::size_t i = 0; i < kEntries.size(); ++i) {
+            if (SameName(kEntries[i].page, page)) {
+                out.push_back(static_cast<std::int32_t>(i));
+            }
+        }
+        return out;
+    }
+
+    const SettingEntry* FindSetting(std::string_view section, std::string_view key)
+    {
+        for (const auto& entry : kEntries) {
+            if (SameName(entry.section, section) && SameName(entry.key, key)) {
+                return &entry;
+            }
+        }
+        return nullptr;
     }
 }

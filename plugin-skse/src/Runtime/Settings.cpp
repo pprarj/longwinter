@@ -192,10 +192,23 @@ namespace Longwinter::Runtime::Settings
             return BoolOr(a_section.c_str(), a_key.c_str(), a_default);
         }
 
+        // D168: a section and key from Papyrus may arrive in another case; a
+        // catalog key is written under the catalog's spelling, so a key the
+        // file does not hold yet is inserted as the template writes it.
+        bool WriteFromPapyrus(const RE::BSFixedString& a_section, const RE::BSFixedString& a_key, const std::string& a_value)
+        {
+            const char* section = a_section.c_str() ? a_section.c_str() : "";
+            const char* key = a_key.c_str() ? a_key.c_str() : "";
+            if (const auto* entry = Mapper::FindSetting(section, key)) {
+                return Write(entry->section, entry->key, a_value);
+            }
+            return Write(section, key, a_value);
+        }
+
         bool SetString(RE::StaticFunctionTag*, RE::BSFixedString a_section, RE::BSFixedString a_key,
             RE::BSFixedString a_value)
         {
-            return Write(a_section.c_str(), a_key.c_str(), a_value.c_str());
+            return WriteFromPapyrus(a_section, a_key, a_value.c_str() ? a_value.c_str() : "");
         }
 
         bool SetFloat(RE::StaticFunctionTag*, RE::BSFixedString a_section, RE::BSFixedString a_key, float a_value)
@@ -203,17 +216,17 @@ namespace Longwinter::Runtime::Settings
             if (!std::isfinite(a_value)) {
                 return false;
             }
-            return Write(a_section.c_str(), a_key.c_str(), Mapper::FormatIniFloat(a_value));
+            return WriteFromPapyrus(a_section, a_key, Mapper::FormatIniFloat(a_value));
         }
 
         bool SetInt(RE::StaticFunctionTag*, RE::BSFixedString a_section, RE::BSFixedString a_key, std::int32_t a_value)
         {
-            return Write(a_section.c_str(), a_key.c_str(), Mapper::FormatIniInt(a_value));
+            return WriteFromPapyrus(a_section, a_key, Mapper::FormatIniInt(a_value));
         }
 
         bool SetBool(RE::StaticFunctionTag*, RE::BSFixedString a_section, RE::BSFixedString a_key, bool a_value)
         {
-            return Write(a_section.c_str(), a_key.c_str(), Mapper::FormatIniBool(a_value));
+            return WriteFromPapyrus(a_section, a_key, Mapper::FormatIniBool(a_value));
         }
 
         // --- The menus' key list (D149), read by LW_MCM ---
@@ -240,15 +253,9 @@ namespace Longwinter::Runtime::Settings
 
         std::vector<std::int32_t> PageEntries(RE::StaticFunctionTag*, RE::BSFixedString a_page)
         {
-            std::vector<std::int32_t> out;
-            const auto catalog = Mapper::SettingsCatalog();
-            const std::string_view page = a_page.c_str();
-            for (std::size_t i = 0; i < catalog.size(); ++i) {
-                if (catalog[i].page == page) {
-                    out.push_back(static_cast<std::int32_t>(i));
-                }
-            }
-            return out;
+            // D168: the page name comes back from Papyrus in whatever case
+            // the VM met first - matched without case.
+            return Mapper::PageEntryIndices(a_page.c_str());
         }
 
         RE::BSFixedString EntrySection(RE::StaticFunctionTag*, std::int32_t a_index)

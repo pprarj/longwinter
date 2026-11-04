@@ -91,12 +91,52 @@ String Function VersionString(Int code)
 	Return (code / 10000) + "." + ((code / 100) % 100) + "." + (code % 100)
 EndFunction
 
+; A temperature as text with one decimal, rounded: -89.27 -> "-89.3".
+String Function Tenths(Float a_value)
+	String sign = ""
+	Float magnitude = a_value
+	If a_value < 0.0
+		magnitude = -a_value
+	EndIf
+	Int scaled = Math.Floor(magnitude * 10.0 + 0.5)
+	If a_value < 0.0 && scaled > 0
+		sign = "-"
+	EndIf
+	Return sign + (scaled / 10) + "." + (scaled % 10)
+EndFunction
+
+; The contract stage index (Longwinter.psc) by the name the thermometer shows.
+String Function StageName(Int a_stage)
+	If a_stage == 0
+		Return "Dying of cold"
+	ElseIf a_stage == 1
+		Return "Hypothermia"
+	ElseIf a_stage == 2
+		Return "Freezing"
+	ElseIf a_stage == 3
+		Return "Cold"
+	ElseIf a_stage == 4
+		Return "Chilly"
+	ElseIf a_stage == 6
+		Return "Warm"
+	ElseIf a_stage == 7
+		Return "Overheated"
+	ElseIf a_stage == 8
+		Return "Heat exhaustion"
+	ElseIf a_stage == 9
+		Return "Fainting"
+	EndIf
+	Return "Comfortable"
+EndFunction
+
 Function ShowStatus()
 	AddHeaderOption("Longwinter")
 	AddTextOption("Version", VersionString(Longwinter.GetVersion()), OPTION_FLAG_DISABLED)
 	Actor player = Game.GetPlayer()
-	AddTextOption("Body temperature", Longwinter.GetTemperature(player) as Int, OPTION_FLAG_DISABLED)
-	AddTextOption("Stage", Longwinter.GetStage(player), OPTION_FLAG_DISABLED)
+	; D168: one decimal and the stage by name - a whole number hid a body
+	; a little under zero, and the stage index said nothing to the player.
+	AddTextOption("Body temperature", Tenths(Longwinter.GetTemperature(player)), OPTION_FLAG_DISABLED)
+	AddTextOption("Stage", StageName(Longwinter.GetStage(player)), OPTION_FLAG_DISABLED)
 	String sheltered = "No"
 	If Longwinter.IsSheltered(player)
 		sheltered = "Yes"

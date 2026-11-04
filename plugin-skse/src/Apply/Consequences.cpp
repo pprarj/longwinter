@@ -63,6 +63,12 @@ namespace Longwinter::Apply
         return regime;
     }
 
+    float ColdDamagePerSecond(Stage stage, const ConsequenceParams& params, Engine::Thermal::Difficulty difficulty)
+    {
+        const float dano = std::max(0.0f, Finite(Engine::Thermal::GetDifficultyMultipliers(difficulty).dano, 1.0f));
+        return std::max(0.0f, Finite(ColdDamageRate(stage, params), 0.0f)) * dano;
+    }
+
     Consequences Evaluate(const ThermalOutput& output,
         const ConsequenceInput& input,
         const ConsequenceParams& params,

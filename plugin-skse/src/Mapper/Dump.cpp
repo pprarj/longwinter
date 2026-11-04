@@ -122,8 +122,8 @@ namespace Longwinter::Mapper
         // A ancora da escada (D015): o lugar mais o vento que passa a vedacao.
         const float effective_wind = in.wind_raw * (1.0f - in.clothing_sealing);
         std::format_to(out, " vento_efetivo={:.2f} lugar_mais_vento={:.2f}", effective_wind, in.ambient_temp + effective_wind);
-        std::format_to(out, " wetness={:.3f} heat_sources={} wet_cold_hold={:d} cold_drying={:.3f}", in.wetness, in.heat_sources.size(),
-            assembled.wet_cold_hold, assembled.cold_drying);
+        std::format_to(out, " wetness={:.3f} wet_weight={:.3f} mildness={:.3f} heat_sources={} wet_cold_hold={:d} cold_drying={:.3f}", in.wetness,
+            in.wet_weight, assembled.cell.mildness, in.heat_sources.size(), assembled.wet_cold_hold, assembled.cold_drying);
         // D160: the water's balance, every term (rates per second), what
         // the body paid for it, and the place's sun and night.
         const WetnessStep& w = assembled.wet;

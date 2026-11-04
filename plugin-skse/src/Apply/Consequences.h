@@ -83,6 +83,12 @@ namespace Longwinter::Apply
     // estiver desligado.
     Engine::Thermal::HeatRegime EffectiveHeatRegime(Engine::Thermal::Difficulty difficulty, const ConsequenceParams& params);
 
+    // The cold damage the stage asks for, as a fraction of maximum health per
+    // second, with the level's multiplier - before the health floor. D170
+    // reads it to tell the player; Evaluate uses the same rate.
+    float ColdDamagePerSecond(Engine::Thermal::Stage stage, const ConsequenceParams& params,
+        Engine::Thermal::Difficulty difficulty);
+
     Consequences Evaluate(const Engine::Thermal::ThermalOutput& output,
         const ConsequenceInput& input,
         const ConsequenceParams& params,

@@ -146,7 +146,10 @@ namespace Longwinter::Mapper
         {
             const float rest = std::clamp(std::isfinite(mapper.umidade_amena_peso) ? mapper.umidade_amena_peso : 1.0f, 0.0f, 1.0f);
             const float mild_weight = rest + (1.0f - rest) * out.rain_progress;
-            in.wet_weight = 1.0f + (mild_weight - 1.0f) * out.cell.mildness;
+            // D169: the mild weight is for wet clothing on a body in the air.
+            // In the water the water itself is on the body - all of it
+            // reaches it, whatever region the sea belongs to.
+            in.wet_weight = harvest.activity.swimming ? 1.0f : 1.0f + (mild_weight - 1.0f) * out.cell.mildness;
             const float rain_in = env.exposed_rain ? std::clamp(1.0f - env.rain_block, 0.0f, 1.0f) : 0.0f;
             const float moved = rain_in > 0.0f ? rain_in * dt : -dt;
             out.rain_seconds = std::clamp(rain_before + moved, 0.0f, rain_span);

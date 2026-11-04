@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace Longwinter::Mapper
 {
@@ -56,4 +57,11 @@ namespace Longwinter::Mapper
 
     // True when [section] key is listed in ExcludedSettings (case-insensitive).
     bool IsExcludedSetting(std::string_view section, std::string_view key);
+
+    // D168: lookups by a name that came from Papyrus. The VM keeps one
+    // spelling per string, whatever the case, and hands back the first one
+    // it met ("Shelter" can arrive as "shelter"), so a name is a key here
+    // only without case.
+    std::vector<std::int32_t> PageEntryIndices(std::string_view page);
+    const SettingEntry* FindSetting(std::string_view section, std::string_view key);
 }

@@ -32,7 +32,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(
     Longwinter
-    VERSION 0.2.26
+    VERSION 0.2.27
     LANGUAGES CXX
 )
 
@@ -85,6 +85,7 @@ add_library(LongwinterApply STATIC
     src/Apply/Visual.cpp
     src/Apply/Thermometer.cpp
     src/Apply/Faint.cpp
+    src/Apply/StageEffect.cpp
 )
 target_compile_features(LongwinterApply PUBLIC cxx_std_23)
 target_link_libraries(LongwinterApply PUBLIC LongwinterEngine)
@@ -169,6 +170,7 @@ add_executable(LongwinterTests
     tests/test_fase10_umidade.cpp
     tests/test_apply_faint.cpp
     tests/test_conserto_1104.cpp
+    tests/test_conserto_1104_noite.cpp
 )
 target_link_libraries(LongwinterTests PRIVATE LongwinterMapper)
 # The shipped INI template, so a test can hold it and the binding table in
@@ -221,6 +223,7 @@ add_commonlibsse_plugin(
         src/Runtime/Rest.cpp
         src/Runtime/Settings.cpp
         src/Runtime/SettingsPage.cpp
+        src/Runtime/StageEffect.cpp
         src/Runtime/Thermometer.cpp
         src/Runtime/Tick.cpp
         src/Runtime/Visual.cpp

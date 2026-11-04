@@ -2,8 +2,10 @@
 
 #include "Apply/ActorAxes.h"
 #include "Apply/ModifierLedger.h"
+#include "Apply/StageEffect.h"
 #include "Runtime/Config.h"
 #include "Runtime/Rescue.h"
+#include "Runtime/StageEffect.h"
 #include "Runtime/Visual.h"
 
 #include <array>
@@ -490,6 +492,7 @@ namespace Longwinter::Runtime::Consequences
 
         if (!params.ligado) {
             ZeroAll(owner);
+            StageEffect::Clear(player);
             return std::format(" cq_on=0 cq_debt_band={} lg_speed={:.3f}", ToString(c.debt_band), s.ledgers[static_cast<std::size_t>(Axis::Speed)].Applied());
         }
 
@@ -553,20 +556,31 @@ namespace Longwinter::Runtime::Consequences
         SetGlobal(s.cast_mult, 1.0f);
         PersistLedgers();
 
+        // D170: what the stage does, shown in Active Effects. Display only.
+        if (Config::Get().Visual().efeito_estagio_ligado && !killed) {
+            StageEffect::Show(player, output.stage, Apply::StageEffectText(output.stage, c, params, input.difficulty));
+        } else {
+            StageEffect::Clear(player);
+        }
+
         const auto& L = s.ledgers;
         return std::format(
             " cq_on=1 cq_regime={} cq_dmg={:.3f} cq_kill={:d} cq_faint={:d} cq_frost_pen={:.3f} cq_mag_pen={:.3f} cq_cast_off={:.3f}"
             " cq_vol_mov={:.3f} cq_vol_atk={:.3f} cq_vol_bow={:.3f} cq_debt_band={} cq_recovery={:.3f} cq_transformed={:d}"
-            " lg_health={:.3f} lg_magicka={:.3f} lg_speed={:.3f} lg_wpn_r={:.4f} lg_wpn_l={:.4f} lg_bow={:.4f} lg_refresh={:.3f}"
+            " lg_health={:.3f} lg_magicka={:.3f} lg_stamina={:.3f} lg_speed={:.3f} lg_wpn_r={:.4f} lg_wpn_l={:.4f} lg_bow={:.4f}"
+            " lg_heal_rate={:.3f} lg_refresh={:.3f}"
             " av_hp={:.2f} av_hp_max={:.2f} av_hp_perm={:.2f} av_magrate_mult={:.2f} av_speed={:.2f} av_speed_base={:.2f}"
             " av_wpn_r={:.4f} av_wpn_l={:.4f} av_bow={:.4f} glob_cast_off={:.3f} glob_cast_mult={:.3f}",
             ToString(c.heat_regime), damage_points, c.kill, c.faint, c.frostbite_health_penalty, c.magicka_regen_penalty,
             c.cast_time_offset, c.volume.movimento, c.volume.velocidade_ataque_corpo_a_corpo, c.volume.tempo_de_puxar_arco,
             ToString(c.debt_band), Apply::RecoveryFactor(output.exposure_debt, params), in.transformed,
-            L[0].Applied(), L[1].Applied(), L[2].Applied(), L[3].Applied(), L[4].Applied(), L[5].Applied(),
+            // In Apply::Axis order (the labels were one axis off since Stamina
+            // came in: "lg_speed" printed Stamina and "lg_wpn_r" the speed).
+            L[0].Applied(), L[1].Applied(), L[2].Applied(), L[3].Applied(), L[4].Applied(), L[5].Applied(), L[6].Applied(),
+            L[7].Applied(),
             s.refresh.Applied(), owner->GetActorValue(RE::ActorValue::kHealth), player->GetActorValueMax(RE::ActorValue::kHealth),
             readings[0].base, owner->GetActorValue(RE::ActorValue::kMagickaRateMult), owner->GetActorValue(RE::ActorValue::kSpeedMult),
-            readings[2].base, owner->GetActorValue(RE::ActorValue::kWeaponSpeedMult),
+            readings[static_cast<std::size_t>(Axis::Speed)].base, owner->GetActorValue(RE::ActorValue::kWeaponSpeedMult),
             owner->GetActorValue(RE::ActorValue::kLeftWeaponSpeedMultiply), owner->GetActorValue(RE::ActorValue::kBowSpeedBonus),
             s.cast_offset->value, s.cast_mult->value);
     }

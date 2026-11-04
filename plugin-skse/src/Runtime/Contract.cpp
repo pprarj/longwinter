@@ -1,5 +1,6 @@
 #include "Runtime/Contract.h"
 
+#include <atomic>
 #include <mutex>
 
 namespace Longwinter::Runtime::Contract
@@ -21,27 +22,40 @@ namespace Longwinter::Runtime::Contract
             return boards;
         }
 
-        Mapper::ContractReading ReadingFor(RE::Actor* a_target)
+        // D168 (instrument): a getter that asks for the player while the
+        // board does not hold it answers the neutral (0.0, 5, False); that
+        // is logged once per load, with the tick count, so a reading of 0 in
+        // a menu tells "not measured yet" from "measured 0".
+        std::atomic<bool> g_player_miss_logged{ false };
+
+        Mapper::ContractReading ReadingFor(RE::Actor* a_target, const char* a_getter)
         {
             if (!a_target) {
                 return Mapper::kContractNeutral;
             }
-            return Read(a_target->GetFormID());
+            const std::uint32_t id = a_target->GetFormID();
+            auto& boards = B();
+            std::scoped_lock guard(boards.lock);
+            if (id == 0x14 && !boards.published.Holds(id) && !g_player_miss_logged.exchange(true)) {
+                spdlog::info("Contract: {} asked for the player before any tick published it (board holds {}); the neutral answers.",
+                    a_getter, boards.published.Size());
+            }
+            return boards.published.Read(id);
         }
 
         float GetTemperature(RE::StaticFunctionTag*, RE::Actor* a_target)
         {
-            return ReadingFor(a_target).temperature;
+            return ReadingFor(a_target, "GetTemperature").temperature;
         }
 
         std::int32_t GetStage(RE::StaticFunctionTag*, RE::Actor* a_target)
         {
-            return ReadingFor(a_target).stage;
+            return ReadingFor(a_target, "GetStage").stage;
         }
 
         bool IsSheltered(RE::StaticFunctionTag*, RE::Actor* a_target)
         {
-            return ReadingFor(a_target).sheltered;
+            return ReadingFor(a_target, "IsSheltered").sheltered;
         }
 
         float GetCalibrationForActorClass(RE::StaticFunctionTag*, std::int32_t a_class)
@@ -103,6 +117,7 @@ namespace Longwinter::Runtime::Contract
 
     void Reset()
     {
+        g_player_miss_logged.store(false);
         auto& boards = B();
         boards.pending.Clear();
         std::scoped_lock guard(boards.lock);
