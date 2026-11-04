@@ -42,6 +42,12 @@ namespace Longwinter::Mapper
         // levantar sao o mesmo caminho dos dois poderes. O separador e '/'
         // pelo mesmo motivo da sMarca: ';' e '#' abrem comentario.
         std::string acampamento;
+
+        // So do harness (D158): "<desfecho>/N" impoe o desfecho do desmaio
+        // (aldeia, seguidor, roubado, lugar, morte, sombra, agua, saida),
+        // com a leitura real do mundo; "frio/N" e "calor/N" sorteiam. Executa
+        // quando o texto MUDA. Morte imposta so loga.
+        std::string desmaio;
     };
 
     class Ini

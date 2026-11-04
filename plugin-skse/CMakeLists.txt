@@ -84,6 +84,7 @@ add_library(LongwinterApply STATIC
     src/Apply/FollowerConsequences.cpp
     src/Apply/Visual.cpp
     src/Apply/Thermometer.cpp
+    src/Apply/Faint.cpp
 )
 target_compile_features(LongwinterApply PUBLIC cxx_std_23)
 target_link_libraries(LongwinterApply PUBLIC LongwinterEngine)
@@ -165,6 +166,7 @@ add_executable(LongwinterTests
     tests/test_apply_visual.cpp
     tests/test_fase10_etapaA.cpp
     tests/test_fase10_wet_cold.cpp
+    tests/test_apply_faint.cpp
 )
 target_link_libraries(LongwinterTests PRIVATE LongwinterMapper)
 # The shipped INI template, so a test can hold it and the binding table in

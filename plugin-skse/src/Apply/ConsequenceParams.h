@@ -177,6 +177,59 @@ namespace Longwinter::Apply
         // Whether the engine needs any nudge at all is unmeasured.
         int seguidor_refresco = 1;
 
+        // --- Desmaio e resgate (D134, D158) ---
+        // What happens AFTER a faint: the pure draw is Apply/Faint, the world
+        // is read only when the faint happens. Defaults: defensible picks,
+        // not measured; the A outcome (wake where you fell) is the common one.
+        // Off, a faint is the ragdoll and the fade in place (0.2.20).
+        bool resgate_ligado = true;
+        // On a lethal level the last stage faints FIRST and only a failed
+        // rescue can kill (D134: death is the outcome of a failure). Off,
+        // the lethal stage kills on the spot, as before.
+        bool resgate_desmaio_antes_da_morte = true;
+        // Cold: settlement and road ADD (D134), linear with distance - full at
+        // 0 m, nothing at the reach. A standing follower adds a flat share;
+        // one in bleedout adds nothing. Never a certainty: capped.
+        float resgate_aldeia_chance = 0.60f;
+        float resgate_aldeia_alcance_m = 1000.0f;
+        float resgate_estrada_chance = 0.35f;
+        float resgate_estrada_alcance_m = 40.0f;
+        float resgate_seguidor_chance = 0.30f;
+        float resgate_seguidor_alcance_m = 30.0f;
+        float resgate_chance_teto = 0.95f;
+        // Not rescued on a road: robbed (this chance), a fraction of the gold
+        // drawn between the two values.
+        float resgate_roubo_chance = 1.0f;
+        float resgate_roubo_ouro_min = 0.25f;
+        float resgate_roubo_ouro_max = 0.60f;
+        // Not rescued where the level makes that side lethal: death with this
+        // chance, otherwise wake where you fell.
+        float resgate_morte_chance = 0.35f;
+        // Heat: the place takes you in - the nearest of water and shade
+        // outside, the exit door inside. A standing follower carries you
+        // farther (reach multiplied) and adds a share to the chance.
+        float resgate_calor_chance = 0.70f;
+        float resgate_calor_agua_alcance_m = 60.0f;
+        float resgate_calor_sombra_alcance_m = 40.0f;
+        float resgate_calor_saida_alcance_m = 150.0f;
+        float resgate_calor_seguidor_alcance = 2.0f;
+        // The black screen, and the game hours that pass under it (drawn).
+        float resgate_tela_preta_segundos = 6.0f;
+        float resgate_horas_min = 2.0f;
+        float resgate_horas_max = 6.0f;
+        // The body on waking. Where you fell: the bottom of the stage before
+        // the last (Hypothermia / Heat exhaustion). Rescued: well inside the
+        // cold or hot band, not comfortable.
+        float resgate_corpo_no_lugar_frio = -89.0f;
+        float resgate_corpo_no_lugar_calor = 89.0f;
+        float resgate_corpo_resgatado_frio = -55.0f;
+        float resgate_corpo_resgatado_calor = 55.0f;
+        // Waking at the water's edge, at least this wet.
+        float resgate_umidade_agua = 0.5f;
+        // After waking, no new faint for this long - on top of the faint
+        // interval. What keeps a wet A in the last stage from a faint loop.
+        float resgate_intervalo_apos_acordar_segundos = 180.0f;
+
         bool operator==(const ConsequenceParams&) const = default;
     };
 }

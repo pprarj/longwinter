@@ -29,6 +29,10 @@ namespace Longwinter::Apply
         // estagio, e aqui congela o que e EVENTO - dano, morte, desmaio. As
         // penalidades continuas ficam onde estavam: pausar nao cura.
         bool transformed = false;
+        // D158: o estagio letal desmaia ANTES de matar, e a morte vira desfecho
+        // do resgate que falhou. So o jogador liga (o runtime, por
+        // `bResgate` e `bAntesDaMorte`); NPC e seguidor seguem a tabela deles.
+        bool rescue_before_death = false;
     };
 
     // Estado que a camada carrega de um tique para o outro. So o relogio do
@@ -53,6 +57,9 @@ namespace Longwinter::Apply
         float health_damage = 0.0f;
         bool kill = false;  // Morte com frio Letal, ou Desmaio com calor Letal
         bool faint = false; // desmaio (Morte sem frio Letal, ou Desmaio com SoDesmaio), EVENTO deste tique
+        // D158: o desmaio caiu no estagio LETAL (resgate antes da morte) - a
+        // falha do resgate pode matar. Falso em todo desmaio que nao mata.
+        bool faint_lethal = false;
 
         // Continuas - o runtime as segura enquanto valerem, pelo ledger.
         float frostbite_health_penalty = 0.0f; // fracao da vida maxima, [0, 1]

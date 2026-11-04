@@ -86,11 +86,16 @@ namespace Longwinter::Apply
             // intervalo serve aos dois lados.
             const bool cold_faint = output.stage == Stage::Morte && cold != ColdRegime::Letal;
             const bool heat_faint = output.stage == Stage::Desmaio && heat == HeatRegime::SoDesmaio;
-            if (Engine::Thermal::IsLethalStage(output.stage, heat, cold)) {
+            // D158: com o resgate antes da morte (so o jogador), o estagio
+            // letal tambem desmaia primeiro - a morte e desfecho do resgate
+            // que falhou (D134).
+            const bool lethal = Engine::Thermal::IsLethalStage(output.stage, heat, cold);
+            if (lethal && !input.rescue_before_death) {
                 out.kill = true;
-            } else if (cold_faint || heat_faint) {
+            } else if (lethal || cold_faint || heat_faint) {
                 if (state.faint_cooldown <= 0.0f) {
                     out.faint = true;
+                    out.faint_lethal = lethal;
                     state.faint_cooldown = std::max(0.0f, Finite(params.desmaio_intervalo_segundos, 0.0f));
                 }
             }

@@ -208,6 +208,31 @@ namespace Longwinter::Mapper
             { "Consequencias", "fPassoMinimo", nullptr, nullptr, nullptr, &CP::passo_minimo },
             { "Consequencias", "fRefrescoCarga", nullptr, nullptr, nullptr, &CP::refresco_carga },
             { "Consequencias", "fDesmaioEmpurrao", nullptr, nullptr, nullptr, &CP::desmaio_empurrao },
+            { "Desmaio", "fAldeiaChance", nullptr, nullptr, nullptr, &CP::resgate_aldeia_chance },
+            { "Desmaio", "fAldeiaAlcance", nullptr, nullptr, nullptr, &CP::resgate_aldeia_alcance_m },
+            { "Desmaio", "fEstradaChance", nullptr, nullptr, nullptr, &CP::resgate_estrada_chance },
+            { "Desmaio", "fEstradaAlcance", nullptr, nullptr, nullptr, &CP::resgate_estrada_alcance_m },
+            { "Desmaio", "fSeguidorChance", nullptr, nullptr, nullptr, &CP::resgate_seguidor_chance },
+            { "Desmaio", "fSeguidorAlcance", nullptr, nullptr, nullptr, &CP::resgate_seguidor_alcance_m },
+            { "Desmaio", "fChanceTeto", nullptr, nullptr, nullptr, &CP::resgate_chance_teto },
+            { "Desmaio", "fRouboChance", nullptr, nullptr, nullptr, &CP::resgate_roubo_chance },
+            { "Desmaio", "fRouboOuroMin", nullptr, nullptr, nullptr, &CP::resgate_roubo_ouro_min },
+            { "Desmaio", "fRouboOuroMax", nullptr, nullptr, nullptr, &CP::resgate_roubo_ouro_max },
+            { "Desmaio", "fMorteChance", nullptr, nullptr, nullptr, &CP::resgate_morte_chance },
+            { "Desmaio", "fCalorChance", nullptr, nullptr, nullptr, &CP::resgate_calor_chance },
+            { "Desmaio", "fCalorAguaAlcance", nullptr, nullptr, nullptr, &CP::resgate_calor_agua_alcance_m },
+            { "Desmaio", "fCalorSombraAlcance", nullptr, nullptr, nullptr, &CP::resgate_calor_sombra_alcance_m },
+            { "Desmaio", "fCalorSaidaAlcance", nullptr, nullptr, nullptr, &CP::resgate_calor_saida_alcance_m },
+            { "Desmaio", "fCalorSeguidorAlcance", nullptr, nullptr, nullptr, &CP::resgate_calor_seguidor_alcance },
+            { "Desmaio", "fTelaPreta", nullptr, nullptr, nullptr, &CP::resgate_tela_preta_segundos },
+            { "Desmaio", "fHorasMin", nullptr, nullptr, nullptr, &CP::resgate_horas_min },
+            { "Desmaio", "fHorasMax", nullptr, nullptr, nullptr, &CP::resgate_horas_max },
+            { "Desmaio", "fCorpoNoLugarFrio", nullptr, nullptr, nullptr, &CP::resgate_corpo_no_lugar_frio },
+            { "Desmaio", "fCorpoNoLugarCalor", nullptr, nullptr, nullptr, &CP::resgate_corpo_no_lugar_calor },
+            { "Desmaio", "fCorpoResgatadoFrio", nullptr, nullptr, nullptr, &CP::resgate_corpo_resgatado_frio },
+            { "Desmaio", "fCorpoResgatadoCalor", nullptr, nullptr, nullptr, &CP::resgate_corpo_resgatado_calor },
+            { "Desmaio", "fUmidadeAgua", nullptr, nullptr, nullptr, &CP::resgate_umidade_agua },
+            { "Desmaio", "fIntervaloAposAcordar", nullptr, nullptr, nullptr, &CP::resgate_intervalo_apos_acordar_segundos },
         };
 
         using VP = Apply::VisualParams;
@@ -413,6 +438,8 @@ namespace Longwinter::Mapper
         apply_bool("Consequencias", "bCalorLetal", consequences.calor_letal_ligado);
         apply_bool("Consequencias", "bLigado", consequences.ligado);
         apply_bool("Consequencias", "bRefrescarVelocidade", consequences.refrescar_velocidade);
+        apply_bool("Desmaio", "bResgate", consequences.resgate_ligado);
+        apply_bool("Desmaio", "bAntesDaMorte", consequences.resgate_desmaio_antes_da_morte);
         apply_bool("NPCs", "bLigado", consequences.npc_ligado);
         apply_bool("Visual", "bMensagem", visual.mensagem_ligada);
         apply_bool("Visual", "bMensagemCor", visual.mensagem_cor);
@@ -479,6 +506,10 @@ namespace Longwinter::Mapper
         }
         if (const auto value = ini.Get("Debug", "sAcampamento")) {
             debug.acampamento = *value;
+            ++result.applied;
+        }
+        if (const auto value = ini.Get("Debug", "sDesmaio")) {
+            debug.desmaio = *value;
             ++result.applied;
         }
         if (ini.Get("Debug", "iNivel")) {
