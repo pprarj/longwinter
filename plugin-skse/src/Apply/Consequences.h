@@ -83,6 +83,14 @@ namespace Longwinter::Apply
     // estiver desligado.
     Engine::Thermal::HeatRegime EffectiveHeatRegime(Engine::Thermal::Difficulty difficulty, const ConsequenceParams& params);
 
+    // D171: the level's cold regime under the player's ceiling
+    // (desfecho_frio_maximo below 2 takes the death away).
+    Engine::Thermal::ColdRegime EffectiveColdRegime(Engine::Thermal::Difficulty difficulty, const ConsequenceParams& params);
+
+    // D171: true when the last cold stage may make the actor faint (the
+    // ceiling is 1 or more).
+    bool ColdFaintAllowed(const ConsequenceParams& params);
+
     // The cold damage the stage asks for, as a fraction of maximum health per
     // second, with the level's multiplier - before the health floor. D170
     // reads it to tell the player; Evaluate uses the same rate.

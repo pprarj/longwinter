@@ -549,6 +549,11 @@ namespace Longwinter::Mapper
             debug.desmaio = *value;
             ++result.applied;
         }
+        // D171: the player's difficulty, [Geral] iDificuldade, first; the
+        // harness's [Debug] iNivel (D021), when the file has it, comes after
+        // and wins - a test run keeps its level whatever the menu says.
+        apply_int("Geral", "iDificuldade", 0, 2, mapper.nivel);
+        apply_int("Consequencias", "iDesfechoFrio", 0, 2, consequences.desfecho_frio_maximo);
         if (ini.Get("Debug", "iNivel")) {
             const auto value = ini.GetFloat("Debug", "iNivel");
             if (value && *value >= 0.0f && *value <= 2.0f && *value == static_cast<float>(static_cast<int>(*value))) {

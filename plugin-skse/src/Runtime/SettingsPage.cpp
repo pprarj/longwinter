@@ -26,7 +26,7 @@ namespace Longwinter::Runtime::SettingsPage
 
         // One AddSectionItem per catalog page; the SMF calls a plain function,
         // so each page gets its own instantiation.
-        constexpr std::size_t kMaxPages = 16;
+        constexpr std::size_t kMaxPages = 24;
 
         // What the widget holds while the player drags or types: the file is
         // written once, when the widget is released (Honest Work D194 does
@@ -96,6 +96,25 @@ namespace Longwinter::Runtime::SettingsPage
                     }
                     break;
                 }
+            case SettingKind::Choice:
+                {
+                    // D171: the value is the index of the name.
+                    const auto names = Mapper::SettingChoices(entry);
+                    std::vector<std::string> owned(names.begin(), names.end());
+                    std::vector<const char*> items;
+                    for (const auto& name : owned) {
+                        items.push_back(name.c_str());
+                    }
+                    int value = Settings::IntOr(section, key, static_cast<int>(Number(entry.def)));
+                    if (value < 0 || value >= static_cast<int>(items.size())) {
+                        value = static_cast<int>(Number(entry.def));
+                    }
+                    if (!items.empty() && ImGuiMCP::Combo(label.c_str(), &value, items.data(), static_cast<int>(items.size()))) {
+                        Save(entry, Mapper::FormatIniInt(value));
+                    }
+                    break;
+                }
+            case SettingKind::Key:
             case SettingKind::Int:
                 {
                     int value = pending.editing ? static_cast<int>(pending.number)
@@ -154,7 +173,13 @@ namespace Longwinter::Runtime::SettingsPage
                 }
             }
             if (ImGuiMCP::IsItemHovered()) {
-                ImGuiMCP::SetTooltip("[%s] %s, default %s", section.c_str(), key.c_str(), std::string(entry.def).c_str());
+                // D171: a player entry says what it changes in the game; an
+                // advanced one keeps the ini line.
+                if (!entry.help.empty()) {
+                    ImGuiMCP::SetTooltip("%s", std::string(entry.help).c_str());
+                } else {
+                    ImGuiMCP::SetTooltip("[%s] %s, default %s", section.c_str(), key.c_str(), std::string(entry.def).c_str());
+                }
             }
             ImGuiMCP::PopID();
         }
@@ -167,6 +192,9 @@ namespace Longwinter::Runtime::SettingsPage
             }
             RefreshFromDisk();
             ImGuiMCP::TextWrapped("%s", "Changes are saved to Longwinter.ini at once and apply on the next update.");
+            if (Mapper::PageTier(pages[page_index]) == Mapper::SettingTier::Advanced) {
+                ImGuiMCP::TextWrapped("%s", "Advanced: the numbers of the model. The defaults are the shipped balance.");
+            }
             ImGuiMCP::Separator();
             const auto catalog = Mapper::SettingsCatalog();
             for (std::size_t i = 0; i < catalog.size(); ++i) {

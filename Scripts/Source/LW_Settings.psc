@@ -39,3 +39,10 @@ Float Function EntryMin(Int aiEntry) Global Native
 Float Function EntryMax(Int aiEntry) Global Native
 Float Function EntryStep(Int aiEntry) Global Native
 String Function EntryFormat(Int aiEntry) Global Native
+
+; D171: the help line of a player entry ("" on an advanced one), whether the
+; entry is on the advanced pages, and the names of a Choice entry (index =
+; the value it writes).
+String Function EntryHelp(Int aiEntry) Global Native
+Bool Function EntryAdvanced(Int aiEntry) Global Native
+String[] Function EntryChoices(Int aiEntry) Global Native

@@ -112,13 +112,15 @@ LW_TEST(Mapper_SettingsCatalog_EveryEntryMatchesTheTemplate)
             LW_CHECK(false);
             continue;
         }
-        // The prefix letter is the kind.
+        // The prefix letter is the kind; an int key may be edited as a
+        // number, a named choice or a key map (D171).
         const char prefix = entry.key.front();
         const auto expected = prefix == 'b' ? SettingKind::Bool
                             : prefix == 'i' ? SettingKind::Int
                             : prefix == 'f' ? SettingKind::Float
                                             : SettingKind::Text;
-        LW_CHECK(entry.kind == expected);
+        const bool int_like = entry.kind == SettingKind::Choice || entry.kind == SettingKind::Key;
+        LW_CHECK(entry.kind == expected || (prefix == 'i' && int_like));
         if (entry.kind == SettingKind::Text) {
             LW_CHECK_EQ(std::string(entry.def), found->second);
         } else {
@@ -134,7 +136,7 @@ LW_TEST(Mapper_SettingsCatalog_EveryEntryMatchesTheTemplate)
 LW_TEST(Mapper_SettingsCatalog_RangesHoldTheDefault)
 {
     for (const auto& entry : SettingsCatalog()) {
-        if (entry.kind != SettingKind::Int && entry.kind != SettingKind::Float) {
+        if (entry.kind == SettingKind::Bool || entry.kind == SettingKind::Text) {
             continue;
         }
         const float def = Number(entry.def);
@@ -144,7 +146,7 @@ LW_TEST(Mapper_SettingsCatalog_RangesHoldTheDefault)
             std::cerr << "  bad range: [" << entry.section << "] " << entry.key << "\n";
             LW_CHECK(false);
         }
-        if (entry.kind == SettingKind::Int) {
+        if (entry.kind != SettingKind::Float) {
             LW_CHECK(def == std::trunc(def));
         }
     }

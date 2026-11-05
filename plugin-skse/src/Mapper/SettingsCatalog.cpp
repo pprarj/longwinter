@@ -33,60 +33,172 @@ namespace Longwinter::Mapper
             return { page, section, key, label, K::Text, def, 0.0f, 0.0f, 0.0f, 0 };
         }
 
-        constexpr std::string_view kGeneral = "General";
-        constexpr std::string_view kClothing = "Clothing & Model";
-        constexpr std::string_view kWeather = "Weather & Water";
-        constexpr std::string_view kActivity = "Activity & Fire";
-        constexpr std::string_view kShelter = "Shelter";
-        constexpr std::string_view kCamp = "Camp";
-        constexpr std::string_view kMagic = "Magic";
-        constexpr std::string_view kConsequences = "Consequences";
-        constexpr std::string_view kNpcs = "NPCs";
-        constexpr std::string_view kVisual = "Visual";
-        constexpr std::string_view kMessages = "Messages";
-        constexpr std::string_view kThermometer = "Thermometer";
-        constexpr std::string_view kPerks = "Perks (CSF)";
+        // D171: a Choice holds 0..N-1, N = the names split at '|'.
+        constexpr float ChoiceMax(std::string_view choices)
+        {
+            float bars = 0.0f;
+            for (const char c : choices) {
+                if (c == '|') {
+                    bars += 1.0f;
+                }
+            }
+            return bars;
+        }
 
-        constexpr std::array kPages = { kGeneral, kClothing, kWeather, kActivity, kShelter, kCamp, kMagic,
-            kConsequences, kNpcs, kVisual, kMessages, kThermometer, kPerks };
+        constexpr SettingEntry C(std::string_view page, std::string_view section, std::string_view key,
+            std::string_view label, std::string_view def, std::string_view choices)
+        {
+            SettingEntry e{ page, section, key, label, K::Choice, def, 0.0f, ChoiceMax(choices), 1.0f, 0 };
+            e.choices = choices;
+            return e;
+        }
+
+        constexpr SettingEntry Key(std::string_view page, std::string_view section, std::string_view key,
+            std::string_view label, std::string_view def)
+        {
+            return { page, section, key, label, K::Key, def, 0.0f, 255.0f, 1.0f, 0 };
+        }
+
+        // D171: an entry for the player pages, with its help line.
+        constexpr SettingEntry P(SettingEntry e, std::string_view help)
+        {
+            e.tier = SettingTier::Player;
+            e.help = help;
+            return e;
+        }
+
+        // D171: page names are never one bare word. A word the VM's string
+        // cache already holds in another case comes back in that case
+        // (D168), and a whole phrase is not a word anything else interns.
+        // Player pages first, then the model's numbers under "Advanced:".
+        constexpr std::string_view kGeneral = "General Options";
+        constexpr std::string_view kInterface = "Interface Options";
+        constexpr std::string_view kCampPlayer = "Camp Options";
+        constexpr std::string_view kModel = "Advanced: Model";
+        constexpr std::string_view kWeather = "Advanced: Weather";
+        constexpr std::string_view kActivity = "Advanced: Activity";
+        constexpr std::string_view kShelter = "Advanced: Shelter";
+        constexpr std::string_view kCamp = "Advanced: Camp";
+        constexpr std::string_view kMagic = "Advanced: Magic";
+        constexpr std::string_view kConsequences = "Advanced: Consequences";
+        constexpr std::string_view kNpcs = "Advanced: NPCs";
+        constexpr std::string_view kVisual = "Advanced: Visual";
+        constexpr std::string_view kMessages = "Advanced: Messages";
+        constexpr std::string_view kThermometer = "Advanced: Thermometer";
+        constexpr std::string_view kPerks = "Advanced: Perks (CSF)";
+
+        constexpr std::array kPages = { kGeneral, kInterface, kCampPlayer, kModel, kWeather, kActivity, kShelter,
+            kCamp, kMagic, kConsequences, kNpcs, kVisual, kMessages, kThermometer, kPerks };
 
         // Ranges: wide enough to reach every sensible value, with the
         // default inside; the reader still validates what is written.
         // Defaults are the shipped Longwinter.ini text (banco D149).
         constexpr std::array kEntries = {
-            // General: the switches that change the whole experience.
-            B(kGeneral, "Consequencias", "bLigado", "Cold and heat penalties", "1"),
-            B(kGeneral, "Consequencias", "bCalorLetal", "Heat can kill (Realistic)", "0"),
-            F(kGeneral, "Tique", "fSegundos", "Seconds between updates", "3", 0.5f, 10.0f, 0.5f, 1),
+            // --- Player pages (D171): what a player changes by taste or
+            // difficulty without knowing the model. Every one has a help line.
 
-            // Clothing & Model.
-            F(kClothing, "Roupa", "fPesoCorpo", "Body zone weight", "0.50", 0.0f, 1.0f, 0.05f, 2),
-            F(kClothing, "Roupa", "fPesoCabeca", "Head zone weight", "0.15", 0.0f, 1.0f, 0.05f, 2),
-            F(kClothing, "Roupa", "fPesoMaos", "Hands zone weight", "0.15", 0.0f, 1.0f, 0.05f, 2),
-            F(kClothing, "Roupa", "fPesoPes", "Feet zone weight", "0.20", 0.0f, 1.0f, 0.05f, 2),
-            F(kClothing, "Modelo", "fTaxaEsfriar", "Cooling rate", "0.022", 0.0f, 0.2f, 0.001f, 3),
-            F(kClothing, "Modelo", "fTaxaAquecer", "Warming rate (back to comfort)", "0.035", 0.0f, 0.2f, 0.001f, 3),
-            F(kClothing, "Modelo", "fTaxaCalor", "Warming rate (into the heat)", "0.019", 0.0f, 0.2f, 0.001f, 3),
-            F(kClothing, "Modelo", "fAgravoMolhado", "Wet: extra cold", "0.55", 0.0f, 2.0f, 0.05f, 2),
-            F(kClothing, "Modelo", "fPerdaPorMolhado", "Wet: insulation lost", "0.50", 0.0f, 1.0f, 0.05f, 2),
-            F(kClothing, "Modelo", "fVolumeLimiar", "Bulk threshold", "60", 0.0f, 200.0f, 5.0f, 0),
-            F(kClothing, "Modelo", "fVolumeFator", "Bulk penalty per point", "0.004", 0.0f, 0.05f, 0.001f, 3),
-            F(kClothing, "Modelo", "fDividaAcumulo", "Exposure debt build-up", "0.02", 0.0f, 0.5f, 0.01f, 2),
-            F(kClothing, "Modelo", "fDividaDecaimento", "Exposure debt decay", "0.08", 0.0f, 1.0f, 0.01f, 2),
-            F(kClothing, "Modelo", "fCalorQuedaPorDistancia", "Fire heat falloff", "0.125", 0.0f, 1.0f, 0.005f, 3),
-            F(kClothing, "Modelo", "fCalorRetidoMaximo", "Heat trapped by clothing, max", "0.5", 0.0f, 2.0f, 0.05f, 2),
-            F(kClothing, "Modelo", "fCalorRetidoMeia", "Heat trapped, half point", "64", 1.0f, 200.0f, 1.0f, 0),
-            F(kClothing, "Modelo", "fDescansoBonusAquecer", "Rested: faster warming", "0.5", 0.0f, 2.0f, 0.05f, 2),
-            F(kClothing, "Modelo", "fDescansoReducaoDivida", "Rested: slower debt", "0.5", 0.0f, 1.0f, 0.05f, 2),
-            F(kClothing, "Modelo", "fIsolamentoTeto", "Most cold clothing can block", "0.88", 0.0f, 1.0f, 0.01f, 2),
-            F(kClothing, "Modelo", "fMolhadoSemRecuperar", "Wet: no warming from", "0.30", 0.0f, 2.0f, 0.05f, 2),
-            F(kClothing, "Modelo", "fMolhadoFrioLimiar", "Wet: cold below", "0", -50.0f, 30.0f, 1.0f, 0),
-            F(kClothing, "Modelo", "fMolhadoCalorLimiar", "Wet: heat that lets you warm", "5", 0.0f, 50.0f, 1.0f, 0),
-            F(kClothing, "Modelo", "fCustoSecarMaximo", "Drying: most body heat it costs", "30", 0.0f, 100.0f, 1.0f, 0),
-            F(kClothing, "Modelo", "fCustoSecarMeia", "Drying: rate per minute paying half the cost", "0.048", 0.0f, 0.6f, 0.002f, 3),
-            F(kClothing, "Modelo", "fChoqueNado", "Cold water: shock on the target", "22", 0.0f, 60.0f, 1.0f, 0),
-            F(kClothing, "Modelo", "fEsfriarAguaGelida", "Cold water: cooling, soaked", "3", 1.0f, 10.0f, 0.5f, 1),
-            F(kClothing, "Modelo", "fEsfriarAguaGelidaPlena", "Cold water: cooling, frigid", "6", 1.0f, 15.0f, 0.5f, 1),
+            // General Options: difficulty, outcomes, modules.
+            P(C(kGeneral, "Geral", "iDificuldade", "Difficulty level", "1",
+                  "Basic - forgiving|Intermediate - the default|Realistic - harsh"),
+                "How hard the climate is on you. Basic: milder weather, half the harm, heat does nothing. "
+                "Intermediate: the last stages make you faint. Realistic: harsher weather, more harm, the cold can kill."),
+            P(C(kGeneral, "Consequencias", "iDesfechoFrio", "Worst the cold can do", "2",
+                  "Nothing past the damage|Fainting at most|Death where the level allows"),
+                "A ceiling on the last cold stage. Death keeps what the difficulty does (only Realistic kills). "
+                "Fainting turns that death into a faint. Nothing stops the faint too."),
+            P(B(kGeneral, "Consequencias", "bCalorLetal", "Heat can kill (Realistic)", "0"),
+                "On the Realistic level the last heat stage can kill. Off, it makes you faint, as on Intermediate."),
+            P(B(kGeneral, "Consequencias", "bLigado", "Cold and heat penalties", "1"),
+                "Every penalty of cold and heat: damage, slowness, regeneration and casting. "
+                "Off, your temperature is still tracked and shown."),
+            P(B(kGeneral, "Desmaio", "bResgate", "Rescue after fainting", "1"),
+                "After a faint the screen goes black, hours pass, and you wake rescued nearby or where you fell. "
+                "Off, a faint is only the fall and a short fade."),
+            P(B(kGeneral, "Desmaio", "bAntesDaMorte", "Lethal level: faint before death", "1"),
+                "Where the cold or heat can kill, you faint first, and only a failed rescue kills. "
+                "Off, the last stage kills on the spot."),
+            P(B(kGeneral, "Desmaio", "bCaixaAoAcordar", "On waking: a message box (off: a notification)", "1"),
+                "On waking from a faint, a message box tells what happened, the hours that passed and the gold taken. "
+                "Off, a notification in the corner."),
+            P(B(kGeneral, "NPCs", "bLigado", "NPCs feel the cold", "0"),
+                "The people near you and your followers feel the cold too. They never die of it."),
+            P(B(kGeneral, "CSF", "bLigado", "Custom Skills perks", "0"),
+                "The Survival and Camping skills. Needs Custom Skills Framework and Longwinter_CSF.esp."),
+
+            // Interface Options: what shows on screen.
+            P(B(kInterface, "Visual", "bBarra", "Temperature bar", "1"),
+                "The temperature bar at the top of the screen. It hides itself when you are comfortable and dry. "
+                "Turn it off if it conflicts with ENB, ReShade or Community Shaders."),
+            P(B(kInterface, "Visual", "bEfeitoEstagio", "Stage effect in Active Effects", "1"),
+                "The stage you are in shows in Active Effects, with what it is doing to you. It only shows."),
+            P(B(kInterface, "Visual", "bMensagem", "Stage messages", "1"),
+                "A message in the corner when your stage gets worse or better."),
+            P(B(kInterface, "Visual", "bMensagemCor", "Colored messages", "0"),
+                "Stage messages in blue for cold and orange for heat. Turn it off if you see raw font tags."),
+            P(F(kInterface, "Visual", "fMensagemIntervaloSeg", "Seconds between messages", "30", 0.0f, 300.0f, 5.0f, 0),
+                "The same stage is not announced twice within this many seconds."),
+            P(B(kInterface, "Visual", "bTela", "Screen tint", "1"),
+                "A pale blue or orange tint on the screen in the three deepest stages of each side."),
+            P(B(kInterface, "Visual", "bTremor", "Camera shake", "1"),
+                "A short camera shake in the two deepest stages of each side."),
+            P(B(kInterface, "Visual", "bDesmaioFade", "Fade to black on fainting", "1"),
+                "The screen fades to black when the heat knocks you down."),
+            P(B(kInterface, "Visual", "bBeber", "Drinking animation", "0"),
+                "You raise a bottle and drink when the Chilled Draught takes effect."),
+            P(B(kInterface, "Thermometer", "bThermometerEnabled", "Thermometer power", "0"),
+                "Gives you the lesser power Check Temperature, which shows your body temperature on screen."),
+            P(C(kInterface, "Thermometer", "iThermometerMode", "Thermometer shows", "2",
+                  "A bar only|A number only|The bar and the number"),
+                "What the thermometer line shows: a bar from cold to heat, the number, or both."),
+            P(B(kInterface, "Thermometer", "bThermometerAlways", "Thermometer line by itself", "0"),
+                "The thermometer line also shows by itself, when your temperature changes."),
+            P(B(kInterface, "Thermometer", "bThermometerShowSheltered", "Thermometer when sheltered", "1"),
+                "The thermometer also shows while you are sheltered."),
+
+            // Camp Options: the blueprint and its keys.
+            P(B(kCampPlayer, "Acampamento", "bBlueprint", "Blueprint before pitching", "1"),
+                "The pitch power first shows the camp as a silhouette ahead of you, and builds it only when you confirm. "
+                "Off, the camp goes up at once."),
+            P(Key(kCampPlayer, "Acampamento", "iTeclaConfirmar", "Confirm key", "18"),
+                "Builds the camp where the blueprint stands."),
+            P(Key(kCampPlayer, "Acampamento", "iTeclaGirarEsquerda", "Turn left key", "47"),
+                "Turns the blueprint to the left."),
+            P(Key(kCampPlayer, "Acampamento", "iTeclaGirarDireita", "Turn right key", "48"),
+                "Turns the blueprint to the right."),
+            P(Key(kCampPlayer, "Acampamento", "iTeclaCancelar", "Cancel key", "14"),
+                "Puts the blueprint away. Drawing a weapon, opening a menu or combat also cancel."),
+
+            // --- Advanced pages: the model's numbers.
+
+            // Advanced: Model (clothing weights, model rates, the tick).
+            F(kModel, "Tique", "fSegundos", "Seconds between updates", "3", 0.5f, 10.0f, 0.5f, 1),
+            F(kModel, "Roupa", "fPesoCorpo", "Body zone weight", "0.50", 0.0f, 1.0f, 0.05f, 2),
+            F(kModel, "Roupa", "fPesoCabeca", "Head zone weight", "0.15", 0.0f, 1.0f, 0.05f, 2),
+            F(kModel, "Roupa", "fPesoMaos", "Hands zone weight", "0.15", 0.0f, 1.0f, 0.05f, 2),
+            F(kModel, "Roupa", "fPesoPes", "Feet zone weight", "0.20", 0.0f, 1.0f, 0.05f, 2),
+            F(kModel, "Modelo", "fTaxaEsfriar", "Cooling rate", "0.022", 0.0f, 0.2f, 0.001f, 3),
+            F(kModel, "Modelo", "fTaxaAquecer", "Warming rate (back to comfort)", "0.035", 0.0f, 0.2f, 0.001f, 3),
+            F(kModel, "Modelo", "fTaxaCalor", "Warming rate (into the heat)", "0.019", 0.0f, 0.2f, 0.001f, 3),
+            F(kModel, "Modelo", "fAgravoMolhado", "Wet: extra cold", "0.55", 0.0f, 2.0f, 0.05f, 2),
+            F(kModel, "Modelo", "fPerdaPorMolhado", "Wet: insulation lost", "0.50", 0.0f, 1.0f, 0.05f, 2),
+            F(kModel, "Modelo", "fVolumeLimiar", "Bulk threshold", "60", 0.0f, 200.0f, 5.0f, 0),
+            F(kModel, "Modelo", "fVolumeFator", "Bulk penalty per point", "0.004", 0.0f, 0.05f, 0.001f, 3),
+            F(kModel, "Modelo", "fDividaAcumulo", "Exposure debt build-up", "0.02", 0.0f, 0.5f, 0.01f, 2),
+            F(kModel, "Modelo", "fDividaDecaimento", "Exposure debt decay", "0.08", 0.0f, 1.0f, 0.01f, 2),
+            F(kModel, "Modelo", "fCalorQuedaPorDistancia", "Fire heat falloff", "0.125", 0.0f, 1.0f, 0.005f, 3),
+            F(kModel, "Modelo", "fCalorRetidoMaximo", "Heat trapped by clothing, max", "0.5", 0.0f, 2.0f, 0.05f, 2),
+            F(kModel, "Modelo", "fCalorRetidoMeia", "Heat trapped, half point", "64", 1.0f, 200.0f, 1.0f, 0),
+            F(kModel, "Modelo", "fDescansoBonusAquecer", "Rested: faster warming", "0.5", 0.0f, 2.0f, 0.05f, 2),
+            F(kModel, "Modelo", "fDescansoReducaoDivida", "Rested: slower debt", "0.5", 0.0f, 1.0f, 0.05f, 2),
+            F(kModel, "Modelo", "fIsolamentoTeto", "Most cold clothing can block", "0.88", 0.0f, 1.0f, 0.01f, 2),
+            F(kModel, "Modelo", "fMolhadoSemRecuperar", "Wet: no warming from", "0.30", 0.0f, 2.0f, 0.05f, 2),
+            F(kModel, "Modelo", "fMolhadoFrioLimiar", "Wet: cold below", "0", -50.0f, 30.0f, 1.0f, 0),
+            F(kModel, "Modelo", "fMolhadoCalorLimiar", "Wet: heat that lets you warm", "5", 0.0f, 50.0f, 1.0f, 0),
+            F(kModel, "Modelo", "fCustoSecarMaximo", "Drying: most body heat it costs", "30", 0.0f, 100.0f, 1.0f, 0),
+            F(kModel, "Modelo", "fCustoSecarMeia", "Drying: rate per minute paying half the cost", "0.048", 0.0f, 0.6f, 0.002f, 3),
+            F(kModel, "Modelo", "fChoqueNado", "Cold water: shock on the target", "22", 0.0f, 60.0f, 1.0f, 0),
+            F(kModel, "Modelo", "fEsfriarAguaGelida", "Cold water: cooling, soaked", "3", 1.0f, 10.0f, 0.5f, 1),
+            F(kModel, "Modelo", "fEsfriarAguaGelidaPlena", "Cold water: cooling, frigid", "6", 1.0f, 15.0f, 0.5f, 1),
 
             // Weather & Water.
             F(kWeather, "Celula", "fInteriorHabitado", "Inhabited interior", "0", -50.0f, 50.0f, 1.0f, 0),
@@ -121,7 +233,7 @@ namespace Longwinter::Mapper
             F(kWeather, "Agua", "fAguaAmplitudeNeve", "Water cold per snow share", "-70", -150.0f, 0.0f, 1.0f, 0),
             F(kWeather, "Umidade", "fMolharChuva", "Wetting in rain", "0.020", 0.0f, 0.1f, 0.001f, 3),
             F(kWeather, "Umidade", "fMolharNeve", "Wetting in wet snow", "0.016", 0.0f, 0.05f, 0.001f, 3),
-            F(kWeather, "Umidade", "fSecar", "Drying", "0.004", 0.0f, 0.05f, 0.001f, 3),
+            F(kWeather, "Umidade", "fSecar", "Drying rate", "0.004", 0.0f, 0.05f, 0.001f, 3),
             F(kWeather, "Umidade", "fSecarVedacaoFreio", "Sealed clothing dries slower", "0.6", 0.0f, 1.0f, 0.05f, 2),
             F(kWeather, "Umidade", "fSecarPorCalor", "Drying by heat", "0.10", 0.0f, 0.5f, 0.01f, 2),
             F(kWeather, "Umidade", "fSecarFrioInicio", "Cold slows drying from", "0", -50.0f, 30.0f, 1.0f, 0),
@@ -141,11 +253,11 @@ namespace Longwinter::Mapper
             F(kWeather, "Umidade", "fNivelHisterese", "Level drops after", "0.03", 0.0f, 0.5f, 0.01f, 2),
 
             // Activity & Fire.
-            F(kActivity, "Atividade", "fAndar", "Walking", "0", -20.0f, 40.0f, 1.0f, 0),
-            F(kActivity, "Atividade", "fCorrer", "Running", "5", -20.0f, 40.0f, 1.0f, 0),
-            F(kActivity, "Atividade", "fDisparar", "Sprinting", "12", -20.0f, 40.0f, 1.0f, 0),
-            F(kActivity, "Atividade", "fCombate", "Fighting", "8", -20.0f, 40.0f, 1.0f, 0),
-            F(kActivity, "Atividade", "fNadar", "Swimming", "2", -20.0f, 40.0f, 1.0f, 0),
+            F(kActivity, "Atividade", "fAndar", "Walking warmth", "0", -20.0f, 40.0f, 1.0f, 0),
+            F(kActivity, "Atividade", "fCorrer", "Running warmth", "5", -20.0f, 40.0f, 1.0f, 0),
+            F(kActivity, "Atividade", "fDisparar", "Sprinting warmth", "12", -20.0f, 40.0f, 1.0f, 0),
+            F(kActivity, "Atividade", "fCombate", "Fighting warmth", "8", -20.0f, 40.0f, 1.0f, 0),
+            F(kActivity, "Atividade", "fNadar", "Swimming warmth", "2", -20.0f, 40.0f, 1.0f, 0),
             F(kActivity, "Calor", "fGrande", "Large fire", "60", 0.0f, 150.0f, 1.0f, 0),
             F(kActivity, "Calor", "fMedio", "Medium fire", "40", 0.0f, 150.0f, 1.0f, 0),
             F(kActivity, "Calor", "fPequeno", "Small fire", "25", 0.0f, 150.0f, 1.0f, 0),
@@ -179,7 +291,6 @@ namespace Longwinter::Mapper
             F(kCamp, "Acampamento", "fEstacaoFolgaMetros", "Station distance from tent (m)", "1.5", 0.0f, 10.0f, 0.5f, 1),
             F(kCamp, "Acampamento", "fEstacaoPassoMetros", "Space between stations (m)", "1.5", 0.0f, 10.0f, 0.5f, 1),
             F(kCamp, "Acampamento", "fSemTendaMetros", "Distance with no tent (m)", "1.5", 0.0f, 10.0f, 0.5f, 1),
-            B(kCamp, "Acampamento", "bBlueprint", "Blueprint before pitching", "1"),
             F(kCamp, "Acampamento", "fBlueprintDistanciaMetros", "Blueprint distance ahead (m)", "2.0", 0.0f, 10.0f, 0.5f, 1),
             F(kCamp, "Acampamento", "fBlueprintDistanciaMaximaMetros", "Farthest camp spot (m)", "20", 1.0f, 100.0f, 1.0f, 0),
             F(kCamp, "Acampamento", "fPegadaFogueiraMetros", "Campfire footprint (m)", "0.6", 0.0f, 3.0f, 0.1f, 1),
@@ -187,10 +298,6 @@ namespace Longwinter::Mapper
             F(kCamp, "Acampamento", "fInclinacaoMaximaGraus", "Steepest ground (degrees)", "20", 0.0f, 60.0f, 1.0f, 0),
             F(kCamp, "Acampamento", "fObstaculoMetros", "Tallest obstacle (m)", "0.4", 0.0f, 3.0f, 0.1f, 1),
             F(kCamp, "Acampamento", "fGiroGrausPorSegundo", "Turn speed (degrees/s)", "90", 10.0f, 360.0f, 10.0f, 0),
-            I(kCamp, "Acampamento", "iTeclaConfirmar", "Confirm key (DirectInput)", "18", 0.0f, 255.0f),
-            I(kCamp, "Acampamento", "iTeclaGirarEsquerda", "Turn left key (DirectInput)", "47", 0.0f, 255.0f),
-            I(kCamp, "Acampamento", "iTeclaGirarDireita", "Turn right key (DirectInput)", "48", 0.0f, 255.0f),
-            I(kCamp, "Acampamento", "iTeclaCancelar", "Cancel key (DirectInput)", "14", 0.0f, 255.0f),
             F(kCamp, "Acampamento", "fConfortoFogueira", "Campfire comfort", "3", 0.0f, 20.0f, 0.5f, 1),
             F(kCamp, "Acampamento", "fSegundosPorPontoConforto", "Rest seconds per comfort point", "180", 0.0f, 1200.0f, 10.0f, 0),
             F(kCamp, "Acampamento", "fDescansoGanho", "Rest gain per second", "1", 0.0f, 10.0f, 0.1f, 1),
@@ -241,9 +348,6 @@ namespace Longwinter::Mapper
             F(kConsequences, "Consequencias", "fArcoEscala", "Bow draw penalty scale", "1.0", 0.0f, 3.0f, 0.1f, 1),
             B(kConsequences, "Consequencias", "bRefrescarVelocidade", "Refresh speed with a weight nudge", "1"),
             F(kConsequences, "Consequencias", "fDesmaioEmpurrao", "Faint push", "0.0", 0.0f, 100.0f, 1.0f, 1),
-            B(kConsequences, "Desmaio", "bResgate", "Rescue after fainting", "1"),
-            B(kConsequences, "Desmaio", "bAntesDaMorte", "Lethal level: faint before death", "1"),
-            B(kConsequences, "Desmaio", "bCaixaAoAcordar", "On waking: a message box (off: a notification)", "1"),
             F(kConsequences, "Desmaio", "fAldeiaChance", "Cold: settlement rescue chance", "0.60", 0.0f, 1.0f, 0.05f, 2),
             F(kConsequences, "Desmaio", "fAldeiaAlcance", "Cold: settlement reach (m)", "1000", 0.0f, 5000.0f, 50.0f, 0),
             F(kConsequences, "Desmaio", "fEstradaChance", "Cold: road rescue chance", "0.35", 0.0f, 1.0f, 0.05f, 2),
@@ -273,30 +377,20 @@ namespace Longwinter::Mapper
             F(kConsequences, "Desmaio", "fIntervaloAposAcordar", "No new faint after waking (s)", "180", 30.0f, 900.0f, 10.0f, 0),
 
             // NPCs.
-            B(kNpcs, "NPCs", "bLigado", "NPCs feel the cold", "0"),
             I(kNpcs, "NPCs", "iTetoAtores", "Most NPCs at once", "40", 0.0f, 200.0f),
             I(kNpcs, "NPCs", "iSeguidorBleedout", "Follower at Death stage (0-2)", "1", 0.0f, 2.0f),
 
             // Visual.
-            B(kVisual, "Visual", "bMensagem", "Stage messages", "1"),
-            B(kVisual, "Visual", "bMensagemCor", "Colored messages", "0"),
-            F(kVisual, "Visual", "fMensagemIntervaloSeg", "Seconds between messages", "30", 0.0f, 300.0f, 5.0f, 0),
-            B(kVisual, "Visual", "bTela", "Screen tint", "1"),
             F(kVisual, "Visual", "fTelaForca1", "Tint strength, stage 1", "0.33", 0.0f, 1.0f, 0.01f, 2),
             F(kVisual, "Visual", "fTelaForca2", "Tint strength, stage 2", "0.66", 0.0f, 1.0f, 0.01f, 2),
             F(kVisual, "Visual", "fTelaForca3", "Tint strength, stage 3", "1.0", 0.0f, 1.0f, 0.01f, 2),
             T(kVisual, "Visual", "sTelaFrio", "Cold tint (Plugin|FormID)", "Skyrim.esm|0B79F8"),
             T(kVisual, "Visual", "sTelaCalor", "Heat tint (Plugin|FormID)", "Skyrim.esm|0B3466"),
-            B(kVisual, "Visual", "bTremor", "Camera shake", "1"),
             F(kVisual, "Visual", "fTremorForca", "Shake strength", "0.2", 0.0f, 1.0f, 0.05f, 2),
             F(kVisual, "Visual", "fTremorDuracaoSeg", "Shake duration (s)", "1.5", 0.1f, 5.0f, 0.1f, 1),
             F(kVisual, "Visual", "fTremorIntervaloSeg", "Seconds between shakes", "15", 1.0f, 120.0f, 1.0f, 0),
-            B(kVisual, "Visual", "bDesmaioFade", "Fade to black on fainting", "1"),
             T(kVisual, "Visual", "sDesmaioImod", "Faint fade (Plugin|FormID)", "Skyrim.esm|0F756D"),
-            B(kVisual, "Visual", "bBeber", "Drinking animation", "0"),
             T(kVisual, "Visual", "sBeberIdle", "Drinking idle (Plugin|FormID)", "Skyrim.esm|0D33B0"),
-            B(kVisual, "Visual", "bBarra", "Temperature bar", "1"),
-            B(kVisual, "Visual", "bEfeitoEstagio", "Stage effect in Active Effects", "1"),
 
             // Messages.
             T(kMessages, "Visual", "sMensagemMortePiora", "Death, worse", "You are freezing to death. Get warm now."),
@@ -319,19 +413,14 @@ namespace Longwinter::Mapper
             T(kMessages, "Visual", "sMensagemDesmaioPiora", "Fainting, worse", "You are about to collapse from the heat."),
 
             // Thermometer.
-            B(kThermometer, "Thermometer", "bThermometerEnabled", "Thermometer power", "0"),
-            I(kThermometer, "Thermometer", "iThermometerMode", "Mode (0 bar, 1 number, 2 both)", "2", 0.0f, 2.0f),
-            B(kThermometer, "Thermometer", "bThermometerAlways", "Show it by itself", "0"),
             F(kThermometer, "Thermometer", "fThermometerUpdateSec", "Seconds between updates", "5.0", 1.0f, 60.0f, 0.5f, 1),
-            B(kThermometer, "Thermometer", "bThermometerShowSheltered", "Show when sheltered", "1"),
 
             // Perks (CSF).
-            B(kPerks, "CSF", "bLigado", "Custom Skills perks", "0"),
-            F(kPerks, "CSF", "fPerkTenacidade", "Tenacity", "6.0", 0.0f, 20.0f, 0.5f, 1),
-            F(kPerks, "CSF", "fPerkVedacaoSurv", "Sealing", "0.08", 0.0f, 0.3f, 0.01f, 2),
+            F(kPerks, "CSF", "fPerkTenacidade", "Tenacity perk", "6.0", 0.0f, 20.0f, 0.5f, 1),
+            F(kPerks, "CSF", "fPerkVedacaoSurv", "Sealing perk", "0.08", 0.0f, 0.3f, 0.01f, 2),
             F(kPerks, "CSF", "fPerkGoleAquecido", "Warm sip", "8.0", 0.0f, 20.0f, 0.5f, 1),
-            F(kPerks, "CSF", "fPerkFogueira", "Hearth", "4.0", 0.0f, 12.0f, 0.5f, 1),
-            F(kPerks, "CSF", "fPerkDescanso", "Rest", "0.06", 0.0f, 0.2f, 0.01f, 2),
+            F(kPerks, "CSF", "fPerkFogueira", "Hearth perk", "4.0", 0.0f, 12.0f, 0.5f, 1),
+            F(kPerks, "CSF", "fPerkDescanso", "Rest perk", "0.06", 0.0f, 0.2f, 0.01f, 2),
             F(kPerks, "CSF", "fPerkAbrigo", "Conjured shelter", "12.0", 0.0f, 24.0f, 1.0f, 1),
         };
 
@@ -383,6 +472,34 @@ namespace Longwinter::Mapper
             }
         }
         return false;
+    }
+
+    SettingTier PageTier(std::string_view page)
+    {
+        for (const auto& entry : kEntries) {
+            if (SameName(entry.page, page)) {
+                return entry.tier;
+            }
+        }
+        return SettingTier::Advanced;
+    }
+
+    std::vector<std::string_view> SettingChoices(const SettingEntry& entry)
+    {
+        std::vector<std::string_view> out;
+        if (entry.kind != SettingKind::Choice || entry.choices.empty()) {
+            return out;
+        }
+        std::string_view rest = entry.choices;
+        while (true) {
+            const auto bar = rest.find('|');
+            out.push_back(rest.substr(0, bar));
+            if (bar == std::string_view::npos) {
+                break;
+            }
+            rest.remove_prefix(bar + 1);
+        }
+        return out;
     }
 
     std::vector<std::int32_t> PageEntryIndices(std::string_view page)

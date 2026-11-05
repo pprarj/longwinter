@@ -63,6 +63,20 @@ namespace Longwinter::Apply
         return regime;
     }
 
+    ColdRegime EffectiveColdRegime(Difficulty difficulty, const ConsequenceParams& params)
+    {
+        const ColdRegime regime = Engine::Thermal::GetDifficultyMultipliers(difficulty).frio;
+        if (regime == ColdRegime::Letal && params.desfecho_frio_maximo < 2) {
+            return ColdRegime::Ignorado;
+        }
+        return regime;
+    }
+
+    bool ColdFaintAllowed(const ConsequenceParams& params)
+    {
+        return params.desfecho_frio_maximo >= 1;
+    }
+
     float ColdDamagePerSecond(Stage stage, const ConsequenceParams& params, Engine::Thermal::Difficulty difficulty)
     {
         const float dano = std::max(0.0f, Finite(Engine::Thermal::GetDifficultyMultipliers(difficulty).dano, 1.0f));
@@ -79,7 +93,7 @@ namespace Longwinter::Apply
         const float dt = std::max(0.0f, Finite(input.delta_seconds, 0.0f));
         const float body_temp = Finite(output.body_temp, 0.0f);
         const HeatRegime heat = EffectiveHeatRegime(input.difficulty, params);
-        const ColdRegime cold = Engine::Thermal::GetDifficultyMultipliers(input.difficulty).frio;
+        const ColdRegime cold = EffectiveColdRegime(input.difficulty, params);
         out.heat_regime = heat;
 
         state.faint_cooldown = std::max(0.0f, Finite(state.faint_cooldown, 0.0f) - dt);
@@ -90,7 +104,8 @@ namespace Longwinter::Apply
             // quente so no regime SoDesmaio (o Basico ignora o calor), do
             // lado frio em todo nivel cujo frio nao e Letal. O mesmo
             // intervalo serve aos dois lados.
-            const bool cold_faint = output.stage == Stage::Morte && cold != ColdRegime::Letal;
+            // D171: under a ceiling of 0 the last cold stage does neither.
+            const bool cold_faint = output.stage == Stage::Morte && cold != ColdRegime::Letal && ColdFaintAllowed(params);
             const bool heat_faint = output.stage == Stage::Desmaio && heat == HeatRegime::SoDesmaio;
             // D158: com o resgate antes da morte (so o jogador), o estagio
             // letal tambem desmaia primeiro - a morte e desfecho do resgate

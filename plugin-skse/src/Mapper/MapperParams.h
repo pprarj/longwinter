@@ -437,11 +437,10 @@ namespace Longwinter::Mapper
         // comparacao existente.
         bool csf_ligado = false; // [CSF] bLigado
 
-        // --- So de depuracao nesta fase (decisao D021) ---
         // O nivel que o encanamento entrega ao nucleo: 0 Basico, 1
-        // Intermediario, 2 Realista. O seletor do jogador e de fase futura;
-        // ate la so o harness o troca, por [Debug] iNivel, para rodar a
-        // escada de T011 sem recompilar.
+        // Intermediario, 2 Realista. O jogador o escolhe em [Geral]
+        // iDificuldade (D171); o harness o forca por [Debug] iNivel (D021),
+        // que vence quando o arquivo o tem.
         int nivel = 1;
         bool operator==(const MapperParams&) const = default;
     };

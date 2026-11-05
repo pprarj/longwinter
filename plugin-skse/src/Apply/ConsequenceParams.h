@@ -122,6 +122,12 @@ namespace Longwinter::Apply
         // o defeito com dentes.
         bool calor_letal_ligado = false;
 
+        // D171 - a ceiling on what the last cold stage does, set by the
+        // player: 0 nothing past the damage and the slowness, 1 a faint at
+        // most, 2 what the level does (only Realistic kills, D134). The
+        // default 2 is today's behaviour on every level.
+        int desfecho_frio_maximo = 2;
+
         // --- A aplicacao no ator ---
 
         // Interruptor geral. Desligado, nada morde: os modificadores voltam

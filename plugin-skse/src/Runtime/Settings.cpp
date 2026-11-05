@@ -306,6 +306,31 @@ namespace Longwinter::Runtime::Settings
             return e ? e->step : 0.0f;
         }
 
+        // D171: the help line of a player entry; empty for an advanced one.
+        RE::BSFixedString EntryHelp(RE::StaticFunctionTag*, std::int32_t a_index)
+        {
+            const auto* e = Entry(a_index);
+            return e ? Fixed(e->help) : RE::BSFixedString();
+        }
+
+        bool EntryAdvanced(RE::StaticFunctionTag*, std::int32_t a_index)
+        {
+            const auto* e = Entry(a_index);
+            return !e || e->tier == Mapper::SettingTier::Advanced;
+        }
+
+        // D171: the names of a Choice entry, index = the value it writes.
+        std::vector<RE::BSFixedString> EntryChoices(RE::StaticFunctionTag*, std::int32_t a_index)
+        {
+            std::vector<RE::BSFixedString> out;
+            if (const auto* e = Entry(a_index)) {
+                for (const auto name : Mapper::SettingChoices(*e)) {
+                    out.push_back(Fixed(name));
+                }
+            }
+            return out;
+        }
+
         // SkyUI's slider format: "{2}" shows two decimals.
         RE::BSFixedString EntryFormat(RE::StaticFunctionTag*, std::int32_t a_index)
         {
@@ -345,7 +370,10 @@ namespace Longwinter::Runtime::Settings
             reg("EntryMax", EntryMax);
             reg("EntryStep", EntryStep);
             reg("EntryFormat", EntryFormat);
-            spdlog::info("Settings: registered 20 native functions on script {}.", kScript);
+            reg("EntryHelp", EntryHelp);
+            reg("EntryAdvanced", EntryAdvanced);
+            reg("EntryChoices", EntryChoices);
+            spdlog::info("Settings: registered 23 native functions on script {}.", kScript);
             return true;
         }
     }

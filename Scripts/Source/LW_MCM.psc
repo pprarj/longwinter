@@ -4,13 +4,17 @@ Scriptname LW_MCM extends SKI_ConfigBase
  the next tick already runs with it. The pages and keys come from the DLL's
  settings catalog, the same list the SKSE Menu Framework page shows.}
 
-String Property PAGE_STATUS = "Status" AutoReadonly
+; D171: never one bare word - a word the VM's string cache holds in another
+; case comes back in that case (D168).
+String Property PAGE_STATUS = "Survival Status" AutoReadonly
 
 ; LW_Settings.EntryKind values.
 Int Property KIND_BOOL = 0 AutoReadonly
 Int Property KIND_INT = 1 AutoReadonly
 Int Property KIND_FLOAT = 2 AutoReadonly
 Int Property KIND_TEXT = 3 AutoReadonly
+Int Property KIND_CHOICE = 4 AutoReadonly
+Int Property KIND_KEY = 5 AutoReadonly
 
 ; Option id -> catalog entry, for the page on screen.
 Int[] _optIds
@@ -20,7 +24,7 @@ Int _optCount
 ; -- Version: a new list of pages reaches saves made with the old menu -----
 
 Int Function GetVersion()
-	Return 2
+	Return 3
 EndFunction
 
 Event OnVersionUpdate(Int a_version)
@@ -131,21 +135,64 @@ EndFunction
 
 Function ShowStatus()
 	AddHeaderOption("Longwinter")
-	AddTextOption("Version", VersionString(Longwinter.GetVersion()), OPTION_FLAG_DISABLED)
+	AddTextOption("Mod version", VersionString(Longwinter.GetVersion()), OPTION_FLAG_DISABLED)
 	Actor player = Game.GetPlayer()
 	; D168: one decimal and the stage by name - a whole number hid a body
 	; a little under zero, and the stage index said nothing to the player.
 	AddTextOption("Body temperature", Tenths(Longwinter.GetTemperature(player)), OPTION_FLAG_DISABLED)
-	AddTextOption("Stage", StageName(Longwinter.GetStage(player)), OPTION_FLAG_DISABLED)
+	AddTextOption("Current stage", StageName(Longwinter.GetStage(player)), OPTION_FLAG_DISABLED)
 	String sheltered = "No"
 	If Longwinter.IsSheltered(player)
 		sheltered = "Yes"
 	EndIf
-	AddTextOption("Sheltered", sheltered, OPTION_FLAG_DISABLED)
+	AddTextOption("In a shelter", sheltered, OPTION_FLAG_DISABLED)
+	AddTextOption("Difficulty level", DifficultyText(), OPTION_FLAG_DISABLED)
 	SetCursorPosition(1)
-	AddHeaderOption("Settings")
+	AddHeaderOption("How settings work")
 	AddTextOption("Saved at once", "", OPTION_FLAG_DISABLED)
 	AddTextOption("Applied on the next update", "", OPTION_FLAG_DISABLED)
+	AddTextOption("Advanced pages come last", "", OPTION_FLAG_DISABLED)
+EndFunction
+
+; D171: the level in play, by the name the menu gives it. A test run's
+; [Debug] iNivel wins over the menu, and the line says so.
+String Function DifficultyText()
+	Int e = FindEntry("Geral", "iDificuldade")
+	Int forced = LW_Settings.GetInt("Debug", "iNivel", -1)
+	If forced >= 0 && forced <= 2
+		Return ChoiceText(e, forced) + " (test setting)"
+	EndIf
+	Return ChoiceText(e, LW_Settings.GetInt("Geral", "iDificuldade", 1))
+EndFunction
+
+; The catalog entry of an ini key, or -1. Walks the pages: called once per
+; Status page, not per frame.
+Int Function FindEntry(String asSection, String asKey)
+	String[] catalog = LW_Settings.Pages()
+	Int p = 0
+	While p < catalog.Length
+		Int[] entries = LW_Settings.PageEntries(catalog[p])
+		Int i = 0
+		While i < entries.Length
+			If LW_Settings.EntryKey(entries[i]) == asKey && LW_Settings.EntrySection(entries[i]) == asSection
+				Return entries[i]
+			EndIf
+			i += 1
+		EndWhile
+		p += 1
+	EndWhile
+	Return -1
+EndFunction
+
+; The name of a Choice value; the number when the entry has no such name.
+String Function ChoiceText(Int e, Int a_value)
+	If e >= 0
+		String[] names = LW_Settings.EntryChoices(e)
+		If a_value >= 0 && a_value < names.Length
+			Return names[a_value]
+		EndIf
+	EndIf
+	Return a_value as String
 EndFunction
 
 Function AddEntry(Int e)
@@ -160,6 +207,10 @@ Function AddEntry(Int e)
 		option = AddSliderOption(label, ReadFloat(e), LW_Settings.EntryFormat(e))
 	ElseIf kind == KIND_TEXT
 		option = AddInputOption(label, ReadText(e))
+	ElseIf kind == KIND_CHOICE
+		option = AddMenuOption(label, ChoiceText(e, ReadInt(e)))
+	ElseIf kind == KIND_KEY
+		option = AddKeyMapOption(label, ReadInt(e))
 	EndIf
 	If option >= 0 && _optCount < 128
 		_optIds[_optCount] = option
@@ -222,6 +273,10 @@ Function ShowValue(Int a_option, Int e)
 		SetSliderOptionValue(a_option, ReadFloat(e), LW_Settings.EntryFormat(e))
 	ElseIf kind == KIND_TEXT
 		SetInputOptionValue(a_option, ReadText(e))
+	ElseIf kind == KIND_CHOICE
+		SetMenuOptionValue(a_option, ChoiceText(e, ReadInt(e)))
+	ElseIf kind == KIND_KEY
+		SetKeyMapOptionValue(a_option, ReadInt(e))
 	EndIf
 EndFunction
 
@@ -283,6 +338,46 @@ Event OnOptionInputAccept(Int a_option, String a_input)
 	ShowValue(a_option, e)
 EndEvent
 
+; D171: a Choice opens a list of names; the value written is the index.
+Event OnOptionMenuOpen(Int a_option)
+	Int e = EntryOf(a_option)
+	If e < 0 || LW_Settings.EntryKind(e) != KIND_CHOICE
+		Return
+	EndIf
+	SetMenuDialogOptions(LW_Settings.EntryChoices(e))
+	SetMenuDialogStartIndex(ReadInt(e))
+	SetMenuDialogDefaultIndex(LW_Settings.EntryDefault(e) as Int)
+EndEvent
+
+Event OnOptionMenuAccept(Int a_option, Int a_index)
+	Int e = EntryOf(a_option)
+	If e < 0 || a_index < 0
+		Return
+	EndIf
+	LW_Settings.SetInt(LW_Settings.EntrySection(e), LW_Settings.EntryKey(e), a_index)
+	ShowValue(a_option, e)
+EndEvent
+
+; D171: a key is picked by pressing it; a key another control already uses
+; asks first.
+Event OnOptionKeyMapChange(Int a_option, Int a_keyCode, String a_conflictControl, String a_conflictName)
+	Int e = EntryOf(a_option)
+	If e < 0
+		Return
+	EndIf
+	If a_conflictControl != ""
+		String owner = a_conflictControl
+		If a_conflictName != ""
+			owner = a_conflictControl + " (" + a_conflictName + ")"
+		EndIf
+		If !ShowMessage("This key is already mapped to " + owner + ". Use it anyway?", True)
+			Return
+		EndIf
+	EndIf
+	LW_Settings.SetInt(LW_Settings.EntrySection(e), LW_Settings.EntryKey(e), a_keyCode)
+	ShowValue(a_option, e)
+EndEvent
+
 Event OnOptionDefault(Int a_option)
 	Int e = EntryOf(a_option)
 	If e < 0
@@ -295,6 +390,13 @@ EndEvent
 Event OnOptionHighlight(Int a_option)
 	Int e = EntryOf(a_option)
 	If e < 0
+		Return
+	EndIf
+	; D171: a player option says what it changes in the game; an advanced
+	; one keeps the ini line.
+	String help = LW_Settings.EntryHelp(e)
+	If help != ""
+		SetInfoText(help)
 		Return
 	EndIf
 	SetInfoText(LW_Settings.EntryLabel(e) + ". Longwinter.ini [" + LW_Settings.EntrySection(e) + "] " + LW_Settings.EntryKey(e) + ", default " + LW_Settings.EntryDefault(e) + ".")

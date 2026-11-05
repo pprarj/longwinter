@@ -83,9 +83,10 @@ LW_TEST(Conserto1104Noite_PageLookup_IgnoresCase)
         ++pages;
     }
     LW_CHECK(pages > 0);
-    // The two pages that came back empty (D168), as the VM spelled them.
-    LW_CHECK(!PageEntryIndices("shelter").empty());
-    LW_CHECK(!PageEntryIndices("MESSAGES").empty());
+    // The two pages that came back empty (D168), as the VM spelled them
+    // (renamed under "Advanced:" by D171).
+    LW_CHECK(!PageEntryIndices("advanced: shelter").empty());
+    LW_CHECK(!PageEntryIndices("ADVANCED: MESSAGES").empty());
     LW_CHECK(PageEntryIndices("no such page").empty());
 }
 
