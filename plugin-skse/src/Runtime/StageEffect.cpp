@@ -26,6 +26,14 @@ namespace Longwinter::Runtime::StageEffect
             LW_STAGE_EFFECT_DESMAIO
         };
 
+        // The condition abilities, by Condition index.
+        constexpr std::array<std::uint32_t, kConditionCount> kConditionSpell = {
+            LW_COND_SPELL_FROSTBITE, LW_COND_SPELL_WET, LW_COND_SPELL_DEBT
+        };
+        constexpr std::array<std::uint32_t, kConditionCount> kConditionEffect = {
+            LW_COND_EFFECT_FROSTBITE, LW_COND_EFFECT_WET, LW_COND_EFFECT_DEBT
+        };
+
         struct Forms
         {
             bool resolved = false;
@@ -33,6 +41,12 @@ namespace Longwinter::Runtime::StageEffect
             std::array<RE::SpellItem*, kStages> spell{};
             std::array<RE::EffectSetting*, kStages> effect{};
             std::array<std::string, kStages> text{}; // the description last written
+            // The conditions resolve on their own: a plugin from before them
+            // keeps the stage effects working.
+            bool conditions_usable = false;
+            std::array<RE::SpellItem*, kConditionCount> cond_spell{};
+            std::array<RE::EffectSetting*, kConditionCount> cond_effect{};
+            std::array<std::string, kConditionCount> cond_text{};
         };
 
         Forms& F()
@@ -73,6 +87,23 @@ namespace Longwinter::Runtime::StageEffect
             } else {
                 spdlog::info("StageEffect: 9 stage abilities resolved in {}.", LW_CORE_PLUGIN_NAME);
             }
+            std::size_t cond_missing = 0;
+            for (std::size_t i = 0; i < kConditionCount; ++i) {
+                f.cond_spell[i] = handler->LookupForm<RE::SpellItem>(kConditionSpell[i], LW_CORE_PLUGIN_NAME);
+                f.cond_effect[i] = handler->LookupForm<RE::EffectSetting>(kConditionEffect[i], LW_CORE_PLUGIN_NAME);
+                if (!f.cond_spell[i] || !f.cond_effect[i]) {
+                    ++cond_missing;
+                    f.cond_spell[i] = nullptr;
+                    f.cond_effect[i] = nullptr;
+                }
+            }
+            f.conditions_usable = cond_missing == 0;
+            if (cond_missing) {
+                spdlog::warn("StageEffect: {} condition effect(s) missing from {} - an older plugin? The condition effects stay off.",
+                    cond_missing, LW_CORE_PLUGIN_NAME);
+            } else {
+                spdlog::info("StageEffect: 3 condition abilities resolved in {}.", LW_CORE_PLUGIN_NAME);
+            }
             return f;
         }
 
@@ -92,6 +123,26 @@ namespace Longwinter::Runtime::StageEffect
                 } else if (i != keep && has) {
                     player->RemoveSpell(spell);
                     spdlog::info("StageEffect: off {:08X}", spell->GetFormID());
+                }
+            }
+        }
+
+        // Carry condition i when `on[i]`, drop it otherwise.
+        void CarryConditions(RE::PlayerCharacter* player, const std::array<bool, kConditionCount>& on)
+        {
+            auto& f = F();
+            for (std::size_t i = 0; i < kConditionCount; ++i) {
+                RE::SpellItem* spell = f.cond_spell[i];
+                if (!spell) {
+                    continue;
+                }
+                const bool has = player->HasSpell(spell);
+                if (on[i] && !has) {
+                    player->AddSpell(spell);
+                    spdlog::info("StageEffect: condition on {:08X} \"{}\"", spell->GetFormID(), f.cond_text[i]);
+                } else if (!on[i] && has) {
+                    player->RemoveSpell(spell);
+                    spdlog::info("StageEffect: condition off {:08X}", spell->GetFormID());
                 }
             }
         }
@@ -120,15 +171,38 @@ namespace Longwinter::Runtime::StageEffect
         Carry(player, index);
     }
 
+    void ShowConditions(RE::PlayerCharacter* player, const std::array<std::string, kConditionCount>& texts)
+    {
+        if (!player) {
+            return;
+        }
+        auto& f = Resolve();
+        if (!f.conditions_usable) {
+            return;
+        }
+        std::array<bool, kConditionCount> on{};
+        for (std::size_t i = 0; i < kConditionCount; ++i) {
+            on[i] = !texts[i].empty();
+            // Written before the ability goes on, as for the stage.
+            if (on[i] && f.cond_text[i] != texts[i]) {
+                f.cond_text[i] = texts[i];
+                f.cond_effect[i]->magicItemDescription = f.cond_text[i].c_str();
+            }
+        }
+        CarryConditions(player, on);
+    }
+
     void Clear(RE::PlayerCharacter* player)
     {
         if (!player) {
             return;
         }
         auto& f = Resolve();
-        if (!f.usable) {
-            return;
+        if (f.usable) {
+            Carry(player, kStages);
         }
-        Carry(player, kStages);
+        if (f.conditions_usable) {
+            CarryConditions(player, {});
+        }
     }
 }

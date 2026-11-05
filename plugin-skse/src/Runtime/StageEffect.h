@@ -9,6 +9,8 @@
 
 #include "Engine/Thermal/ThermalTypes.h"
 
+#include <array>
+#include <cstddef>
 #include <string>
 
 namespace RE
@@ -23,6 +25,21 @@ namespace Longwinter::Runtime::StageEffect
     // reconciles whatever a save brought back.
     void Show(RE::PlayerCharacter* player, Engine::Thermal::Stage stage, const std::string& text);
 
-    // Carry none of them (switch off, consequences off).
+    // The states that bite outside the stage, each with its own
+    // display-only ability beside the stage's: frostbite, wet clothing,
+    // exposure debt. The index of each in ShowConditions' array.
+    enum class Condition : std::size_t
+    {
+        Frostbite,
+        Wet,
+        Debt
+    };
+    inline constexpr std::size_t kConditionCount = 3;
+
+    // Carry each condition's ability whose text is not empty, with that
+    // text, and drop the rest. Idempotent, like Show.
+    void ShowConditions(RE::PlayerCharacter* player, const std::array<std::string, kConditionCount>& texts);
+
+    // Carry none of them, stage or condition (switch off, consequences off).
     void Clear(RE::PlayerCharacter* player);
 }

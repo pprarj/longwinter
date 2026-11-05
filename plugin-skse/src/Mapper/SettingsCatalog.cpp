@@ -130,7 +130,8 @@ namespace Longwinter::Mapper
                 "The temperature bar at the top of the screen. It hides itself when you are comfortable and dry. "
                 "Turn it off if it conflicts with ENB, ReShade or Community Shaders."),
             P(B(kInterface, "Visual", "bEfeitoEstagio", "Stage effect in Active Effects", "1"),
-                "The stage you are in shows in Active Effects, with what it is doing to you. It only shows."),
+                "The stage you are in shows in Active Effects, with what it is doing to you, and so do frostbite, "
+                "wet clothes and exposure debt while they last. It only shows."),
             P(B(kInterface, "Visual", "bMensagem", "Stage messages", "1"),
                 "A message in the corner when your stage gets worse or better."),
             P(B(kInterface, "Visual", "bMensagemCor", "Colored messages", "0"),

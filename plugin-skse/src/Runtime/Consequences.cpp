@@ -3,6 +3,7 @@
 #include "Apply/ActorAxes.h"
 #include "Apply/ModifierLedger.h"
 #include "Apply/StageEffect.h"
+#include "Mapper/Body.h"
 #include "Runtime/Config.h"
 #include "Runtime/Rescue.h"
 #include "Runtime/StageEffect.h"
@@ -557,8 +558,17 @@ namespace Longwinter::Runtime::Consequences
         PersistLedgers();
 
         // D170: what the stage does, shown in Active Effects. Display only.
+        // D177: frostbite, wet clothing and exposure debt beside it, each
+        // while it lasts, under the same switch.
         if (Config::Get().Visual().efeito_estagio_ligado && !killed) {
             StageEffect::Show(player, output.stage, Apply::StageEffectText(output.stage, c, params, input.difficulty));
+            const auto& config = Config::Get();
+            const auto wet_level = static_cast<Apply::WetLevel>(Mapper::WetnessLevelOf(input.wetness, config.Mapper()));
+            StageEffect::ShowConditions(player, {
+                Apply::FrostbiteEffectText(c),
+                Apply::WetEffectText(wet_level, input.wetness, input.wet_weight, config.Thermal()),
+                Apply::DebtEffectText(output.exposure_debt, params),
+            });
         } else {
             StageEffect::Clear(player);
         }

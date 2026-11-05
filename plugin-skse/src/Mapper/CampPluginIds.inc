@@ -47,6 +47,14 @@
 #define LW_STAGE_SPELL_DESMAIO 0x8A1
 #define LW_STAGE_EFFECT_DESMAIO 0x8A0
 
+// Os efeitos de condicao (D177): congelamento, molhado, divida.
+#define LW_COND_SPELL_FROSTBITE 0x8B3
+#define LW_COND_EFFECT_FROSTBITE 0x8B2
+#define LW_COND_SPELL_WET 0x8B5
+#define LW_COND_EFFECT_WET 0x8B4
+#define LW_COND_SPELL_DEBT 0x8B7
+#define LW_COND_EFFECT_DEBT 0x8B6
+
 // CSF (Fase 8, D138): o plugin e os perks. So existe se o plugin CSF estiver carregado.
 #define LW_CSF_PLUGIN_NAME "Longwinter_CSF.esp"
 #define LW_GLOB_CSF_SURVIVAL_LEVEL 0x800
