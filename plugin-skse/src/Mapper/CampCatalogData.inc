@@ -3,7 +3,8 @@
 // Longwinter_Core.esp juntos. Uma linha por kit do plugin.
 //
 // { editor_id do kit, id local do kit (MISC), id local do que se monta
-//   (STAT/FURN), tipo, grau, material, estacao, permanente, peso, conforto }
+//   (ACTI para a tenda desde a 10G C, FURN para a estacao), tipo, grau,
+//   material, estacao, permanente, peso, conforto }
 
 { "LW_KitTentBasicaEncerada", 0x830, 0x810, CampPieceKind::Tent, ShelterGrade::Basica, ShelterMaterial::Encerada, StationKind::None, true, 5.0f, 4.0f },
 { "LW_KitTentBasicaForrada", 0x831, 0x811, CampPieceKind::Tent, ShelterGrade::Basica, ShelterMaterial::Forrada, StationKind::None, true, 7.0f, 5.0f },

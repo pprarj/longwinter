@@ -88,3 +88,7 @@
 #define LW_GHOST_STATION_TANNING 0x88C
 #define LW_GHOST_STATION_GRINDSTONE 0x88D
 #define LW_GHOST_CAMPFIRE 0x88E
+
+// Fase 10G etapa C (D173, D175): o saco da tenda e a licao de uma vez por save.
+#define LW_CAMP_BEDROLL 0x8A2
+#define LW_GLOB_CAMP_TAUGHT 0x8A3

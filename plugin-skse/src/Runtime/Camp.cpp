@@ -63,7 +63,28 @@ namespace Longwinter::Runtime::Camp
             RE::TESEffectShader* shader_valid = nullptr;
             RE::TESEffectShader* shader_invalid = nullptr;
             bool ghosts_ready = false;
+
+            // Fase 10G etapa C: the tent's bedroll (D173), the lesson (D175),
+            // and the pitched tent's bases, which activation opens (D174).
+            RE::TESBoundObject* camp_bed = nullptr;
+            RE::TESGlobal* camp_taught = nullptr;
+            std::unordered_set<RE::FormID> tent_activators;
         };
+
+        // Fase 10G etapa C (D172): a kit used while the inventory pauses the
+        // game waits here for the game to run; the lesson (D175) too.
+        struct KitUse
+        {
+            std::uint32_t pending = 0;
+            std::string source;
+            bool teach_pending = false;
+        };
+
+        KitUse& KU()
+        {
+            static KitUse state;
+            return state;
+        }
 
         Forms& F()
         {
@@ -216,7 +237,7 @@ namespace Longwinter::Runtime::Camp
             Mapper::MountPlan plan;
         };
 
-        Gathered Gather(RE::PlayerCharacter* player)
+        Gathered Gather(RE::PlayerCharacter* player, std::uint32_t chosen_kit = 0)
         {
             const auto& forms = F();
             const auto& mapper = Config::Get().Mapper();
@@ -228,6 +249,7 @@ namespace Longwinter::Runtime::Camp
             const RE::TESObjectCELL* cell = player->GetParentCell();
             g.request.interior = !cell || cell->IsInteriorCell();
             g.request.camp_nearby = Mapper::CampTentNearby(placed.pieces, mapper);
+            g.request.chosen_kit = chosen_kit;
             for (int holder = 0; holder < static_cast<int>(g.group.size()); ++holder) {
                 const auto counts = g.group[holder]->GetInventoryCounts([&](RE::TESBoundObject& object) {
                     return &object == forms.firewood || forms.kit_local_by_id.contains(object.GetFormID());
@@ -255,6 +277,50 @@ namespace Longwinter::Runtime::Camp
             return g;
         }
 
+        const char* KitName(std::uint32_t kit_local)
+        {
+            const auto* entry = kit_local ? Mapper::FindCampKit(kit_local) : nullptr;
+            return entry ? entry->editor_id : "-";
+        }
+
+        // How many of one kit the player carries (the give-up check reads it).
+        int PlayerKitCount(RE::PlayerCharacter* player, std::uint32_t kit_local)
+        {
+            const auto& forms = F();
+            const auto it = forms.kit_by_local.find(kit_local);
+            if (!player || it == forms.kit_by_local.end() || !it->second) {
+                return 0;
+            }
+            RE::TESBoundObject* kit = it->second;
+            const auto counts = player->GetInventoryCounts([kit](RE::TESBoundObject& object) { return &object == kit; });
+            const auto found = counts.find(kit);
+            return found == counts.end() ? 0 : found->second;
+        }
+
+        // Our bedrolls (D173) within `radius_m` of `center`, nearest first.
+        std::vector<RE::TESObjectREFR*> BedsNear(RE::TESObjectREFR* center, float radius_m)
+        {
+            std::vector<std::pair<float, RE::TESObjectREFR*>> found;
+            auto* tes = RE::TES::GetSingleton();
+            const RE::TESBoundObject* bed = F().camp_bed;
+            if (!tes || !center || !bed) {
+                return {};
+            }
+            const RE::NiPoint3 origin = center->GetPosition();
+            tes->ForEachReferenceInRange(center, radius_m * Mapper::kUnitsPerMeter, [&](RE::TESObjectREFR* ref) {
+                if (ref && !ref->IsDisabled() && !ref->IsMarkedForDeletion() && ref->GetBaseObject() == bed) {
+                    found.emplace_back(origin.GetDistance(ref->GetPosition()), ref);
+                }
+                return RE::BSContainer::ForEachResult::kContinue;
+            });
+            std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            std::vector<RE::TESObjectREFR*> out;
+            for (const auto& [distance, ref] : found) {
+                out.push_back(ref);
+            }
+            return out;
+        }
+
         void LogAndNotifyRefusal(const Gathered& g, const char* what, const char* source)
         {
             spdlog::info("{} refused source={} reason={} group={} kits={} firewood_holders={}", what, source,
@@ -273,6 +339,7 @@ namespace Longwinter::Runtime::Camp
 
             std::string tent_id = "-";
             int tent_holder = -1;
+            RE::FormID bed_id = 0;
             int firewood_used = 0;
             bool campfire = false;
             int stations = 0;
@@ -285,6 +352,13 @@ namespace Longwinter::Runtime::Camp
                             RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
                         tent_id = entry.editor_id;
                         tent_holder = plan.tent->holder;
+                        // The bedroll inside (D173): persistent, as the tent -
+                        // breaking camp finds it again by its base.
+                        if (const auto bed = Mapper::LayoutBed(anchor, plan, mapper); bed && forms.camp_bed) {
+                            if (RE::TESObjectREFR* ref = PlaceAt(player, forms.camp_bed, *bed, true)) {
+                                bed_id = ref->GetFormID();
+                            }
+                        }
                     }
                 } else if (piece.role == Mapper::LaidRole::Campfire) {
                     if (PlaceAt(player, forms.campfire, piece, false)) {
@@ -309,9 +383,14 @@ namespace Longwinter::Runtime::Camp
                 }
             }
 
-            spdlog::info("CAMP mount source={} tent={} holder={} materials={} campfire={:d} firewood={} stations={} [{}] group={} heading={:.3f} anchor=({:.1f},{:.1f})",
-                source, tent_id, tent_holder, Describe(plan.material_scores), campfire, firewood_used, stations,
-                station_ids.empty() ? "-" : station_ids, g.group.size(), anchor.heading, anchor.x, anchor.y);
+            std::string taken;
+            for (const auto& take : Mapper::KitsTakenOnInstall(plan)) {
+                taken += std::format("{}{}x{}@{}", taken.empty() ? "" : ",", KitName(take.kit_local), take.count, take.holder);
+            }
+            spdlog::info("CAMP mount source={} tent={} holder={} bed={:08X} materials={} campfire={:d} firewood={} stations={} [{}] chosen={} chosen_used={:d} taken=[{}] group={} heading={:.3f} anchor=({:.1f},{:.1f})",
+                source, tent_id, tent_holder, bed_id, Describe(plan.material_scores), campfire, firewood_used, stations,
+                station_ids.empty() ? "-" : station_ids, KitName(g.request.chosen_kit), plan.chosen_used,
+                taken.empty() ? "-" : taken, g.group.size(), anchor.heading, anchor.x, anchor.y);
             Notify("You make camp.");
         }
 
@@ -356,6 +435,7 @@ namespace Longwinter::Runtime::Camp
             bool turn_right = false;
             bool sweep_pending = false;
             std::string source;
+            std::uint32_t chosen_kit = 0; // Fase 10G etapa C: the kit used, 0 = the power
         };
 
         BlueprintState& BP()
@@ -587,10 +667,17 @@ namespace Longwinter::Runtime::Camp
             b.confirming = false;
             b.turn_left = false;
             b.turn_right = false;
+            if (b.chosen_kit && reason != "install") {
+                // Giving up takes nothing (D172): the count is the proof.
+                spdlog::info("BLUEPRINT end reason={} source={} ghosts={} kit={} kit_count={} (nothing taken)", reason,
+                    b.source, count, KitName(b.chosen_kit), PlayerKitCount(RE::PlayerCharacter::GetSingleton(), b.chosen_kit));
+                return;
+            }
             spdlog::info("BLUEPRINT end reason={} source={} ghosts={}", reason, b.source, count);
         }
 
-        void Enter(RE::PlayerCharacter* player, const char* source, std::optional<Mapper::SiteAnchor> fixed)
+        void Enter(RE::PlayerCharacter* player, const char* source, std::optional<Mapper::SiteAnchor> fixed,
+            std::uint32_t chosen_kit = 0)
         {
             if (BP().active) {
                 EndMode("restart");
@@ -610,7 +697,7 @@ namespace Longwinter::Runtime::Camp
                 Notify("Sheathe your weapon to make camp.");
                 return;
             }
-            const Gathered g = Gather(player);
+            const Gathered g = Gather(player, chosen_kit);
             if (g.plan.refusal != Mapper::MountRefusal::None) {
                 LogAndNotifyRefusal(g, "BLUEPRINT", source);
                 return;
@@ -619,6 +706,7 @@ namespace Longwinter::Runtime::Camp
             b = BlueprintState{};
             b.active = true;
             b.source = source;
+            b.chosen_kit = chosen_kit;
             b.plan = g.plan;
             b.fixed = fixed.has_value();
             if (fixed) {
@@ -628,9 +716,10 @@ namespace Longwinter::Runtime::Camp
             b.cell = player->GetParentCell();
             b.anchor = CurrentAnchor(player);
             SpawnGhosts(player);
-            spdlog::info("BLUEPRINT enter source={} tent={} campfire={:d} stations={} ghosts={} fixed={:d} anchor=({:.1f},{:.1f}) heading={:.3f}",
+            spdlog::info("BLUEPRINT enter source={} tent={} campfire={:d} stations={} ghosts={} fixed={:d} kit={} kit_used={:d} anchor=({:.1f},{:.1f}) heading={:.3f}",
                 source, b.plan.tent && b.plan.tent->entry ? b.plan.tent->entry->editor_id : "-", b.plan.campfire,
-                b.plan.stations.size(), b.ghosts.size(), b.fixed, b.anchor.x, b.anchor.y, b.anchor.heading);
+                b.plan.stations.size(), b.ghosts.size(), b.fixed, KitName(chosen_kit), b.plan.chosen_used, b.anchor.x,
+                b.anchor.y, b.anchor.heading);
             if (!b.fixed) {
                 Notify("Choose where to make camp.");
             }
@@ -643,8 +732,9 @@ namespace Longwinter::Runtime::Camp
         {
             auto& b = BP();
             const Mapper::SiteAnchor anchor = b.anchor;
+            const std::uint32_t chosen_kit = b.chosen_kit;
             EndMode("install");
-            const Gathered g = Gather(player);
+            const Gathered g = Gather(player, chosen_kit);
             if (g.plan.refusal != Mapper::MountRefusal::None) {
                 LogAndNotifyRefusal(g, "BLUEPRINT install", source);
                 return;
@@ -731,6 +821,160 @@ namespace Longwinter::Runtime::Camp
             if (const auto* tasks = SKSE::GetTaskInterface()) {
                 tasks->AddTask(std::move(task));
             }
+        }
+
+        // --- Fase 10G etapa C: the kit used, the tent's menu, the lesson ---
+
+        void MountAt(RE::PlayerCharacter* player, const char* source, std::uint32_t chosen_kit);
+
+        // A kit used (D172): from the inventory (the equip event), or the
+        // harness. Paused by a menu, it waits for the game to run.
+        void UseKit(RE::PlayerCharacter* player, std::uint32_t kit_local, const char* source)
+        {
+            auto* ui = RE::UI::GetSingleton();
+            const bool paused = ui && ui->GameIsPaused();
+            const auto action = Mapper::DecideKitUse(kit_local, paused, Config::Get().Mapper().blueprint_ligado);
+            spdlog::info("CAMP kit used source={} kit={} paused={:d} action={}", source, KitName(kit_local), paused,
+                Mapper::ToString(action));
+            switch (action) {
+            case Mapper::KitUseAction::Wait:
+                KU().pending = kit_local;
+                KU().source = source;
+                break;
+            case Mapper::KitUseAction::Blueprint:
+                Enter(player, "kit", std::nullopt, kit_local);
+                break;
+            case Mapper::KitUseAction::MountNow:
+                MountAt(player, "kit", kit_local);
+                break;
+            case Mapper::KitUseAction::Ignore:
+                break;
+            }
+        }
+
+        class LessonCallback final : public RE::IMessageBoxCallback
+        {
+        public:
+            void Run(std::uint8_t) override {}
+        };
+
+        void ShowLesson(const char* source)
+        {
+            auto& forms = F();
+            KU().teach_pending = false;
+            if (!forms.camp_taught || !Mapper::ShouldTeachCamp(forms.camp_taught->value >= 1.0f, true)) {
+                return;
+            }
+            RE::BSString text(
+                "Camping\n\n"
+                "To make camp, use a camping kit from your inventory, or the Pitch Camp power. "
+                "Choose the spot and confirm.\n\n"
+                "To break camp, activate your tent and choose Break camp, or use the Break Camp power. "
+                "The kits come back to you.");
+            RE::BSTArray<RE::BSString> buttons;
+            buttons.push_back(RE::BSString("OK"));
+            const RE::BSTSmartPointer<RE::IMessageBoxCallback> callback{ new LessonCallback() };
+            if (!RE::MessageBoxMenu::Create(text, callback, 0, 25, 4, buttons)) {
+                spdlog::warn("CAMP lesson box failed source={}", source);
+                return;
+            }
+            forms.camp_taught->value = 1.0f;
+            spdlog::info("CAMP lesson shown source={} (once per save)", source);
+        }
+
+        // The tent's menu (D174): sleep, break camp, leave.
+        void OnTentAnswer(Mapper::TentChoice choice, RE::ObjectRefHandle tent_handle, const char* source)
+        {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            const auto tent = tent_handle.get();
+            spdlog::info("CAMP tent answer source={} choice={} tent={:08X}", source, Mapper::ToString(choice),
+                tent ? tent->GetFormID() : 0);
+            if (!player || !tent) {
+                return;
+            }
+            switch (choice) {
+            case Mapper::TentChoice::Sleep:
+            {
+                const auto beds = BedsNear(tent.get(), Config::Get().Mapper().acampamento_raio_metros);
+                if (beds.empty()) {
+                    spdlog::info("CAMP tent sleep refused source={} reason=no_bedroll", source);
+                    Notify("There is no bedroll in this tent.");
+                    return;
+                }
+                const bool ok = beds.front()->ActivateRef(player, 0, nullptr, 0, false);
+                spdlog::info("CAMP tent sleep source={} bed={:08X} activated={:d}", source, beds.front()->GetFormID(), ok);
+                return;
+            }
+            case Mapper::TentChoice::Strike:
+                Strike(player, "tent");
+                return;
+            case Mapper::TentChoice::Leave:
+                return;
+            }
+        }
+
+        class TentBoxCallback final : public RE::IMessageBoxCallback
+        {
+        public:
+            explicit TentBoxCallback(RE::ObjectRefHandle a_tent) :
+                tent_(a_tent) {}
+
+            void Run(std::uint8_t a_button) override
+            {
+                const int button = a_button;
+                const RE::ObjectRefHandle tent = tent_;
+                if (const auto* tasks = SKSE::GetTaskInterface()) {
+                    tasks->AddTask([button, tent]() { OnTentAnswer(Mapper::TentChoiceFromButton(button), tent, "box"); });
+                }
+            }
+
+        private:
+            RE::ObjectRefHandle tent_;
+        };
+
+        void OpenTentMenu(RE::ObjectRefHandle tent_handle)
+        {
+            const auto tent = tent_handle.get();
+            if (!tent) {
+                return;
+            }
+            RE::BSString text("Your tent.");
+            RE::BSTArray<RE::BSString> buttons;
+            buttons.push_back(RE::BSString("Sleep"));
+            buttons.push_back(RE::BSString("Break camp"));
+            buttons.push_back(RE::BSString("Leave"));
+            const RE::BSTSmartPointer<RE::IMessageBoxCallback> callback{ new TentBoxCallback(tent_handle) };
+            if (!RE::MessageBoxMenu::Create(text, callback, 0, 25, 4, buttons)) {
+                spdlog::warn("CAMP tent menu failed tent={:08X}", tent->GetFormID());
+                return;
+            }
+            spdlog::info("CAMP tent menu tent={:08X}", tent->GetFormID());
+        }
+
+        // The nearest pitched tent of ours within the camp radius (the harness).
+        RE::TESObjectREFR* NearestTent(RE::PlayerCharacter* player)
+        {
+            const auto& forms = F();
+            auto* tes = RE::TES::GetSingleton();
+            if (!tes || !player) {
+                return nullptr;
+            }
+            RE::TESObjectREFR* best = nullptr;
+            float best_distance = 0.0f;
+            const RE::NiPoint3 origin = player->GetPosition();
+            tes->ForEachReferenceInRange(player, Config::Get().Mapper().acampamento_raio_metros * Mapper::kUnitsPerMeter,
+                [&](RE::TESObjectREFR* ref) {
+                    const RE::TESBoundObject* base = ref && !ref->IsDisabled() ? ref->GetBaseObject() : nullptr;
+                    if (base && forms.tent_activators.contains(base->GetFormID())) {
+                        const float distance = origin.GetDistance(ref->GetPosition());
+                        if (!best || distance < best_distance) {
+                            best = ref;
+                            best_distance = distance;
+                        }
+                    }
+                    return RE::BSContainer::ForEachResult::kContinue;
+                });
+            return best;
         }
 
         // Keys of the blueprint. The sink only flags and posts; everything
@@ -862,7 +1106,7 @@ namespace Longwinter::Runtime::Camp
         // da posicao dele na ordem de carga, e um cenario com FExxx escrito a
         // mao quebra calado quando outro plugin leve entra antes. O id de
         // runtime sai no log, que e a medicao.
-        void GiveKit(RE::PlayerCharacter* player, const std::string& order)
+        std::uint32_t GiveKit(RE::PlayerCharacter* player, const std::string& order)
         {
             const auto& forms = F();
             const auto slash = order.rfind('/');
@@ -877,9 +1121,10 @@ namespace Longwinter::Runtime::Camp
                 }
                 player->AddObjectToContainer(it->second, nullptr, 1, nullptr);
                 spdlog::info("CAMP kit given editor_id={} form={:08X}", entry.editor_id, it->second->GetFormID());
-                return;
+                return entry.kit_local;
             }
             spdlog::warn("CAMP kit refused order='{}' reason=unknown_or_unresolved", order);
+            return 0;
         }
 
         Forms::Conjured& ConjuredOf(Mapper::ConjuredShelter kind)
@@ -1071,6 +1316,101 @@ namespace Longwinter::Runtime::Camp
         }
     };
 
+    // Fase 10G etapa C (D172): clicking a kit in the inventory. A MISC cannot
+    // be equipped; the click still sends the equip event (the one Papyrus
+    // OnEquipped comes from - the mechanism Campfire's placeable items use),
+    // and the kit stays in the inventory.
+    class KitEquipSink final : public RE::BSTEventSink<RE::TESEquipEvent>
+    {
+    public:
+        static KitEquipSink* GetSingleton()
+        {
+            static KitEquipSink sink;
+            return &sink;
+        }
+
+        RE::BSEventNotifyControl ProcessEvent(const RE::TESEquipEvent* a_event, RE::BSTEventSource<RE::TESEquipEvent>*) override
+        {
+            const auto& forms = F();
+            if (!a_event || !a_event->equipped || !a_event->actor || !forms.ready) {
+                return RE::BSEventNotifyControl::kContinue;
+            }
+            if (a_event->actor.get() != RE::PlayerCharacter::GetSingleton()) {
+                return RE::BSEventNotifyControl::kContinue;
+            }
+            const auto it = forms.kit_local_by_id.find(a_event->baseObject);
+            if (it == forms.kit_local_by_id.end()) {
+                return RE::BSEventNotifyControl::kContinue;
+            }
+            const std::uint32_t kit = it->second;
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                tasks->AddTask([kit]() {
+                    if (auto* p = RE::PlayerCharacter::GetSingleton()) {
+                        UseKit(p, kit, "inventory");
+                    }
+                });
+            }
+            return RE::BSEventNotifyControl::kContinue;
+        }
+    };
+
+    // D174: activating a pitched tent of ours opens its menu.
+    class TentActivateSink final : public RE::BSTEventSink<RE::TESActivateEvent>
+    {
+    public:
+        static TentActivateSink* GetSingleton()
+        {
+            static TentActivateSink sink;
+            return &sink;
+        }
+
+        RE::BSEventNotifyControl ProcessEvent(const RE::TESActivateEvent* a_event, RE::BSTEventSource<RE::TESActivateEvent>*) override
+        {
+            const auto& forms = F();
+            if (!a_event || !a_event->objectActivated || !a_event->actionRef || !forms.ready) {
+                return RE::BSEventNotifyControl::kContinue;
+            }
+            if (a_event->actionRef.get() != RE::PlayerCharacter::GetSingleton()) {
+                return RE::BSEventNotifyControl::kContinue;
+            }
+            const RE::TESBoundObject* base = a_event->objectActivated->GetBaseObject();
+            if (!base || !forms.tent_activators.contains(base->GetFormID())) {
+                return RE::BSEventNotifyControl::kContinue;
+            }
+            const RE::ObjectRefHandle tent = a_event->objectActivated->CreateRefHandle();
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                tasks->AddTask([tent]() { OpenTentMenu(tent); });
+            }
+            return RE::BSEventNotifyControl::kContinue;
+        }
+    };
+
+    // D175: the first kit the player gets, once per save.
+    class KitArrivedSink final : public RE::BSTEventSink<RE::TESContainerChangedEvent>
+    {
+    public:
+        static KitArrivedSink* GetSingleton()
+        {
+            static KitArrivedSink sink;
+            return &sink;
+        }
+
+        RE::BSEventNotifyControl ProcessEvent(const RE::TESContainerChangedEvent* a_event, RE::BSTEventSource<RE::TESContainerChangedEvent>*) override
+        {
+            const auto& forms = F();
+            constexpr RE::FormID kPlayerRef = 0x14;
+            if (!a_event || a_event->newContainer != kPlayerRef || !forms.camp_taught || !forms.ready) {
+                return RE::BSEventNotifyControl::kContinue;
+            }
+            const bool kit = forms.kit_local_by_id.contains(a_event->baseObj);
+            if (Mapper::ShouldTeachCamp(forms.camp_taught->value >= 1.0f, kit) && !KU().teach_pending) {
+                KU().teach_pending = true;
+                spdlog::info("CAMP lesson queued reason=kit_arrived kit={:08X}", a_event->baseObj);
+            }
+            return RE::BSEventNotifyControl::kContinue;
+        }
+    };
+
     void Initialize()
     {
         auto& forms = F();
@@ -1106,6 +1446,7 @@ namespace Longwinter::Runtime::Camp
             forms.placed_local_by_id[placed->GetFormID()] = entry.placed_local;
             if (entry.kind == Mapper::CampPieceKind::Tent) {
                 forms.tent_bases[placed->GetFormID()] = { entry.grade, entry.material };
+                forms.tent_activators.insert(placed->GetFormID());
             }
         }
         // Fase 5: the conjured shelters. Their tents go into tent_bases -
@@ -1149,9 +1490,18 @@ namespace Longwinter::Runtime::Camp
             forms.campfire != nullptr, forms.power_pitch != nullptr, forms.power_break != nullptr,
             forms.ready ? "ready" : "DISABLED");
 
+        // Fase 10G etapa C: the tent's bedroll and the lesson's GLOB.
+        forms.camp_bed = bound(LW_CAMP_BEDROLL, LW_CORE_PLUGIN_NAME);
+        forms.camp_taught = handler->LookupForm<RE::TESGlobal>(LW_GLOB_CAMP_TAUGHT, LW_CORE_PLUGIN_NAME);
+        spdlog::info("Camp: bedroll={} lesson={} tent activators={}.", forms.camp_bed != nullptr,
+            forms.camp_taught != nullptr, forms.tent_activators.size());
+
         if (auto* events = RE::ScriptEventSourceHolder::GetSingleton()) {
             events->AddEventSink<RE::TESSpellCastEvent>(SpellCastSink::GetSingleton());
-            spdlog::info("Camp: TESSpellCastEvent sink registered.");
+            events->AddEventSink<RE::TESEquipEvent>(KitEquipSink::GetSingleton());
+            events->AddEventSink<RE::TESActivateEvent>(TentActivateSink::GetSingleton());
+            events->AddEventSink<RE::TESContainerChangedEvent>(KitArrivedSink::GetSingleton());
+            spdlog::info("Camp: TESSpellCastEvent, TESEquipEvent, TESActivateEvent and TESContainerChangedEvent sinks registered.");
         }
 
         // Fase 10G (D155): the blueprint's ghosts and colors.
@@ -1208,9 +1558,19 @@ namespace Longwinter::Runtime::Camp
         // carried is swept on the first frame.
         BP() = BlueprintState{};
         BP().sweep_pending = true;
+        KU() = KitUse{};
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!forms.ready || !player) {
             return;
+        }
+        if (forms.camp_taught && forms.camp_taught->value < 1.0f) {
+            const auto carried = player->GetInventoryCounts([&forms](RE::TESBoundObject& object) {
+                return forms.kit_local_by_id.contains(object.GetFormID());
+            });
+            if (Mapper::ShouldTeachCamp(false, !carried.empty())) {
+                KU().teach_pending = true;
+                spdlog::info("CAMP lesson queued reason=load_with_kit ({})", reason);
+            }
         }
         int added = 0;
         for (RE::SpellItem* power : { forms.power_pitch, forms.power_break }) {
@@ -1242,6 +1602,42 @@ namespace Longwinter::Runtime::Camp
             Strike(player, "debug");
         } else if (verb == "kit") {
             GiveKit(player, order);
+        } else if (verb == "usar") {
+            // usar/N/<EditorID> (Fase 10G etapa C): gives the kit if the
+            // player has none, then uses it as the inventory click does.
+            const std::string edid = parts.size() >= 3 ? parts[2] : "";
+            std::uint32_t kit = 0;
+            for (const auto& entry : Mapper::CampCatalog()) {
+                if (edid == entry.editor_id) {
+                    kit = entry.kit_local;
+                }
+            }
+            if (!kit) {
+                spdlog::warn("CAMP order ignored: '{}' (usar/N/<EditorID of a kit>)", order);
+                return;
+            }
+            const int before = PlayerKitCount(player, kit);
+            spdlog::info("CAMP use step=check kit={} count={}", edid, before);
+            if (before <= 0 && !GiveKit(player, order)) {
+                return;
+            }
+            spdlog::info("CAMP use step=use kit={} count={}", edid, PlayerKitCount(player, kit));
+            UseKit(player, kit, "debug");
+        } else if (verb == "tenda") {
+            // tenda/N/<dormir|levantar|sair>: the tent menu's answer, at the
+            // nearest tent, without the box the harness cannot click.
+            const std::string what = parts.size() >= 3 ? parts[2] : "";
+            const auto choice = what == "dormir" ? Mapper::TentChoice::Sleep
+                              : what == "levantar" ? Mapper::TentChoice::Strike
+                                                   : Mapper::TentChoice::Leave;
+            RE::TESObjectREFR* tent = NearestTent(player);
+            spdlog::info("CAMP tent step=find tent={:08X} beds={}", tent ? tent->GetFormID() : 0,
+                tent ? BedsNear(tent, Config::Get().Mapper().acampamento_raio_metros).size() : 0);
+            if (!tent) {
+                spdlog::info("CAMP tent refused source=debug reason=no_tent_nearby");
+                return;
+            }
+            OnTentAnswer(choice, tent->CreateRefHandle(), "debug");
         } else if (verb == "blueprint") {
             // blueprint/N follows the player; blueprint/N/x/y/graus holds the
             // anchor at a world point and heading (degrees) - Fase 10G.
@@ -1269,7 +1665,7 @@ namespace Longwinter::Runtime::Camp
         } else if (verb == "cancelar") {
             EndMode("debug_cancel");
         } else if (!order.empty()) {
-            spdlog::warn("CAMP order ignored: '{}' (expected montar/N, levantar/N, kit/N/<EditorID>, blueprint/N[/x/y/graus], girar/N/graus, confirmar/N or cancelar/N)", order);
+            spdlog::warn("CAMP order ignored: '{}' (expected montar/N, levantar/N, kit/N/<EditorID>, usar/N/<EditorID>, tenda/N/<dormir|levantar|sair>, blueprint/N[/x/y/graus], girar/N/graus, confirmar/N or cancelar/N)", order);
         }
     }
 
@@ -1285,13 +1681,23 @@ namespace Longwinter::Runtime::Camp
             Enter(player, source, std::nullopt);
             return;
         }
-        const Gathered g = Gather(player);
-        if (g.plan.refusal != Mapper::MountRefusal::None) {
-            LogAndNotifyRefusal(g, "CAMP mount", source);
-            return;
+        MountAt(player, source, 0);
+    }
+
+    namespace
+    {
+        // Mounts at once at the player: the harness `montar`, the power with
+        // bBlueprint off, and a kit used with bBlueprint off (D172).
+        void MountAt(RE::PlayerCharacter* player, const char* source, std::uint32_t chosen_kit)
+        {
+            const Gathered g = Gather(player, chosen_kit);
+            if (g.plan.refusal != Mapper::MountRefusal::None) {
+                LogAndNotifyRefusal(g, "CAMP mount", source);
+                return;
+            }
+            const RE::NiPoint3 at = player->GetPosition();
+            Execute(player, g, { at.x, at.y, player->GetAngleZ() }, source);
         }
-        const RE::NiPoint3 at = player->GetPosition();
-        Execute(player, g, { at.x, at.y, player->GetAngleZ() }, source);
     }
 
     void UpdateBlueprint(RE::PlayerCharacter* player, float frame_delta)
@@ -1309,6 +1715,20 @@ namespace Longwinter::Runtime::Camp
         }
         if (b.sweep_pending) {
             SweepGhosts(player);
+        }
+        if (!b.active && (KU().pending || KU().teach_pending)) {
+            auto* ui = RE::UI::GetSingleton();
+            if (ui && !ui->GameIsPaused()) {
+                if (KU().pending) {
+                    const std::uint32_t kit = KU().pending;
+                    const std::string source = KU().source + "_resumed";
+                    KU().pending = 0;
+                    UseKit(player, kit, source.c_str());
+                } else {
+                    ShowLesson("frame");
+                }
+                return;
+            }
         }
         if (!b.active || b.confirming) {
             return;
@@ -1379,8 +1799,14 @@ namespace Longwinter::Runtime::Camp
             ref->SetDelete(true);
             ids += (ids.empty() ? "" : ",") + std::string(item.entry->editor_id);
         }
-        spdlog::info("CAMP strike source={} back={} [{}] left_behind={}", source, plan.back_to_player.size(), ids,
-            plan.left_behind.size());
+        int beds = 0;
+        for (RE::TESObjectREFR* bed : BedsNear(player, mapper.acampamento_raio_metros)) {
+            bed->Disable();
+            bed->SetDelete(true);
+            ++beds;
+        }
+        spdlog::info("CAMP strike source={} back={} [{}] beds={} left_behind={}", source, plan.back_to_player.size(), ids,
+            beds, plan.left_behind.size());
         Notify("You break camp.");
     }
 }

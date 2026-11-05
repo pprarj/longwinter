@@ -153,14 +153,22 @@ namespace Longwinter::Mapper
             plan.campfire = true;
         }
 
+        // --- The kit used from the inventory (D172), if it is carried ---
+        const CampCatalogEntry* chosen = request.chosen_kit ? FindCampKit(request.chosen_kit) : nullptr;
+        const std::optional<MountTake> chosen_take = chosen ? FirstHolder(request.kits, *chosen) : std::nullopt;
+
         // --- Tenda: o melhor grau, e o material pelo modelo ---
         ShelterGrade best_grade = ShelterGrade::None;
+        if (chosen_take && chosen->kind == CampPieceKind::Tent) {
+            plan.tent = chosen_take;
+            plan.chosen_used = true;
+        }
         for (const auto& entry : kCatalog) {
             if (entry.kind == CampPieceKind::Tent && entry.grade > best_grade && FirstHolder(request.kits, entry)) {
                 best_grade = entry.grade;
             }
         }
-        if (best_grade != ShelterGrade::None) {
+        if (best_grade != ShelterGrade::None && !plan.tent) {
             std::vector<MountTake> candidates;
             for (const auto& entry : kCatalog) {
                 if (entry.kind == CampPieceKind::Tent && entry.grade == best_grade) {
@@ -188,7 +196,14 @@ namespace Longwinter::Mapper
         // --- Estacoes: uma de cada tipo, a permanente antes ---
         for (const StationKind station : { StationKind::Alchemy, StationKind::Cooking, StationKind::Tanning, StationKind::Grindstone }) {
             std::optional<MountTake> pick;
+            if (chosen_take && chosen->kind == CampPieceKind::Station && chosen->station == station) {
+                pick = chosen_take;
+                plan.chosen_used = true;
+            }
             for (const bool permanent : { true, false }) {
+                if (pick) {
+                    break;
+                }
                 for (const auto& entry : kCatalog) {
                     if (entry.kind == CampPieceKind::Station && entry.station == station && entry.permanent == permanent) {
                         pick = FirstHolder(request.kits, entry);
@@ -327,6 +342,7 @@ namespace Longwinter::Mapper
         case LaidRole::Tent: return "tent";
         case LaidRole::Campfire: return "campfire";
         case LaidRole::Station: return "station";
+        case LaidRole::Bed: return "bed";
         }
         return "?";
     }
@@ -388,6 +404,88 @@ namespace Longwinter::Mapper
                 PlaceStation(heading, static_cast<int>(i), tent, params), params.blueprint_pegada_estacao_metros));
         }
         return out;
+    }
+
+    std::optional<LaidPiece> LayoutBed(const SiteAnchor& anchor, const MountPlan& plan, const MapperParams& params)
+    {
+        if (!plan.tent || !plan.tent->entry) {
+            return std::nullopt;
+        }
+        const Shelter tent = PlannedTent(plan);
+        return Lay(anchor, LaidRole::Bed, 0, PlaceBed(Finite(anchor.heading, 0.0f), tent, params), 0.0f);
+    }
+
+    const char* ToString(KitUseAction action)
+    {
+        switch (action) {
+        case KitUseAction::Ignore: return "ignore";
+        case KitUseAction::Wait: return "wait";
+        case KitUseAction::Blueprint: return "blueprint";
+        case KitUseAction::MountNow: return "mount_now";
+        }
+        return "?";
+    }
+
+    KitUseAction DecideKitUse(std::uint32_t kit_local, bool game_paused, bool blueprint_on)
+    {
+        if (!kit_local || !FindCampKit(kit_local)) {
+            return KitUseAction::Ignore;
+        }
+        if (game_paused) {
+            return KitUseAction::Wait;
+        }
+        return blueprint_on ? KitUseAction::Blueprint : KitUseAction::MountNow;
+    }
+
+    std::vector<KitHolding> KitsTakenOnInstall(const MountPlan& plan)
+    {
+        std::vector<KitHolding> out;
+        if (plan.refusal != MountRefusal::None) {
+            return out;
+        }
+        const auto add = [&out](const MountTake& take) {
+            if (!take.entry) {
+                return;
+            }
+            for (auto& line : out) {
+                if (line.kit_local == take.entry->kit_local && line.holder == take.holder) {
+                    ++line.count;
+                    return;
+                }
+            }
+            out.push_back({ take.entry->kit_local, take.holder, 1 });
+        };
+        if (plan.tent) {
+            add(*plan.tent);
+        }
+        for (const auto& station : plan.stations) {
+            add(station);
+        }
+        return out;
+    }
+
+    const char* ToString(TentChoice choice)
+    {
+        switch (choice) {
+        case TentChoice::Sleep: return "sleep";
+        case TentChoice::Strike: return "strike";
+        case TentChoice::Leave: return "leave";
+        }
+        return "?";
+    }
+
+    TentChoice TentChoiceFromButton(int button)
+    {
+        switch (button) {
+        case 0: return TentChoice::Sleep;
+        case 1: return TentChoice::Strike;
+        default: return TentChoice::Leave;
+        }
+    }
+
+    bool ShouldTeachCamp(bool taught, bool kit_arrived)
+    {
+        return kit_arrived && !taught;
     }
 
     SiteAnchor BlueprintAnchor(float player_x, float player_y, float player_heading, float turn,

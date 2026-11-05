@@ -32,7 +32,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(
     Longwinter
-    VERSION 0.2.28
+    VERSION 0.2.29
     LANGUAGES CXX
 )
 
@@ -172,6 +172,7 @@ add_executable(LongwinterTests
     tests/test_conserto_1104.cpp
     tests/test_conserto_1104_noite.cpp
     tests/test_fase10f_g.cpp
+    tests/test_fase10g_c.cpp
 )
 target_link_libraries(LongwinterTests PRIVATE LongwinterMapper)
 # The shipped INI template, so a test can hold it and the binding table in

@@ -87,6 +87,11 @@ namespace Longwinter::Mapper
         std::vector<FirewoodHolding> firewood;
         bool interior = false;
         bool camp_nearby = false; // ja ha tenda nossa no raio de levantar
+        // Fase 10G etapa C (D172): the kit the player used from the inventory
+        // (0 = none, the power). A carried tent kit is THE tent, ahead of the
+        // grade ladder and the model; a carried station kit is the station of
+        // its kind, ahead of the permanent-first rule. Not carried: ignored.
+        std::uint32_t chosen_kit = 0;
     };
 
     enum class MountRefusal
@@ -125,6 +130,7 @@ namespace Longwinter::Mapper
         std::vector<MountTake> stations;
         bool campfire = false;
         std::vector<FirewoodHolding> firewood_takes;
+        bool chosen_used = false; // the chosen kit is in the plan
     };
 
     // A regra, em ordem:
@@ -193,7 +199,8 @@ namespace Longwinter::Mapper
     {
         Tent,
         Campfire,
-        Station
+        Station,
+        Bed // Fase 10G etapa C: never in LayoutCamp - see LayoutBed
     };
 
     const char* ToString(LaidRole role);
@@ -213,6 +220,13 @@ namespace Longwinter::Mapper
     // The whole plan (tent, campfire, stations, in that order) at `anchor`.
     // The tent goes on the anchor; the rest offset from it as today.
     std::vector<LaidPiece> LayoutCamp(const SiteAnchor& anchor, const MountPlan& plan, const MapperParams& params);
+
+    // Fase 10G etapa C (D173): the bedroll inside a mounted tent - the
+    // PlaceBed offset (behind the center, half the tent radius) at the
+    // anchor. None with no tent in the plan. It is not in LayoutCamp: it
+    // sits inside the tent's footprint, which the site check already read,
+    // and it has no ghost.
+    std::optional<LaidPiece> LayoutBed(const SiteAnchor& anchor, const MountPlan& plan, const MapperParams& params);
 
     // The blueprint's anchor: ahead of the player along the player's heading,
     // far enough that the tent clears the player (tent radius, or the no-tent
@@ -292,6 +306,41 @@ namespace Longwinter::Mapper
     // order - a point with no ground, a point under water, an obstacle above
     // the limit, a slope above the limit. A value AT a limit passes.
     SiteVerdict ValidateSite(const SiteSurvey& survey, const MapperParams& params);
+
+    // --- Fase 10G etapa C: the kit used from the inventory (D172) ---
+
+    // What a use of `kit_local` does now. Not a camp kit: nothing. A game
+    // paused by a menu (the inventory the player clicked in): wait, and ask
+    // again when the game runs. Then the blueprint, or with it off the mount
+    // at once, as the power does.
+    enum class KitUseAction
+    {
+        Ignore,
+        Wait,
+        Blueprint,
+        MountNow
+    };
+    const char* ToString(KitUseAction action);
+    KitUseAction DecideKitUse(std::uint32_t kit_local, bool game_paused, bool blueprint_on);
+
+    // The kits an install takes, one line per kit and holder: the tent and
+    // each station of the plan, one each. The firewood is apart. Giving up
+    // takes nothing - there is no take before an install.
+    std::vector<KitHolding> KitsTakenOnInstall(const MountPlan& plan);
+
+    // The pitched tent's menu (D174): the button order of the box.
+    enum class TentChoice
+    {
+        Sleep,
+        Strike,
+        Leave
+    };
+    const char* ToString(TentChoice choice);
+    TentChoice TentChoiceFromButton(int button);
+
+    // The once-per-save lesson (D175): a kit arrived and the save has not
+    // been taught.
+    bool ShouldTeachCamp(bool taught, bool kit_arrived);
 
     // --- Levantar ---
 
