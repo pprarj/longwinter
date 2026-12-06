@@ -27,6 +27,10 @@ namespace Longwinter::Engine::Thermal
     // teste isolado; `Tick` a usa internamente como parcela de
     // Calor_recebido.
     float SumHeatSources(const ThermalHeatSources& sources, const ThermalParams& params);
+    float EnvironmentalFireHeat(const ThermalInput& input, const ThermalParams& params);
+
+    // Optional canvas only relieves the cold below neutral.
+    float ApplyColdRelief(float environment, float relief);
 
     // Everything the body receives as heat, before the difficulty scales it:
     // the sources, hot food, hot drink, magic and the racial bonus. `Tick`
@@ -34,10 +38,37 @@ namespace Longwinter::Engine::Thermal
     // same sum when a shelter changes how it is scaled.
     float HeatReceived(const ThermalInput& input, const ThermalParams& params);
 
+    // D212: the heat the body receives that is not a fire - hot food, hot
+    // drink, magic and the racial bonus. A shelter unscales exactly this
+    // (the fire is never scaled).
+    float NonFireHeat(const ThermalInput& input);
+
+    // D212: what the fires add to `base_env`, the environment the world
+    // gives without them (already scaled by difficulty). The fire fills the
+    // gap up to teto_fogo and stops there; above the line it adds nothing,
+    // and it never cools. Not scaled by difficulty. A non-positive
+    // `fire_heat` passes through unchanged.
+    float FireWarmth(float fire_heat, float base_env, const ThermalParams& params);
+
+    // D212: the core's first step - the environment the target is built on.
+    // (place + wind through the sealing - drying + race) * severity, then
+    // the fire up to its ceiling, then (food + drink + magic) * severity.
+    // `Tick` uses exactly this; exposed so the Mapper reads the same number.
+    float EffectiveEnvironment(const ThermalInput& input, const ThermalParams& params);
+
     // D156: true when the body may not warm this tick - wet at or above the
     // line, the place colder than the cold line, and the heat sources below
     // the heat line. Food, drink, magic and race are not heat sources here.
     bool WetColdHoldsWarming(const ThermalInput& input, const ThermalParams& params);
+
+    // D262: the place the extreme-cold rule reads - EffectiveEnvironment with
+    // the wind at full strength (sealing 0) and no drying cost.
+    float ExtremeColdPlace(const ThermalInput& input, const ThermalParams& params);
+
+    // D262: how much of the extreme-cold rule holds, [0,1]: 0 out of the open
+    // sky (ThermalInput::open_sky), 0 at or above
+    // extremo_inicio, 1 at or below extremo_pleno, a line between.
+    float ExtremeColdShare(const ThermalInput& input, const ThermalParams& params);
 
     // D160 (M2): what drying at `evaporation` (wetness per second, the part
     // the body pays) takes from the environment, >= 0, before the
@@ -62,7 +93,19 @@ namespace Longwinter::Engine::Thermal
     //
     // With env = 0 no insulation value can move the target. Both branches
     // meet at 0, so there is no step between them.
-    float ClothedTarget(float env, float insulation, const ThermalParams& params);
+    // D336: `wet_body` cools the warm side (molhado_resfria_calor); the cold
+    // side does not read it (the wet aggravation is the core's, after).
+    float ClothedTarget(float env, float insulation, const ThermalParams& params, float wet_body = 0.0f);
+
+    // D336: the share of the clothing's insulation the water takes, [0, 1]:
+    // perda_por_molhado * wet_body ^ perda_molhado_curva.
+    float WetInsulationLoss(float wet_body, const ThermalParams& params);
+
+    // D310: the insulation the clothing gives after the water. Soaked
+    // (wet_body = wetness * wet_weight) loses perda_por_molhado of it; in the
+    // water (is_swimming) only roupa_na_agua of it is left, whatever the
+    // wetness.
+    float EffectiveInsulation(const ThermalInput& input, float wet_body, const ThermalParams& params);
 
     // How much the clothing multiplies the heat, >= 0: 0 with no clothing,
     // growing with insulation and saturating at `calor_retido_maximo`, so an

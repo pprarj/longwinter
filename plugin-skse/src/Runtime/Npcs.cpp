@@ -1,6 +1,7 @@
 #include "Runtime/Npcs.h"
 
 #include "Apply/ActorAxes.h"
+#include "Apply/Faint.h"
 #include "Apply/FollowerConsequences.h"
 #include "Apply/NpcConsequences.h"
 #include "Engine/Thermal/ThermalModel.h"
@@ -13,8 +14,10 @@
 #include "Runtime/Contract.h"
 #include "Runtime/Reader.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <unordered_map>
 #include <vector>
 
 namespace Longwinter::Runtime::Npcs
@@ -22,7 +25,145 @@ namespace Longwinter::Runtime::Npcs
     namespace
     {
         using Apply::Axis;
-        using Apply::kAxisCount;
+#include "Mapper/CampPluginIds.inc"
+
+        enum class FallPhase { AwaitAck, Falling, Resting, Ragdoll };
+        struct FollowerFall
+        {
+            RE::ActorHandle handle;
+            const RE::TESObjectCELL* cell = nullptr;
+            FallPhase phase = FallPhase::Ragdoll;
+            float clock = 0.0f;
+            unsigned sound_cues = 0;
+            bool warmed = false;
+            bool owns_graph = false;
+        };
+        std::unordered_map<RE::FormID, FollowerFall> g_falls;
+
+        template <class T>
+        T* CollapseForm(RE::FormID local)
+        {
+            auto* handler = RE::TESDataHandler::GetSingleton();
+            return handler ? handler->LookupForm<T>(local, LW_CORE_PLUGIN_NAME) : nullptr;
+        }
+
+        bool EngineDown(const RE::Actor* actor)
+        {
+            const auto* state = actor->AsActorState();
+            return state && (state->IsBleedingOut() || actor->IsInRagdollState() ||
+                state->GetKnockState() != RE::KNOCK_STATE_ENUM::kNormal);
+        }
+
+        void StopFollowerFall(RE::Actor* actor, const FollowerFall& fall)
+        {
+            if (auto* target = actor->AsMagicTarget()) {
+                auto self = actor->GetHandle();
+                if (auto* request = CollapseForm<RE::SpellItem>(LW_FOLLOWER_FALL_REQUEST_SPELL)) {
+                    target->DispelEffect(request, self);
+                }
+                if (auto* ack = CollapseForm<RE::SpellItem>(LW_COLLAPSE_ACK_SPELL)) {
+                    target->DispelEffect(ack, self);
+                }
+            }
+            if (fall.owns_graph && actor->Is3DLoaded() && !EngineDown(actor)) {
+                actor->NotifyAnimationGraph("IdleForceDefaultState");
+            }
+        }
+
+        void FollowerRagdoll(RE::Actor* actor, FollowerFall& fall)
+        {
+            StopFollowerFall(actor, fall);
+            fall.owns_graph = false;
+            fall.phase = FallPhase::Ragdoll;
+            fall.clock = 0.0f;
+            const auto* state = actor->AsActorState();
+            auto* process = actor->GetActorRuntimeData().currentProcess;
+            if (process && state && !state->IsSwimming() && !EngineDown(actor)) {
+                const float push = Config::Get().Consequences().desmaio_empurrao;
+                process->KnockExplosion(actor, actor->GetPosition(), std::isfinite(push) ? push : 0.0f);
+            }
+            spdlog::info("NPC cold fall id={:08X} phase=ragdoll", actor->GetFormID());
+        }
+
+        void BeginFollowerFall(RE::Actor* actor, FollowerFall& fall)
+        {
+            fall.handle = actor->GetHandle();
+            fall.cell = actor->GetParentCell();
+            const auto* state = actor->AsActorState();
+            const auto& params = Config::Get().Consequences();
+            auto* request = CollapseForm<RE::SpellItem>(LW_FOLLOWER_FALL_REQUEST_SPELL);
+            auto* ack = CollapseForm<RE::EffectSetting>(LW_COLLAPSE_ACK_EFFECT);
+            auto* caster = actor->GetMagicCaster(RE::MagicSystem::CastingSource::kInstant);
+            auto* target = actor->AsMagicTarget();
+            if (params.resgate_queda_animada && state && !state->IsSwimming() && !actor->IsInCombat() &&
+                !EngineDown(actor) && !actor->IsChild() && request && ack && caster && target &&
+                !target->HasMagicEffect(ack)) {
+                caster->CastSpellImmediate(request, true, actor, 1.0f, false, 0.0f, actor);
+                if (actor->NotifyAnimationGraph("IdleCowering")) {
+                    fall.owns_graph = true;
+                    fall.phase = FallPhase::AwaitAck;
+                    spdlog::info("NPC cold fall id={:08X} phase=request", actor->GetFormID());
+                    return;
+                }
+            }
+            FollowerRagdoll(actor, fall);
+        }
+
+        void FollowerFallSound(RE::Actor* actor, float volume)
+        {
+            auto* audio = RE::BSAudioManager::GetSingleton();
+            auto* sound = CollapseForm<RE::BGSSoundDescriptorForm>(LW_COLLAPSE_SOUND);
+            RE::BSSoundHandle handle;
+            if (audio && sound && audio->GetSoundHandle(handle, sound)) {
+                handle.SetVolume(volume);
+                handle.SetObjectToFollow(actor->Get3D());
+                handle.Play();
+            }
+        }
+
+        bool HoldFollowerPose(RE::Actor* actor, FollowerFall& fall)
+        {
+            auto* idle = RE::TESForm::LookupByID<RE::TESIdleForm>(0x000D17FB); // TG05_KnockOut
+            auto* process = actor->GetActorRuntimeData().currentProcess;
+            if (!idle || !process || !process->PlayIdle(actor, idle, nullptr)) {
+                return false;
+            }
+            fall.phase = FallPhase::Resting;
+            fall.owns_graph = true;
+            fall.clock = 0.0f;
+            spdlog::info("NPC cold fall id={:08X} phase=resting", actor->GetFormID());
+            return true;
+        }
+
+        struct HelpFollowerSink final : RE::BSTEventSink<RE::TESActivateEvent>
+        {
+            RE::BSEventNotifyControl ProcessEvent(const RE::TESActivateEvent* event, RE::BSTEventSource<RE::TESActivateEvent>*) override
+            {
+                if (!event || event->actionRef.get() != RE::PlayerCharacter::GetSingleton() || !event->objectActivated) {
+                    return RE::BSEventNotifyControl::kContinue;
+                }
+                const auto id = event->objectActivated->GetFormID();
+                if (g_falls.contains(id)) {
+                    if (auto* tasks = SKSE::GetTaskInterface()) {
+                        tasks->AddTask([id]() {
+                            const auto it = g_falls.find(id);
+                            if (it == g_falls.end()) {
+                                return;
+                            }
+                            const auto actor = it->second.handle.get();
+                            if (actor && IsColdDown(actor.get()) && it->second.warmed && !EngineDown(actor.get())) {
+                                StopFollowerFall(actor.get(), it->second);
+                                g_falls.erase(it);
+                                RE::SendHUDMessage::ShowHUDMessage("You help your companion get up.");
+                            } else if (actor && IsColdDown(actor.get())) {
+                                RE::SendHUDMessage::ShowHUDMessage("Your companion is too cold to get up. Warm them by a fire.");
+                            }
+                        });
+                    }
+                }
+                return RE::BSEventNotifyControl::kContinue;
+            }
+        };
 
         Mapper::ActorRoster& Roster()
         {
@@ -30,7 +171,7 @@ namespace Longwinter::Runtime::Npcs
             return roster;
         }
 
-        RE::ActorValue ValueOf(std::size_t slot)
+        constexpr RE::ActorValue ValueOf(std::size_t slot)
         {
             switch (slot) {
             case static_cast<std::size_t>(Axis::Health):
@@ -52,27 +193,39 @@ namespace Longwinter::Runtime::Npcs
             }
         }
 
+        static_assert(std::ranges::all_of(Mapper::kFollowerAxes,
+            [](Axis axis) { return ValueOf(static_cast<std::size_t>(axis)) != RE::ActorValue::kNone; }));
+
+        bool HasValueInfo(RE::ActorValue av)
+        {
+            return av != RE::ActorValue::kNone && RE::ActorValueList::GetActorValueInfo(av) != nullptr;
+        }
+
         void Mod(RE::ActorValueOwner* owner, RE::ActorValue av, float delta)
         {
             if (owner && av != RE::ActorValue::kNone && delta != 0.0f) {
                 owner->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, av, delta);
             }
         }
+        // D203: see Consequences.cpp - an actor goes through AsActorValueOwner().
+        void Mod(RE::Actor*, RE::ActorValue, float) = delete;
 
         // The roster's way back to an actor it can only name. An actor that is
         // gone, or not an actor any more, keeps its entry for another try.
         bool Remove(std::uint32_t actor_id, std::size_t slot, float delta)
         {
             RE::TESForm* form = RE::TESForm::LookupByID(actor_id);
-            auto* actor = form ? form->As<RE::Actor>() : nullptr;
-            if (!actor || actor->IsDeleted()) {
+            auto* reference = form ? form->As<RE::Actor>() : nullptr;
+            const auto actor = reference ? reference->GetHandle().get() : RE::NiPointer<RE::Actor>{};
+            const RE::ActorValue av = ValueOf(slot);
+            if (!actor || actor->IsDeleted() || !actor->GetActorBase() || !HasValueInfo(av)) {
                 return false;
             }
             RE::ActorValueOwner* owner = actor->AsActorValueOwner();
             if (!owner) {
                 return false;
             }
-            Mod(owner, ValueOf(slot), delta);
+            Mod(owner, av, delta);
             spdlog::info("NPC leave id={:08X} slot={} delta={:.4f}", actor_id, slot, delta);
             return true;
         }
@@ -89,6 +242,10 @@ namespace Longwinter::Runtime::Npcs
         {
             const std::size_t i = static_cast<std::size_t>(axis);
             const RE::ActorValue av = ValueOf(i);
+            // The engine needs an ActorValueInfo even when the target is zero.
+            if (av == RE::ActorValue::kNone) {
+                return 0.0f;
+            }
             Apply::AxisReading reading;
             reading.base = axis == Axis::Health ? owner->GetPermanentActorValue(av) : owner->GetBaseActorValue(av);
             reading.current = owner->GetActorValue(av);
@@ -170,12 +327,9 @@ namespace Longwinter::Runtime::Npcs
                     out.down = true;
                 }
             } else if (!bleeding) {
-                if (c.faint) {
+                if (c.faint && !g_falls.contains(actor->GetFormID())) {
                     owner->DamageActorValue(RE::ActorValue::kStamina, owner->GetActorValue(RE::ActorValue::kStamina));
-                    if (RE::AIProcess* process = actor->GetActorRuntimeData().currentProcess) {
-                        const float push = std::isfinite(params.desmaio_empurrao) ? params.desmaio_empurrao : 0.0f;
-                        process->KnockExplosion(actor, actor->GetPosition(), push);
-                    }
+                    BeginFollowerFall(actor, g_falls[actor->GetFormID()]);
                     out.faint = true;
                 }
                 if (c.health_damage > 0.0f && max_health > 0.0f) {
@@ -185,9 +339,9 @@ namespace Longwinter::Runtime::Npcs
             }
 
             bool speed_moved = false;
-            for (std::size_t i = 0; i < kAxisCount; ++i) {
-                const float delta = StepAxis(owner, entry, static_cast<Axis>(i), c, params);
-                speed_moved = speed_moved || (static_cast<Axis>(i) == Axis::Speed && delta != 0.0f);
+            for (Axis axis : Mapper::kFollowerAxes) {
+                const float delta = StepAxis(owner, entry, axis, c, params);
+                speed_moved = speed_moved || (axis == Axis::Speed && delta != 0.0f);
             }
             RefreshSpeed(owner, entry, speed_moved, params);
             return out;
@@ -199,6 +353,15 @@ namespace Longwinter::Runtime::Npcs
         auto& config = Config::Get();
         const auto& params = config.Consequences();
         auto& roster = Roster();
+        static HelpFollowerSink help;
+        static const bool registered = [] {
+            if (auto* events = RE::ScriptEventSourceHolder::GetSingleton()) {
+                events->AddEventSink<RE::TESActivateEvent>(&help);
+                return true;
+            }
+            return false;
+        }();
+        (void)registered;
 
         if (!params.npc_ligado) {
             // Off: everything this module put on anyone comes back off, and
@@ -218,14 +381,21 @@ namespace Longwinter::Runtime::Npcs
         const auto& mapper = config.Mapper();
         const auto& thermal = config.Thermal();
         const bool dump = config.Debug().dump_tick;
+        const bool npc_values_ready = HasValueInfo(RE::ActorValue::kHealth) && HasValueInfo(RE::ActorValue::kMagickaRateMult);
+        const bool follower_values_ready = npc_values_ready &&
+            HasValueInfo(RE::ActorValue::kStamina) && HasValueInfo(RE::ActorValue::kCarryWeight) &&
+            std::ranges::all_of(Mapper::kFollowerAxes, [](Axis axis) { return HasValueInfo(ValueOf(static_cast<std::size_t>(axis))); });
 
-        // Collect first, act after: the list is the engine's, and nothing
-        // done to an actor should run while the engine's list is walked.
-        std::vector<RE::Actor*> listed;
+        // Resolve each handle just before acting, and hold the reference for
+        // the whole tick. Acting on one actor can change the engine's list.
+        struct ListedActor
+        {
+            RE::FormID id;
+            RE::ActorHandle handle;
+        };
+        std::vector<ListedActor> listed;
         lists->ForEachHighActor([&](RE::Actor* actor) {
-            if (actor) {
-                listed.push_back(actor);
-            }
+            listed.push_back({ actor->GetFormID(), actor->GetHandle() });
             return RE::BSContainer::ForEachResult::kContinue;
         });
 
@@ -233,7 +403,22 @@ namespace Longwinter::Runtime::Npcs
         int followers = 0;
         int refused = 0;
         int ignored = 0;
-        for (RE::Actor* actor : listed) {
+        int deferred = 0;
+        for (const auto& [id, handle] : listed) {
+            const auto reference = handle.get();
+            RE::Actor* actor = reference.get();
+            if (!actor) {
+                ++deferred;
+                roster.Defer(id, tick);
+                if (dump) {
+                    spdlog::info("NPC defer id={:08X} handle=0", id);
+                }
+                continue;
+            }
+            if (actor->IsDeleted()) {
+                ++ignored;
+                continue;
+            }
             Mapper::ActorFacts facts;
             facts.is_player = actor->IsPlayerRef();
             facts.is_person = Mapper::IsPerson(Reader::Get().RaceKeywordIds(actor));
@@ -246,18 +431,30 @@ namespace Longwinter::Runtime::Npcs
                 ++ignored; // the player has its own path; creatures and the dead none
                 continue;
             }
-            Mapper::RosterEntry* entry = roster.Admit(actor->GetFormID(), tier, tick, params.npc_teto_atores);
+            const bool follower = tier == Mapper::ActorTier::Follower;
+            RE::ActorValueOwner* owner = actor->AsActorValueOwner();
+            const Mapper::ActorTickReadiness readiness{
+                facts.in_high_process, actor->GetParentCell() != nullptr, actor->Is3DLoaded(),
+                actor->GetActorBase() != nullptr, owner && (follower ? follower_values_ready : npc_values_ready)
+            };
+            if (!readiness.Ready()) {
+                ++deferred;
+                roster.Defer(id, tick);
+                if (dump) {
+                    spdlog::info("NPC defer id={:08X} high={:d} cell={:d} 3d={:d} base={:d} values={:d}",
+                        id, readiness.in_high_process, readiness.has_cell, readiness.has_3d,
+                        readiness.has_actor_base, readiness.has_actor_values);
+                }
+                continue;
+            }
+            // Readiness is decided before admission, thermal or consequence
+            // state changes, and any actor value reads or writes.
+            Mapper::RosterEntry* entry = roster.Admit(id, tier, tick, params.npc_teto_atores);
             if (!entry) {
                 ++refused;
                 continue;
             }
-            RE::ActorValueOwner* owner = actor->AsActorValueOwner();
-            if (!owner) {
-                continue;
-            }
-
             const Mapper::Harvest harvest = Reader::Get().HarvestNpc(actor, mapper);
-            const bool follower = tier == Mapper::ActorTier::Follower;
             const Engine::Thermal::ThermalParams tick_params =
                 follower ? Consequences::TickParams(thermal, entry->state.body_temp, entry->state.exposure_debt) : thermal;
             const Mapper::Assembled assembled = Mapper::Assemble(harvest, entry->state, cells, delta_seconds, mapper, thermal);
@@ -277,6 +474,11 @@ namespace Longwinter::Runtime::Npcs
             if (follower) {
                 ++followers;
                 outcome = ApplyFollower(actor, owner, *entry, Apply::EvaluateFollower(output, in, params, entry->consequence), params);
+                if (auto fall = g_falls.find(id); fall != g_falls.end()) {
+                    const float fire = harvest.campfire_distance_units;
+                    fall->second.warmed = output.body_temp > -70.0f || (output.body_temp > -90.0f &&
+                        fire >= 0.0f && fire <= 4.0f * Mapper::kUnitsPerMeter);
+                }
             } else {
                 ++npcs;
                 outcome = ApplyNpc(owner, *entry, Apply::EvaluateNpc(output, in, params), params);
@@ -299,14 +501,91 @@ namespace Longwinter::Runtime::Npcs
 
         const auto end = std::chrono::steady_clock::now();
         if (dump) {
-            spdlog::info("NPCS listed={} high_actors={} npcs={} followers={} refused={} ignored={} roster={} us={:.1f}",
-                listed.size(), lists->numberHighActors, npcs, followers, refused, ignored, roster.Size(),
+            spdlog::info("NPCS listed={} high_actors={} npcs={} followers={} refused={} ignored={} deferred={} roster={} us={:.1f}",
+                listed.size(), lists->numberHighActors, npcs, followers, refused, ignored, deferred, roster.Size(),
                 std::chrono::duration<double, std::micro>(end - begin).count());
         }
     }
 
     void Reset()
     {
+        for (const auto& [id, fall] : g_falls) {
+            if (const auto actor = fall.handle.get()) {
+                StopFollowerFall(actor.get(), fall);
+            }
+        }
+        g_falls.clear();
         Roster().Clear();
+    }
+
+    bool IsColdDown(const RE::Actor* actor)
+    {
+        if (!actor) {
+            return false;
+        }
+        const auto it = g_falls.find(actor->GetFormID());
+        return EngineDown(actor) || (it != g_falls.end() &&
+            (it->second.phase == FallPhase::Falling || it->second.phase == FallPhase::Resting));
+    }
+
+    void UpdateFalls(float frame_delta)
+    {
+        if (g_falls.empty() || !std::isfinite(frame_delta) || frame_delta <= 0.0f) {
+            return;
+        }
+        const auto& params = Config::Get().Consequences();
+        for (auto it = g_falls.begin(); it != g_falls.end();) {
+            auto& fall = it->second;
+            const auto actor = fall.handle.get();
+            const auto* state = actor ? actor->AsActorState() : nullptr;
+            if (!actor || !state || !params.npc_ligado || !actor->Is3DLoaded() || !actor->IsPlayerTeammate() ||
+                actor->IsDead() || actor->IsInCombat() || state->IsBleedingOut() || actor->GetParentCell() != fall.cell) {
+                if (actor) {
+                    StopFollowerFall(actor.get(), fall);
+                }
+                it = g_falls.erase(it);
+                continue;
+            }
+            fall.clock += frame_delta;
+            if (fall.phase == FallPhase::AwaitAck) {
+                auto* ack = CollapseForm<RE::EffectSetting>(LW_COLLAPSE_ACK_EFFECT);
+                auto* target = actor->AsMagicTarget();
+                if (ack && target && target->HasMagicEffect(ack)) {
+                    fall.phase = FallPhase::Falling;
+                    fall.clock = 0.0f;
+                    spdlog::info("NPC cold fall id={:08X} phase=ack", it->first);
+                } else if (fall.clock >= params.resgate_queda_ack_espera) {
+                    FollowerRagdoll(actor.get(), fall);
+                }
+            } else if (fall.phase == FallPhase::Falling) {
+                const auto cues = Apply::CollapseCues(fall.clock, fall.sound_cues, params);
+                if (cues.fire & Apply::kCollapseKnees) {
+                    FollowerFallSound(actor.get(), params.resgate_queda_volume_joelhos);
+                }
+                if (cues.fire & Apply::kCollapseBody) {
+                    FollowerFallSound(actor.get(), params.resgate_queda_volume_corpo);
+                }
+                fall.sound_cues |= cues.fire | cues.late;
+                if (fall.clock >= 6.0f) {
+                    StopFollowerFall(actor.get(), fall);
+                    if (EngineDown(actor.get()) || !HoldFollowerPose(actor.get(), fall)) {
+                        FollowerRagdoll(actor.get(), fall);
+                    }
+                }
+            } else if (!EngineDown(actor.get()) &&
+                ((fall.phase == FallPhase::Ragdoll && fall.clock > 1.0f) ||
+                    (fall.phase == FallPhase::Resting && ((fall.warmed && fall.clock > 8.0f) || fall.clock > 30.0f)))) {
+                if (fall.phase == FallPhase::Ragdoll && !state->IsSwimming() && !fall.warmed &&
+                    HoldFollowerPose(actor.get(), fall)) {
+                    ++it;
+                    continue;
+                }
+                StopFollowerFall(actor.get(), fall);
+                spdlog::info("NPC cold fall id={:08X} phase=recovered", it->first);
+                it = g_falls.erase(it);
+                continue;
+            }
+            ++it;
+        }
     }
 }

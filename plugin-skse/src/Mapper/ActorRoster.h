@@ -37,6 +37,25 @@ namespace Longwinter::Mapper
     inline constexpr std::size_t kRefreshSlot = Apply::kAxisCount;
     inline constexpr std::size_t kLedgerSlots = Apply::kAxisCount + 1;
 
+    inline constexpr std::array kFollowerAxes{
+        Apply::Axis::Health, Apply::Axis::Magicka, Apply::Axis::Speed,
+        Apply::Axis::WeaponRight, Apply::Axis::WeaponLeft, Apply::Axis::Bow
+    };
+
+    struct ActorTickReadiness
+    {
+        bool in_high_process;
+        bool has_cell;
+        bool has_3d;
+        bool has_actor_base;
+        bool has_actor_values;
+
+        bool Ready() const
+        {
+            return in_high_process && has_cell && has_3d && has_actor_base && has_actor_values;
+        }
+    };
+
     struct RosterEntry
     {
         ActorTier tier = ActorTier::Npc;
@@ -70,6 +89,10 @@ namespace Longwinter::Mapper
         RosterEntry* Admit(std::uint32_t actor_id, ActorTier tier, std::uint64_t tick, int npc_cap);
 
         RosterEntry* Find(std::uint32_t actor_id);
+
+        // A listed actor can be between updates to its engine state. Keep
+        // its existing entry through the sweep and retry from the same state.
+        void Defer(std::uint32_t actor_id, std::uint64_t tick);
 
         // Takes off everything this mod applied to the actor, through
         // `remove`, and drops the entry - only if every non-zero removal

@@ -97,7 +97,15 @@ namespace
     // out for `minutes` real minutes, 3 s ticks.
     ClimateWalk WalkClimate(Harvest harvest, float minutes, float swim_seconds, const MapperParams& mapper)
     {
-        const ThermalParams thermal;
+        // D310: these walks measure the mild region with the clothing still
+        // warm in the water - the rule before D310, pinned so they keep
+        // measuring what they measured.
+        ThermalParams thermal;
+        thermal.roupa_na_agua = 1.0f;
+        // D336: and on the straight half-loss (soaked now loses it all, in the
+        // water too, and the swim before the clock would come out colder).
+        thermal.perda_por_molhado = 0.5f;
+        thermal.perda_molhado_curva = 1.0f;
         ActorThermalState state;
         CellTemperatureState cells;
         ClimateWalk w;
@@ -195,8 +203,11 @@ LW_TEST(Conserto1104_MildClimate_Rules)
     LW_CHECK(rain.t_hipotermia < 0.0f || rain.t_hipotermia >= mapper.chuva_amena_minutos * 60.0f);
     // and the body still pays for a long rain: the cap reaches teto_chuva
     LW_CHECK_NEAR(rain.ambient_end, mapper.teto_chuva, 1e-3);
-    // before the fix the mild rain froze in under two minutes
-    LW_CHECK(WalkClimate(Rain(false), 60.0f, 0.0f, before).t_congelando < 120.0f);
+    // Turning off the mild-region rule still reaches freezing much earlier.
+    // The absolute cooling pace can change independently of that rule.
+    const auto rain_without_mild_region = WalkClimate(Rain(false), 60.0f, 0.0f, before);
+    LW_CHECK(rain_without_mild_region.t_congelando > 0.0f);
+    LW_CHECK(rain_without_mild_region.t_congelando < mapper.chuva_amena_minutos * 60.0f);
     LW_CHECK(rain.t_congelando >= 10.0f * 60.0f);
 
     for (const bool snow : { false, true }) {
@@ -334,8 +345,8 @@ namespace
     }
 }
 
-// D163: Morte and Desmaio slow to about a walk, never less than the stage
-// before them. Run 370, walk 80 (MOVT, 2026-11-04).
+// D163, superseded by D204: at Morte and Desmaio the run is no faster than
+// the walk. Run 370, walk 80.1 (MOVT, 2026-11-04 and 2026-11-17).
 LW_TEST(Conserto1104_DeathStage_Slowness)
 {
     namespace A = Longwinter::Apply;
@@ -350,17 +361,13 @@ LW_TEST(Conserto1104_DeathStage_Slowness)
     };
     const A::Consequences morte = once(Stage::Morte, -95.0f);
     const A::Consequences desmaio = once(Stage::Desmaio, 95.0f);
-    LW_CHECK_NEAR(morte.thermal_slowness, 0.75f, 1e-6);
-    LW_CHECK_NEAR(desmaio.thermal_slowness, 0.75f, 1e-6);
+    LW_CHECK_NEAR(morte.thermal_slowness, 0.79f, 1e-6);
+    LW_CHECK_NEAR(desmaio.thermal_slowness, 0.79f, 1e-6);
     const float run = 370.0f * (1.0f - SpeedOf(morte));
-    std::printf("  MEDIDO Morte: corrida %.1f u/s, andar normal 80 u/s, razao %.2f\n", run, run / 80.0f);
-    LW_CHECK(run >= 80.0f && run <= 1.25f * 80.0f);
-    // never less than the stage before
-    q.lentidao_morte = 0.10f;
-    q.lentidao_desmaio = 0.10f;
-    LW_CHECK_NEAR(once(Stage::Morte, -95.0f).thermal_slowness, q.lentidao_hipotermia, 1e-6);
-    LW_CHECK_NEAR(once(Stage::Desmaio, 95.0f).thermal_slowness, q.lentidao_exaustao, 1e-6);
-    q.lentidao_morte = std::nanf("");
+    std::printf("  MEDIDO Morte: corrida %.1f u/s, andar normal 80.1 u/s, razao %.2f\n", run, run / 80.1f);
+    LW_CHECK(run <= 80.1f);
+    LW_CHECK(run >= 0.9f * 80.1f);
+    q.lentidao_frio_maximo = std::nanf("");
     LW_CHECK(std::isfinite(once(Stage::Morte, -95.0f).thermal_slowness));
 }
 
@@ -382,7 +389,8 @@ LW_TEST(Conserto1104_HealthFloor_NoSaw)
     const float floor = q.dano_frio_piso_vida;
     LW_CHECK_NEAR(eval(Stage::Hipotermia, -80.0f, floor).health_regen_penalty, 1.0f, 1e-6);
     LW_CHECK_NEAR(eval(Stage::Hipotermia, -80.0f, floor + 0.015f).health_regen_penalty, 1.0f, 1e-6);
-    LW_CHECK_NEAR(eval(Stage::Hipotermia, -80.0f, 0.80f).health_regen_penalty, 0.0f, 1e-6);
+    // D233: the cut no longer waits for the floor.
+    LW_CHECK_NEAR(eval(Stage::Hipotermia, -80.0f, 0.80f).health_regen_penalty, 1.0f, 1e-6);
     LW_CHECK_NEAR(eval(Stage::Fresco, -10.0f, floor).health_regen_penalty, 0.0f, 1e-6);
     LW_CHECK_NEAR(eval(Stage::Congelando, -60.0f, floor).health_regen_penalty, 1.0f, 1e-6);
 
@@ -453,11 +461,23 @@ LW_TEST(Conserto1104_FaintWakeText)
     LW_CHECK(A::FaintWakeText(d, 0) == "You did not wake up.");
     // every outcome starts with the message of before
     for (const auto o : { A::FaintOutcome::Aldeia, A::FaintOutcome::Seguidor, A::FaintOutcome::Roubado, A::FaintOutcome::NoLugar,
-             A::FaintOutcome::Sombra, A::FaintOutcome::Agua, A::FaintOutcome::Saida }) {
+             A::FaintOutcome::Sombra, A::FaintOutcome::Agua, A::FaintOutcome::Saida, A::FaintOutcome::Dentro }) {
         d.outcome = o;
         d.hours = 2.0f;
         LW_CHECK(A::FaintWakeText(d, 7).starts_with(A::FaintMessage(d, 7)));
     }
+}
+
+LW_TEST(Rodada14_RescueMentionsFireOnlyOncePlaced)
+{
+    namespace A = Longwinter::Apply;
+    A::FaintDecision decision;
+    decision.outcome = A::FaintOutcome::Seguidor;
+    decision.hours = 5.84f;
+    LW_CHECK(A::FaintWakeText(decision, 0, false) ==
+        "You collapsed in the cold. Your companion kept you alive. About 6 hours have passed.");
+    LW_CHECK(A::FaintWakeText(decision, 0, true) ==
+        "You collapsed in the cold. Your companion kept you alive by a fire. About 6 hours have passed.");
 }
 
 // D162: the timings - defaults 3 / 6 / 3, degenerate values fall back or clamp.

@@ -3,11 +3,71 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <cmath>
+#include <cstdint>
+#include <limits>
 #include <string>
 
 namespace Longwinter::Apply
 {
+    ClosedPlaceList ParseClosedPlaces(std::string_view text)
+    {
+        ClosedPlaceList out;
+        const auto trim = [](std::string_view s) {
+            while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) {
+                s.remove_prefix(1);
+            }
+            while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) {
+                s.remove_suffix(1);
+            }
+            return s;
+        };
+        while (!text.empty()) {
+            const auto comma = text.find(',');
+            const std::string_view item = trim(text.substr(0, comma));
+            text = comma == std::string_view::npos ? std::string_view{} : text.substr(comma + 1);
+            if (item.empty()) {
+                continue;
+            }
+            const auto arrow = item.find('>');
+            if (arrow == std::string_view::npos) {
+                // D193: a place with no key - closed unless another entry opens it.
+                const auto place = ParseFormRef(item);
+                if (!place) {
+                    ++out.rejected;
+                    continue;
+                }
+                ClosedPlace entry;
+                entry.place = *place;
+                entry.has_key = false;
+                out.places.push_back(entry);
+                continue;
+            }
+            std::string_view key = trim(item.substr(arrow + 1));
+            int stage = -1;
+            if (const auto at = key.find('@'); at != std::string_view::npos) {
+                const std::string_view digits = trim(key.substr(at + 1));
+                key = trim(key.substr(0, at));
+                int value = 0;
+                const auto [ptr, ec] = std::from_chars(digits.data(), digits.data() + digits.size(), value);
+                if (digits.empty() || ec != std::errc{} || ptr != digits.data() + digits.size() || value < 0 || value > 65535) {
+                    ++out.rejected;
+                    continue;
+                }
+                stage = value;
+            }
+            const auto place = ParseFormRef(trim(item.substr(0, arrow)));
+            const auto gate = ParseFormRef(key);
+            if (!place || !gate) {
+                ++out.rejected;
+                continue;
+            }
+            out.places.push_back({ *place, *gate, stage });
+        }
+        return out;
+    }
+
     namespace
     {
         float Finite(float value, float fallback)
@@ -101,6 +161,7 @@ namespace Longwinter::Apply
                 break;
             case FaintOutcome::Sombra:
             case FaintOutcome::Saida:
+            case FaintOutcome::Dentro:
                 d.body_temp = Finite(params.resgate_corpo_resgatado_calor, 55.0f);
                 d.moves = true;
                 d.follower_goes = world.follower_standing;
@@ -120,15 +181,47 @@ namespace Longwinter::Apply
             if (on_road && world.side == FaintSide::Frio && Roll(rolls.robbery) < Clamp01(params.resgate_roubo_chance)) {
                 return FaintOutcome::Roubado;
             }
-            if (world.death_enabled && Roll(rolls.death) < Clamp01(params.resgate_morte_chance)) {
+            if (RescueDeath(world, params, rolls).dies) {
                 return FaintOutcome::Morte;
             }
             return FaintOutcome::NoLugar;
         }
 
+        // D234: nobody wakes in water. The outcomes that keep the player where
+        // they fell (A, robbed, the follower's fire) wake at the nearest dry
+        // point; with none, the next outcome of the draw - the settlement, if
+        // there is one to carry the player to. Death and the moving outcomes
+        // already leave the water.
+        void LeaveWater(FaintDecision& d, const FaintWorld& world, const ConsequenceParams& params, const FaintRolls& rolls)
+        {
+            if (!world.in_water || d.moves || d.outcome == FaintOutcome::Morte) {
+                return;
+            }
+            if (world.dry_m >= 0.0f) {
+                d.to_dry = true;
+                d.moves = true;
+                d.follower_goes = world.follower_standing;
+                return;
+            }
+            if (world.side == FaintSide::Frio && world.settlement_destination && d.outcome != FaintOutcome::Aldeia) {
+                d.outcome = FaintOutcome::Aldeia;
+                d.water_redirected = true;
+                Finish(d, world, params, rolls);
+            }
+        }
+
         constexpr std::array<const char*, kFaintOutcomeCount> kNames{
-            "aldeia", "seguidor", "roubado", "lugar", "morte", "sombra", "agua", "saida"
+            "aldeia", "seguidor", "roubado", "lugar", "morte", "sombra", "agua", "saida", "dentro"
         };
+    }
+
+    RescueDeathDraw RescueDeath(const FaintWorld& world, const ConsequenceParams& params, const FaintRolls& rolls)
+    {
+        RescueDeathDraw draw;
+        draw.roll = Roll(rolls.death);
+        draw.chance = world.death_enabled ? Clamp01(params.resgate_morte_chance) : 0.0f;
+        draw.dies = world.death_enabled && draw.roll < draw.chance;
+        return draw;
     }
 
     const char* ToString(FaintOutcome outcome)
@@ -197,6 +290,13 @@ namespace Longwinter::Apply
         // O seguidor e transporte: arrasta mais longe.
         const float scale = world.follower_standing ? std::max(1.0f, Finite(params.resgate_calor_seguidor_alcance, 1.0f)) : 1.0f;
         if (world.interior) {
+            // D215: num interior habitado quem socorre leva para longe do
+            // fogo, dentro - ninguem arrasta o hospede para a neve.
+            if (world.inhabited && std::isfinite(world.cool_m) && world.cool_m >= 0.0f) {
+                out = FaintOutcome::Dentro;
+                distance_m = world.cool_m;
+                return true;
+            }
             // Na mina nao ha sol de onde se esconder: a saida e o unico destino.
             if (Within(world.exit_m, params.resgate_calor_saida_alcance_m * scale)) {
                 out = FaintOutcome::Saida;
@@ -252,6 +352,7 @@ namespace Longwinter::Apply
             }
         }
         Finish(d, world, params, rolls);
+        LeaveWater(d, world, params, rolls);
         return d;
     }
 
@@ -266,6 +367,7 @@ namespace Longwinter::Apply
         }
         d.outcome = outcome;
         Finish(d, world, params, rolls);
+        LeaveWater(d, world, params, rolls);
         return d;
     }
 
@@ -275,7 +377,7 @@ namespace Longwinter::Apply
         case FaintOutcome::Aldeia:
             return "You collapsed in the cold. Someone found you and carried you to shelter.";
         case FaintOutcome::Seguidor:
-            return "You collapsed in the cold. Your companion kept you alive by a fire.";
+            return "You collapsed in the cold. Your companion kept you alive.";
         case FaintOutcome::Roubado:
             if (gold_taken > 0) {
                 return "You collapsed by the road. You wake robbed of " + std::to_string(gold_taken) + " gold.";
@@ -292,13 +394,16 @@ namespace Longwinter::Apply
             return "You collapsed in the heat. You wake at the water's edge.";
         case FaintOutcome::Saida:
             return "You collapsed in the heat. You wake by the way out.";
+        case FaintOutcome::Dentro:
+            return "You collapsed in the heat. Someone carried you away from the fire.";
         }
         return "You wake.";
     }
 
-    std::string FaintWakeText(const FaintDecision& decision, int gold_taken)
+    std::string FaintWakeText(const FaintDecision& decision, int gold_taken, bool fire_confirmed)
     {
-        std::string text = FaintMessage(decision, gold_taken);
+        std::string text = decision.outcome == FaintOutcome::Seguidor && fire_confirmed
+            ? "You collapsed in the cold. Your companion kept you alive by a fire." : FaintMessage(decision, gold_taken);
         if (decision.outcome == FaintOutcome::Morte) {
             return text;
         }
@@ -314,6 +419,28 @@ namespace Longwinter::Apply
         return text;
     }
 
+    CollapseStep CollapseCues(float since_ack, unsigned done, const ConsequenceParams& params)
+    {
+        CollapseStep out;
+        const float t = Finite(since_ack, 0.0f);
+        const float late = std::max(0.0f, Finite(params.resgate_queda_som_atraso, 0.45f));
+        const auto cue = [&](unsigned bit, float at, bool sound) {
+            const float when = std::max(0.0f, Finite(at, 0.0f));
+            if ((done & bit) != 0u || t < when) {
+                return;
+            }
+            if (sound && t - when > late) {
+                out.late |= bit;
+            } else {
+                out.fire |= bit;
+            }
+        };
+        cue(kCollapseKnees, params.resgate_queda_som_joelhos, true);
+        cue(kCollapseBody, params.resgate_queda_som_corpo, true);
+        cue(kCollapseBlack, params.resgate_queda_escuro, false);
+        return out;
+    }
+
     FaintTimes FaintTimesOf(const ConsequenceParams& params)
     {
         auto pick = [](float value, float fallback, float low, float high) {
@@ -324,6 +451,167 @@ namespace Longwinter::Apply
         t.fall = pick(params.resgate_queda_segundos, 3.0f, 0.0f, 15.0f);
         t.black = std::max(1.0f, std::isfinite(params.resgate_tela_preta_segundos) ? params.resgate_tela_preta_segundos : 6.0f);
         t.fade_in = pick(params.resgate_volta_do_preto_segundos, 3.0f, 0.0f, 15.0f);
+        t.black_start = std::max(0.0f, t.fall - kBlackLeadSeconds);
         return t;
+    }
+
+    FaintTimes FaintTimesOf(const ConsequenceParams& params, bool first_person, bool comparison_fade)
+    {
+        FaintTimes t = FaintTimesOf(params);
+        if (first_person && params.resgate_blackout_primeira_pessoa) {
+            const float v = std::isfinite(params.resgate_blackout_segundos) ? params.resgate_blackout_segundos : 3.0f;
+            t.fall = std::clamp(v, 0.5f, 15.0f);
+            // The fade is the game's own, and it ends on black: no lead.
+            t.black_start = t.fall;
+            t.blackout = true;
+        } else if (comparison_fade) {
+            t.black_start = t.fall;
+            t.blackout = true;
+        }
+        return t;
+    }
+
+    float RescueSettlementWeight(float distance_m, float scale_m)
+    {
+        if (!(scale_m > 0.0f) || !(distance_m >= 0.0f) || !std::isfinite(distance_m)) {
+            return 1.0f;
+        }
+        return 1.0f / (1.0f + distance_m / scale_m);
+    }
+
+    std::vector<std::size_t> RescueCandidates(const std::vector<float>& distances_m, const ConsequenceParams& params)
+    {
+        std::vector<std::size_t> order(distances_m.size());
+        for (std::size_t i = 0; i < order.size(); ++i) {
+            order[i] = i;
+        }
+        std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return distances_m[a] < distances_m[b]; });
+        const std::size_t count = static_cast<std::size_t>((std::max)(1, params.resgate_sorteio_quantos));
+        std::vector<std::size_t> out;
+        for (const std::size_t i : order) {
+            if (out.size() >= count) {
+                break;
+            }
+            if (!out.empty() && !(distances_m[i] <= params.resgate_sorteio_raio_m &&
+                distances_m[i] <= distances_m[out.front()] + kRescueNeighbourhoodMeters)) {
+                break;
+            }
+            out.push_back(i);
+        }
+        return out;
+    }
+
+    std::vector<std::size_t> SameHold(const std::vector<std::uint32_t>& holds, std::uint32_t player_hold)
+    {
+        std::vector<std::size_t> all(holds.size());
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            all[i] = i;
+        }
+        if (player_hold == 0) {
+            return all;
+        }
+        std::vector<std::size_t> out;
+        for (std::size_t i = 0; i < holds.size(); ++i) {
+            if (holds[i] == player_hold) {
+                out.push_back(i);
+            }
+        }
+        return out.empty() ? all : out;
+    }
+
+    std::size_t CoolestSpot(const std::vector<float>& nearest_heat_m)
+    {
+        std::size_t best = static_cast<std::size_t>(-1);
+        float best_d = -1.0f;
+        for (std::size_t i = 0; i < nearest_heat_m.size(); ++i) {
+            const float raw = nearest_heat_m[i];
+            const float d = (std::isfinite(raw) && raw >= 0.0f) ? raw : std::numeric_limits<float>::max();
+            if (best == static_cast<std::size_t>(-1) || d > best_d) {
+                best = i;
+                best_d = d;
+            }
+        }
+        return best;
+    }
+
+    float RescueInteriorWeight(const std::vector<std::string>& present, const std::vector<std::string>& wanted,
+        const std::vector<std::string>& left_out, const ConsequenceParams& params)
+    {
+        const auto has = [&present](std::string_view keyword) {
+            for (const auto& k : present) {
+                if (k == keyword) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        for (const auto& k : left_out) {
+            if (has(k)) {
+                return 0.0f;
+            }
+        }
+        bool wanted_one = false;
+        for (const auto& k : wanted) {
+            wanted_one = wanted_one || has(k);
+        }
+        if (!wanted_one) {
+            return 0.0f;
+        }
+        const auto clean = [](float w) { return std::isfinite(w) && w > 0.0f ? w : 0.0f; };
+        if (has("LocTypeInn")) {
+            return clean(params.resgate_peso_estalagem);
+        }
+        if (has("LocTypeTemple")) {
+            return clean(params.resgate_peso_templo);
+        }
+        return 1.0f;
+    }
+
+    std::size_t PickWeighted(const std::vector<float>& weights, float roll)
+    {
+        if (weights.empty()) {
+            return static_cast<std::size_t>(-1);
+        }
+        float total = 0.0f;
+        for (const float w : weights) {
+            total += w > 0.0f ? w : 0.0f;
+        }
+        if (!(total > 0.0f)) {
+            return 0;
+        }
+        const float r = std::clamp(std::isfinite(roll) ? roll : 0.0f, 0.0f, 0.999999f) * total;
+        float acc = 0.0f;
+        std::size_t last = 0;
+        for (std::size_t i = 0; i < weights.size(); ++i) {
+            if (!(weights[i] > 0.0f)) {
+                continue;
+            }
+            acc += weights[i];
+            last = i;
+            if (r < acc) {
+                return i;
+            }
+        }
+        return last;
+    }
+
+    std::vector<std::string> SplitKeywordList(std::string_view text)
+    {
+        std::vector<std::string> out;
+        while (!text.empty()) {
+            const auto comma = text.find(',');
+            std::string_view item = text.substr(0, comma);
+            text = comma == std::string_view::npos ? std::string_view{} : text.substr(comma + 1);
+            while (!item.empty() && std::isspace(static_cast<unsigned char>(item.front()))) {
+                item.remove_prefix(1);
+            }
+            while (!item.empty() && std::isspace(static_cast<unsigned char>(item.back()))) {
+                item.remove_suffix(1);
+            }
+            if (!item.empty()) {
+                out.emplace_back(item);
+            }
+        }
+        return out;
     }
 }

@@ -69,11 +69,16 @@ namespace Longwinter::Mapper
     // the catalog does not know. Matched without case (D168).
     SettingTier PageTier(std::string_view page);
 
+    // D181: the sentence at the top of a page, one per page; empty for a
+    // page the catalog does not know. Matched without case (D168).
+    std::string_view PageIntro(std::string_view page);
+
     // The names of a Choice entry, split at '|'; empty for any other kind.
     std::vector<std::string_view> SettingChoices(const SettingEntry& entry);
 
     // Every entry, grouped by page in page order.
     std::span<const SettingEntry> SettingsCatalog();
+    bool SettingAvailable(const SettingEntry& entry);
 
     std::span<const ExcludedSetting> ExcludedSettings();
 

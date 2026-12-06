@@ -173,6 +173,7 @@ LW_TEST(Wetness_ManyTicks_NeverOvershootsTarget_AnyWetness)
 LW_TEST(Wetness_DoesNotAgravateHeat_WhenNoInsulationInvolved)
 {
     ThermalParams params;
+    params.molhado_resfria_calor = 0.0f; // D336 cools the warm side on purpose; this checks the aggravation alone
 
     ThermalInput dry;
     dry.ambient_temp = 60.0f;

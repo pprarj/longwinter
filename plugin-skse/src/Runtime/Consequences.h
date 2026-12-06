@@ -18,6 +18,7 @@
 // a shrine blessing, a cure disease potion - and each logs its own line when
 // it arrives, lit marker or not.
 
+#include <array>
 #include "Apply/Consequences.h"
 #include "Engine/Thermal/ThermalInput.h"
 #include "Engine/Thermal/ThermalOutput.h"
@@ -32,6 +33,12 @@ namespace Longwinter::Runtime::Consequences
     {
         float exposure_debt = 0.0f;
         bool frostbite_marker = false;
+        // D183: the thermal state the save carried (zero on a new game, and
+        // on a save made before 0.2.32, whose globals hold the plugin's 0).
+        float body_temp = 0.0f;
+        float wetness = 0.0f;
+        float rain_seconds = 0.0f;
+        float water_share = 0.0f; // D337
     };
 
     // kDataLoaded: resolve the globals in Longwinter_Core.esp, register the
@@ -42,6 +49,10 @@ namespace Longwinter::Runtime::Consequences
     // every ledger with the actor, and register the cast time channel with
     // Lodestone (through the Papyrus script). A new game starts clean.
     Restored OnGameLoaded(bool new_game);
+
+    // D183: the player's body temperature, wetness and steady-rain clock to
+    // their globals, every tick - what a save made now must carry.
+    void PersistThermal(float body_temp, float wetness, float rain_seconds, float water_share);
 
     // The parameters for this tick's model, with exposure debt slowing the
     // recovery. Unchanged when the consequences are switched off.
@@ -58,8 +69,11 @@ namespace Longwinter::Runtime::Consequences
     // D158: after waking from a faint, no new faint for at least this long.
     void HoldFaint(float seconds);
 
+    // D257: `covered` - head, body, hands, feet under some piece of clothing
+    // (Mapper::CoveredZones), the parts frostbite cannot reach.
     std::string Apply(RE::PlayerCharacter* player,
         const Engine::Thermal::ThermalInput& input,
         const Engine::Thermal::ThermalOutput& output,
-        float delta_seconds);
+        float delta_seconds,
+        const std::array<bool, 4>& covered);
 }

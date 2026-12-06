@@ -18,4 +18,9 @@ namespace Longwinter::Runtime::SettingsPage
 {
     // kDataLoaded: registers the pages when the SMF is installed.
     void Register();
+
+    // D180: true once the pages are in the SMF. The MCM asks this (through
+    // LW_Settings.MenuFrameworkActive) and leaves SkyUI's list, so the
+    // player meets one menu, not the same pages twice. Any thread.
+    bool Active();
 }

@@ -1,12 +1,35 @@
 {
-  "name": "Survival",
-  "perkPointsGlobal": "Longwinter_CSF.esp|800",
-  "levelGlobal": "Longwinter_CSF.esp|801",
-  "progressGlobal": "Longwinter_CSF.esp|802",
-  "legendaryGlobal": "Longwinter_CSF.esp|803",
-  "perks": [
-    { "id": "Longwinter_CSF.esp|810", "ranks": 1 },
-    { "id": "Longwinter_CSF.esp|811", "ranks": 1 },
-    { "id": "Longwinter_CSF.esp|812", "ranks": 1 }
+  "$schema": "https://raw.githubusercontent.com/Exit-9B/CustomSkills/main/docs/schema/CustomSkill.json",
+  "version": 1,
+  "skydome": {
+    "model": "Interface/INTPerkSkydome.nif",
+    "cameraRightPoint": 1
+  },
+  "showMenu": "Longwinter_CSF.esp|81D",
+  "perkPoints": "Longwinter_CSF.esp|802",
+  "skills": [
+    {
+      "id": "Longwinter_Survival",
+      "name": "Survival",
+      "description": "Enduring the cold outdoors, away from shelter and fire, hardens you to it.",
+      "level": "Longwinter_CSF.esp|800",
+      "ratio": "Longwinter_CSF.esp|801",
+      "legendary": "Longwinter_CSF.esp|803",
+      "showLevelup": "Longwinter_CSF.esp|81B",
+      "nodes": [
+        {
+          "id": "LW_PerkSurvivalTenacity",
+          "perk": "Longwinter_CSF.esp|810",
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "id": "LW_PerkSurvivalSealing",
+          "perk": "Longwinter_CSF.esp|811",
+          "x": 1.0,
+          "y": 0.0
+        }
+      ]
+    }
   ]
 }

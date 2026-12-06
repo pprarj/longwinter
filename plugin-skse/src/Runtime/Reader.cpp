@@ -1,13 +1,16 @@
 #include "Runtime/Reader.h"
 
 #include "Mapper/CampPluginIds.inc"
+#include "Mapper/CampPlan.h"
 #include "Mapper/HeatSeed.h"
+#include "Mapper/Weather.h"
 #include "Mapper/WornArmor.h"
 #include "Runtime/Camp.h"
 #include "Runtime/Magic.h"
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 #include <string_view>
 #include <unordered_set>
 
@@ -15,6 +18,142 @@ namespace Longwinter::Runtime
 {
     namespace
     {
+        // D192: snow and ice on the ground around `at` - the share of land
+        // samples whose texture material is snow or ice: the spot itself and
+        // two rings of eight (about a quarter cell and three quarters of a
+        // cell out, inside the loaded grid). A sample with no land texture
+        // (water, no land, a cell not loaded) does not count either way.
+        void SampleGroundSnow(const RE::NiPoint3& at, Mapper::CellSnapshot& out)
+        {
+            const auto* tes = RE::TES::GetSingleton();
+            if (!tes || !std::isfinite(at.x) || !std::isfinite(at.y)) {
+                return;
+            }
+            constexpr float kRings[2] = { 1024.0f, 3072.0f };
+            constexpr float kDiagonal = 0.70710678f;
+            constexpr float kDirections[8][2] = { { 1.0f, 0.0f }, { kDiagonal, kDiagonal }, { 0.0f, 1.0f }, { -kDiagonal, kDiagonal },
+                { -1.0f, 0.0f }, { -kDiagonal, -kDiagonal }, { 0.0f, -1.0f }, { kDiagonal, -kDiagonal } };
+            int valid = 0;
+            int snowy = 0;
+            const auto sample = [&](float x, float y) {
+                const RE::NiPoint3 point{ x, y, at.z };
+                const RE::TESLandTexture* texture = tes->GetLandTexture(point);
+                if (!texture || !texture->materialType) {
+                    return;
+                }
+                ++valid;
+                switch (texture->materialType->materialID) {
+                case RE::MATERIAL_ID::kSnow:
+                case RE::MATERIAL_ID::kSnowStairs:
+                case RE::MATERIAL_ID::kIce:
+                case RE::MATERIAL_ID::kIceForm:
+                    ++snowy;
+                    break;
+                default:
+                    break;
+                }
+            };
+            sample(at.x, at.y);
+            for (const float radius : kRings) {
+                for (const auto& d : kDirections) {
+                    sample(at.x + d[0] * radius, at.y + d[1] * radius);
+                }
+            }
+            out.ground_samples = valid;
+            if (valid > 0) {
+                out.has_ground_snow = true;
+                out.ground_snow = static_cast<float>(snowy) / static_cast<float>(valid);
+            }
+        }
+
+        // D194: the open sea around `at`, over the same seventeen points as
+        // the snowy ground. A point is sea when its land lies under the water
+        // of its cell, and that water is the worldspace's own (no water type
+        // of its own in the cell) at the worldspace's own height - a river,
+        // a marsh or a lake carries its own water or height. A point with no
+        // land height read (a cell not loaded) does not count either way.
+        void SampleColdSea(const RE::NiPoint3& at, Mapper::CellSnapshot& out)
+        {
+            auto* tes = RE::TES::GetSingleton();
+            if (!tes || !std::isfinite(at.x) || !std::isfinite(at.y)) {
+                return;
+            }
+            constexpr float kRings[2] = { 1024.0f, 3072.0f };
+            constexpr float kDiagonal = 0.70710678f;
+            constexpr float kDirections[8][2] = { { 1.0f, 0.0f }, { kDiagonal, kDiagonal }, { 0.0f, 1.0f }, { -kDiagonal, kDiagonal },
+                { -1.0f, 0.0f }, { -kDiagonal, -kDiagonal }, { 0.0f, -1.0f }, { kDiagonal, -kDiagonal } };
+            int valid = 0;
+            int sea = 0;
+            const auto sample = [&](float x, float y) {
+                RE::NiPoint3 point{ x, y, at.z };
+                RE::TESObjectCELL* cell = tes->GetCell(point);
+                if (!cell || !cell->IsExteriorCell()) {
+                    return;
+                }
+                float land = 0.0f;
+                if (!tes->GetLandHeight(point, land) || !std::isfinite(land)) {
+                    return;
+                }
+                ++valid;
+                const RE::TESWorldSpace* world = cell->GetRuntimeData().worldSpace;
+                if (!world || !cell->cellFlags.all(RE::TESObjectCELL::Flag::kHasWater)) {
+                    return;
+                }
+                float water = 0.0f;
+                if (!cell->GetWaterHeight(point, water) || !std::isfinite(water)) {
+                    return;
+                }
+                if (land >= water || std::fabs(water - world->GetDefaultWaterHeight()) > 1.0f) {
+                    return;
+                }
+                const auto* own = cell->extraList.GetByType<RE::ExtraCellWaterType>();
+                if (own && own->water && own->water != world->worldWater) {
+                    return;
+                }
+                ++sea;
+            };
+            sample(at.x, at.y);
+            for (const float radius : kRings) {
+                for (const auto& d : kDirections) {
+                    sample(at.x + d[0] * radius, at.y + d[1] * radius);
+                }
+            }
+            out.sea_samples = valid;
+            if (valid > 0) {
+                out.has_sea = true;
+                out.sea_share = static_cast<float>(sea) / static_cast<float>(valid);
+            }
+        }
+
+        // D194: a model under Landscape\Ice\ (with or without the meshes\
+        // prefix, either slash, any case).
+        bool UnderIceFolder(const char* model)
+        {
+            if (!model) {
+                return false;
+            }
+            const auto lower = [](char c) {
+                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                return c == '/' ? '\\' : c;
+            };
+            const auto starts = [&](std::string_view path, std::string_view head) {
+                if (path.size() < head.size()) {
+                    return false;
+                }
+                for (std::size_t i = 0; i < head.size(); ++i) {
+                    if (lower(path[i]) != head[i]) {
+                        return false;
+                    }
+                }
+                return true;
+            };
+            std::string_view path(model);
+            if (starts(path, "meshes\\")) {
+                path.remove_prefix(7);
+            }
+            return starts(path, "landscape\\ice\\");
+        }
+
         std::vector<std::string> KeywordIds(const RE::BGSKeywordForm* form)
         {
             std::vector<std::string> ids;
@@ -62,6 +201,9 @@ namespace Longwinter::Runtime
             Mapper::ClothingPiece piece;
             piece.keyword_editor_ids = KeywordIds(static_cast<const RE::BGSKeywordForm*>(armor));
             piece.slot_mask = static_cast<std::uint32_t>(biped->GetSlotMask().underlying());
+            if (const char* name = armor->GetName(); name && *name) {
+                piece.name = name; // Fase 13 (D255): the Status page lists it
+            }
             switch (biped->GetArmorType()) {
             case RE::BGSBipedObjectForm::ArmorType::kLightArmor:
                 piece.armor_class = Mapper::ArmorClass::Light;
@@ -86,6 +228,30 @@ namespace Longwinter::Runtime
             }
             const RE::TESFile* file = form->GetFile(0);
             return file ? file->GetFilename().data() : "(runtime)";
+        }
+
+        // D179: one weather record as Mapper::ReadPrecipitation reads it.
+        Mapper::WeatherSample SampleWeather(const RE::TESWeather* a_weather)
+        {
+            Mapper::WeatherSample s;
+            if (!a_weather) {
+                return s;
+            }
+            s.present = true;
+            s.form_id = a_weather->GetFormID();
+            s.flags = a_weather->data.flags.underlying();
+            s.begin_fade_in = static_cast<float>(a_weather->data.precipitationBeginFadeIn) / 255.0f;
+            s.end_fade_out = static_cast<float>(a_weather->data.precipitationEndFadeOut) / 255.0f;
+            if (RE::BGSShaderParticleGeometryData* particles = a_weather->precipitationData) {
+                using DataID = RE::BGSShaderParticleGeometryData::DataID;
+                s.has_particles = true;
+                if (particles->GetRuntimeData().data.size() > static_cast<std::uint32_t>(DataID::kParticleDensity)) {
+                    s.particle_rain = particles->GetSettingValue(DataID::kParticleType).i ==
+                                      static_cast<std::uint32_t>(RE::BGSShaderParticleGeometryData::ParticleType::kRain);
+                    s.particle_density = particles->GetSettingValue(DataID::kParticleDensity).f;
+                }
+            }
+            return s;
         }
     }
 
@@ -114,10 +280,18 @@ namespace Longwinter::Runtime
                     entry.local_form_id, entry.plugin, entry.editor_id);
                 continue;
             }
-            _seed[id] = entry.tier;
+            _seed[id] = { entry.tier, entry.warms_hands };
             ++resolved;
         }
         spdlog::info("HeatSeed: {} resolved, {} missing, of {} seed entries.", resolved, missing, Mapper::HeatSeed().size());
+        // Fase 12 A (D238): our own lit campfire burns as the vanilla one it
+        // copies does (Large); the unlit one is no heat source.
+        if (const RE::FormID own = handler->LookupFormID(LW_CAMPFIRE_LIT, LW_CORE_PLUGIN_NAME); own != 0) {
+            _seed[own] = { Mapper::HeatTier::Large, true };
+            spdlog::info("HeatSeed: own lit campfire {:08X} as Large.", own);
+        } else {
+            spdlog::warn("HeatSeed: own lit campfire {:03X} not found in {}.", LW_CAMPFIRE_LIT, LW_CORE_PLUGIN_NAME);
+        }
     }
 
     void Reader::ResolvePerks()
@@ -183,7 +357,13 @@ namespace Longwinter::Runtime
         std::vector<Mapper::RegionWeatherList> lists;
         if (RE::TESRegionList* regions = cell->GetRegionList(false)) {
             for (RE::TESRegion* region : *regions) {
-                if (!region || !region->dataList) {
+                if (!region) {
+                    continue;
+                }
+                if (std::ranges::find(_volcanic_regions, region) != _volcanic_regions.end()) {
+                    lists.push_back(Mapper::RegionWeatherList{ .volcanic = true });
+                }
+                if (!region->dataList) {
                     continue;
                 }
                 for (RE::TESRegionData* data : region->dataList->regionDataList) {
@@ -204,6 +384,100 @@ namespace Longwinter::Runtime
         return share;
     }
 
+    void Reader::ResolveNaturalHeat()
+    {
+        _region_share_cache.clear();
+        auto* handler = RE::TESDataHandler::GetSingleton();
+        if (!handler) {
+            return;
+        }
+        constexpr std::string_view master = "Skyrim.esm";
+        _volcanic_regions = {handler->LookupForm<RE::TESRegion>(0x0C5854, master),
+            handler->LookupForm<RE::TESRegion>(0x1046C7, master)};
+        _volcanic_water = handler->LookupForm<RE::TESWaterForm>(0x0713C4, master);
+        _hot_mines = {handler->LookupForm<RE::TESObjectCELL>(0x016200, master),
+            handler->LookupForm<RE::TESObjectCELL>(0x0151F3, master),
+            handler->LookupForm<RE::TESObjectCELL>(0x013901, master)};
+        spdlog::info("Natural heat: volcanic regions {}/2, water {}/1, hot mine cells {}/3",
+            std::ranges::count_if(_volcanic_regions, [](auto* region) { return region != nullptr; }),
+            _volcanic_water ? 1 : 0,
+            std::ranges::count_if(_hot_mines, [](auto* cell) { return cell && cell->IsInteriorCell(); }));
+    }
+
+    void Reader::ResolveIceBases()
+    {
+        _ice_bases.clear();
+        _ice_cache.clear();
+        auto* handler = RE::TESDataHandler::GetSingleton();
+        if (!handler) {
+            return;
+        }
+        for (RE::TESObjectSTAT* stat : handler->GetFormArray<RE::TESObjectSTAT>()) {
+            if (stat && UnderIceFolder(stat->GetModel())) {
+                _ice_bases.insert(stat->GetFormID());
+            }
+        }
+        spdlog::info("ICE bases={} (statics under Landscape\\Ice\\)", _ice_bases.size());
+    }
+
+    void Reader::CountFloatingIce(RE::Actor* actor, const Mapper::MapperParams& params, Mapper::CellSnapshot& out)
+    {
+        auto* tes = RE::TES::GetSingleton();
+        RE::TESObjectCELL* cell = actor ? actor->GetParentCell() : nullptr;
+        if (!tes || !cell || !cell->IsExteriorCell()) {
+            return;
+        }
+        out.has_floating_ice = true;
+        out.floating_ice = 0;
+        if (_ice_bases.empty()) {
+            return;
+        }
+        const RE::NiPoint3 at = actor->GetPosition();
+        const RE::TESWorldSpace* world = cell->GetRuntimeData().worldSpace;
+        const auto square = [](float v) {
+            return static_cast<std::uint64_t>(static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(v / 1024.0f))) & 0xFFFFFu);
+        };
+        const std::uint64_t key = (static_cast<std::uint64_t>(world ? world->GetFormID() : 0u) << 40) | (square(at.x) << 20) | square(at.y);
+        if (const auto it = _ice_cache.find(key); it != _ice_cache.end()) {
+            out.floating_ice = it->second;
+            return;
+        }
+        const float radius = (std::max)(0.0f, params.gelo_flutuante_raio_metros) * Mapper::kUnitsPerMeter;
+        int count = 0;
+        if (radius > 0.0f) {
+            // D206: the count belongs to the square, not to where the actor
+            // stood when it first entered it - counted from the square's
+            // centre (the scan reaches half a diagonal further). Before, two
+            // visits to one spot could read 20 or 22 pieces, and the place
+            // stepped by 2.66 between ticks standing still.
+            const float cx = (std::floor(at.x / 1024.0f) + 0.5f) * 1024.0f;
+            const float cy = (std::floor(at.y / 1024.0f) + 0.5f) * 1024.0f;
+            const float reach = radius + 1024.0f * 0.70710678f;
+            const float r2 = radius * radius;
+            tes->ForEachReferenceInRange(actor, reach, [&](RE::TESObjectREFR* ref) {
+                if (!ref || ref->IsDisabled()) {
+                    return RE::BSContainer::ForEachResult::kContinue;
+                }
+                const RE::TESBoundObject* base = ref->GetBaseObject();
+                if (!base || !_ice_bases.contains(base->GetFormID())) {
+                    return RE::BSContainer::ForEachResult::kContinue;
+                }
+                const RE::NiPoint3 p = ref->GetPosition();
+                const float dx = p.x - cx;
+                const float dy = p.y - cy;
+                if (dx * dx + dy * dy <= r2) {
+                    ++count;
+                }
+                return RE::BSContainer::ForEachResult::kContinue;
+            });
+        }
+        if (_ice_cache.size() > 4096) {
+            _ice_cache.clear();
+        }
+        _ice_cache[key] = count;
+        out.floating_ice = count;
+    }
+
     void Reader::ReadCell(RE::Actor* actor, Mapper::CellSnapshot& out)
     {
         RE::TESObjectCELL* cell = actor->GetParentCell();
@@ -214,6 +488,7 @@ namespace Longwinter::Runtime
         out.interior = cell->IsInteriorCell();
 
         if (out.interior) {
+            out.hot_mine = std::ranges::find(_hot_mines, cell) != _hot_mines.end();
             // Cadeia de Location: a propria primeiro, depois as maes.
             int guard = 0;
             for (RE::BGSLocation* location = cell->GetLocation(); location && guard < 16; location = location->parentLoc, ++guard) {
@@ -230,6 +505,16 @@ namespace Longwinter::Runtime
             out.has_region_weather = region.has;
             out.region_snow_share = region.snow;
             out.region_override = region.from_override;
+            out.volcanic_region = region.volcanic;
+            if (cell->cellFlags.all(RE::TESObjectCELL::Flag::kHasWater)) {
+                const auto* water = cell->extraList.GetByType<RE::ExtraCellWaterType>();
+                if (water && water->water) {
+                    out.water_type_id = water->water->GetFormID();
+                    out.volcanic_water = region.volcanic && water->water == _volcanic_water;
+                }
+            }
+            SampleGroundSnow(actor->GetPosition(), out);
+            SampleColdSea(actor->GetPosition(), out);
         }
 
         if (RE::Sky* sky = RE::Sky::GetSingleton()) {
@@ -242,10 +527,20 @@ namespace Longwinter::Runtime
                     out.climate_snow_share = snow / total;
                 }
             }
+            // D179: the classification flag alone missed every rain of the
+            // 11-13 run; the particles and the transition count too.
+            const auto current = SampleWeather(sky->currentWeather);
+            const auto last = SampleWeather(sky->lastWeather);
+            const float pct = sky->currentWeatherPct;
+            const auto fall = Mapper::ReadPrecipitation(current, last, pct);
+            out.weather_snow = fall.snow;
+            out.weather_rain = fall.rain;
+            out.weather_pleasant = fall.pleasant;
+            out.weather_now = current;
+            out.weather_last = last;
+            out.weather_pct = std::isfinite(pct) ? pct : -1.0f;
+            out.weather_fall = fall.source;
             if (const RE::TESWeather* weather = sky->currentWeather) {
-                out.weather_snow = weather->data.flags.any(RE::TESWeather::WeatherDataFlag::kSnow);
-                out.weather_rain = weather->data.flags.any(RE::TESWeather::WeatherDataFlag::kRainy);
-                out.weather_pleasant = weather->data.flags.any(RE::TESWeather::WeatherDataFlag::kPleasant);
                 out.weather_wind_speed = static_cast<float>(weather->data.windSpeed) / 255.0f;
             }
         }
@@ -305,9 +600,131 @@ namespace Longwinter::Runtime
         }
     }
 
+    void Reader::ResolveExternalColdTents()
+    {
+        _external_cold_tents.clear();
+        _external_fires.clear();
+        auto* handler = RE::TESDataHandler::GetSingleton();
+        if (!handler) {
+            return;
+        }
+        struct Option
+        {
+            const char* path;
+            std::string_view plugin;
+            RE::FormType tent_type;
+            RE::FormType fire_type;
+            Mapper::ExternalCamp camp;
+        };
+        constexpr Option options[] = {
+            { "Data/SKSE/Plugins/Longwinter/ColdTents/Campfire.txt", "Campfire.esm",
+                RE::FormType::Static, RE::FormType::Activator, Mapper::ExternalCamp::Campfire },
+            { "Data/SKSE/Plugins/Longwinter/ColdTents/Wayfarer.txt", "Wayfarer - A Convenient Camping Framework.esp",
+                RE::FormType::Activator, RE::FormType::MovableStatic, Mapper::ExternalCamp::Wayfarer }
+        };
+        for (const auto& option : options) {
+            std::ifstream catalogue(option.path);
+            if (!catalogue) {
+                continue;
+            }
+            const bool regular = handler->LookupLoadedModByName(option.plugin) != nullptr;
+            const bool light = handler->LookupLoadedLightModByName(option.plugin) != nullptr;
+            if (!regular && !light) {
+                spdlog::info("COLD_TENT optional catalogue skipped: plugin {} not loaded", option.plugin);
+                continue;
+            }
+            auto tents = Mapper::ReadExternalTents(catalogue, true);
+            if (!tents) {
+                spdlog::warn("COLD_TENT invalid catalogue: {}", option.path);
+                continue;
+            }
+            std::size_t resolved = 0;
+            for (auto& tent : *tents) {
+                const auto* base = !light || tent.local_id <= 0xFFF
+                    ? handler->LookupForm(tent.local_id, option.plugin) : nullptr;
+                if (base && base->GetFormType() == option.tent_type && !base->IsDeleted()) {
+                    resolved += _external_cold_tents.try_emplace(base->GetFormID(),
+                        ExternalTentBase{ std::move(tent), option.plugin }).second;
+                }
+            }
+            spdlog::info("COLD_TENT {} resolved {}/{} mounted shell bases", option.plugin, resolved, tents->size());
+            const auto fire_bases = Mapper::ExternalFireBases(option.camp, resolved);
+            std::size_t fires_resolved = 0;
+            for (const auto& fire : fire_bases) {
+                const auto* base = !light || fire.local_id <= 0xFFF
+                    ? handler->LookupForm(fire.local_id, option.plugin) : nullptr;
+                if (base && base->GetFormType() == option.fire_type && !base->IsDeleted()) {
+                    fires_resolved += _external_fires.try_emplace(base->GetFormID(),
+                        ExternalFireType{ option.camp, fire.tier }).second;
+                }
+            }
+            if (!fire_bases.empty()) {
+                spdlog::info("EXTERNAL_FIRE {} resolved {}/{} burning bases", option.plugin, fires_resolved, fire_bases.size());
+            }
+        }
+    }
+
+    Mapper::Shelter Reader::ReadExternalColdTent(RE::Actor* actor, bool exterior)
+    {
+        const ExternalTentBase* best = nullptr;
+        RE::FormID best_ref = 0;
+        if (exterior && !_external_cold_tents.empty()) {
+            if (auto* tes = RE::TES::GetSingleton()) {
+                const auto origin = actor->GetPosition();
+                // Covers the measured meshes even if enlarged well beyond
+                // the original 1x. Shares no sampling radius with heat sources.
+                tes->ForEachReferenceInRange(actor, 1600.0f, [&](RE::TESObjectREFR* ref) {
+                    constexpr auto advance = RE::BSContainer::ForEachResult::kContinue;
+                    if (!ref) {
+                        return advance;
+                    }
+                    const auto* base = ref->GetBaseObject();
+                    const auto it = base ? _external_cold_tents.find(base->GetFormID()) : _external_cold_tents.end();
+                    if (it == _external_cold_tents.end() ||
+                        !Mapper::ExternalCampRefIsLive(ref->IsDynamicForm(), ref->Is3DLoaded(), ref->IsDisabled(),
+                            ref->IsDeleted() || ref->IsMarkedForDeletion())) {
+                        return advance;
+                    }
+                    const auto& item = it->second;
+                    const auto& shelter = item.tent.shelter;
+                    if (best && !Mapper::PreferExternalTent(shelter, best->tent.shelter) &&
+                        (Mapper::PreferExternalTent(best->tent.shelter, shelter) || ref->GetFormID() >= best_ref)) {
+                        return advance;
+                    }
+                    RE::NiMatrix3 local;
+                    local.EulerAnglesToAxesZXY(ref->GetAngle());
+                    const Mapper::TentAxes axes{ {
+                        { local.entry[0][0], local.entry[0][1], local.entry[0][2] },
+                        { local.entry[1][0], local.entry[1][1], local.entry[1][2] },
+                        { local.entry[2][0], local.entry[2][1], local.entry[2][2] }
+                    } };
+                    const auto delta = origin - ref->GetPosition();
+                    if (Mapper::InsideExternalTent(item.tent, { delta.x, delta.y, delta.z }, axes, ref->GetScale())) {
+                        best = &item;
+                        best_ref = ref->GetFormID();
+                    }
+                    return advance;
+                });
+            }
+        }
+        if (actor == RE::PlayerCharacter::GetSingleton() && _last_external_tent != best_ref) {
+            if (_last_external_tent) {
+                spdlog::info("COLD_TENT exit ref={:08X}", _last_external_tent);
+            }
+            if (best) {
+                spdlog::info("COLD_TENT enter plugin={} base={:06X} ref={:08X}",
+                    best->plugin, best->tent.local_id, best_ref);
+            }
+            _last_external_tent = best_ref;
+        }
+        return best ? best->tent.shelter : Mapper::Shelter{};
+    }
+
     void Reader::ReadHeat(RE::Actor* actor, const Mapper::MapperParams& params, std::vector<Mapper::NearbyHeat>& out,
+        std::vector<Mapper::NearbyHeat>& external_fires,
         std::vector<Mapper::NearbyShelter>& shelters, std::vector<Mapper::PlacedPiece>& camp_pieces,
-        std::vector<Mapper::ConjuredPiece>& conjured, float& campfire_distance)
+        std::vector<Mapper::ConjuredPiece>& conjured, float& campfire_distance,
+        std::optional<Mapper::GreaterCanvasHeat>& greater_canvas, bool& lesser_canvas)
     {
         // Uma varredura so para calor, abrigo e acampamento (Fases 3a e 3b): a
         // peca montada e achada pelo base form, que e do Longwinter_Core.esp -
@@ -319,16 +736,27 @@ namespace Longwinter::Runtime
         // Fase 5: the conjured tents, by their own bases (D099). They also
         // shelter, through `tents`; this list is only for the rest (D101).
         const auto& conjured_bases = Camp::ConjuredBases();
-        if (!tes || (_seed.empty() && placed.empty())) {
+        if (!tes || (_seed.empty() && placed.empty() && _external_fires.empty())) {
             return;
         }
         // O raio do descanso e o do acampamento; o do calor e o de busca. Uma
         // varredura so, no maior dos dois, e cada lista filtra pelo seu - com
         // os dois em 15 m (o padrao), o calor e o abrigo leem o mesmo de antes.
         const float heat_radius = params.raio_busca_metros * Mapper::kUnitsPerMeter;
-        const float radius = (std::max)(heat_radius, params.acampamento_raio_metros * Mapper::kUnitsPerMeter);
+        const auto greater_field = Mapper::ConjuredBarrierOf(Mapper::ShelterGrade::Especial);
+        const float field_search = std::hypot(greater_field.Radius(), greater_field.Height())
+            + std::abs(Mapper::OwnTentArtCenterUnits({ Mapper::ShelterGrade::Especial, Mapper::ShelterMaterial::Encerada,
+                Mapper::TentModel::Conjurado }));
+        const float radius = (std::max)({ heat_radius, params.acampamento_raio_metros * Mapper::kUnitsPerMeter, field_search });
         const RE::FormID campfire = Camp::CampfireBase();
+        const RE::FormID own_lit = Camp::OwnLitCampfireBase(); // Fase 12 A: our lit fire is a campfire too
+        const auto* greater_fire = Camp::GreaterCampfire();
         const RE::NiPoint3 origin = actor->GetPosition();
+        std::optional<RE::NiPoint3> lined_entrance;
+        float lined_coverage = 0.0f;
+        std::optional<std::size_t> greater_heat;
+        std::vector<std::pair<RE::NiPoint3, std::size_t>> fires;
+        std::vector<Mapper::ExternalFire> burning;
         tes->ForEachReferenceInRange(actor, radius, [&](RE::TESObjectREFR* ref) {
             if (!ref || ref->IsDisabled()) {
                 return RE::BSContainer::ForEachResult::kContinue;
@@ -338,26 +766,157 @@ namespace Longwinter::Runtime
                 return RE::BSContainer::ForEachResult::kContinue;
             }
             const RE::FormID id = base->GetFormID();
-            const float distance = origin.GetDistance(ref->GetPosition());
+            float distance = origin.GetDistance(ref->GetPosition());
+            if (const auto own = tents.find(id); own != tents.end() && Mapper::OwnTentArtCenterUnits(own->second) != 0.0f) {
+                // Fase 12 F (D349): the large own tent is measured from its camp
+                // point, off the ref at its entrance.
+                const RE::NiPoint3 at = ref->GetPosition();
+                auto shell = own->second;
+                shell.original_size = ref->GetScale() > 0.90f;
+                const auto center = Mapper::TentCenterFromRef(at.x, at.y, ref->data.angle.z, shell, ref->data.angle.x);
+                distance = origin.GetDistance(RE::NiPoint3(center.x, center.y, at.z));
+            }
             if (const auto piece = placed.find(id); piece != placed.end()) {
                 camp_pieces.push_back({ piece->second, distance });
             } else if (const auto spell = conjured_bases.find(id); spell != conjured_bases.end()) {
                 conjured.push_back({ spell->second, distance });
+                if (const auto tent = tents.find(id); tent != tents.end()) {
+                    const auto at = ref->GetPosition();
+                    const auto center = Mapper::TentCenterFromRef(at.x, at.y, ref->GetAngleZ(), tent->second, ref->GetAngleX());
+                    const auto field = Camp::ConjuredFieldAt(spell->second, ref);
+                    if (field && spell->second == Mapper::ConjuredShelter::Menor) {
+                        const auto delta = origin - field->ground;
+                        const float cs = std::cos(field->heading), sn = std::sin(field->heading);
+                        if (Mapper::InsideLesserField(delta.x * cs - delta.y * sn, delta.x * sn + delta.y * cs, delta.z)) {
+                            // The measured wall already validated this point.
+                            const float radius = Mapper::ConjuredBarrierOf(tent->second.grade).Radius();
+                            const auto shell_delta = origin - at;
+                            lesser_canvas = Mapper::UnderLesserCanvas(shell_delta.x, shell_delta.y, shell_delta.z,
+                                ref->GetAngleZ(), ref->GetScale());
+                            shelters.push_back({ tent->second, (std::min)(std::hypot(delta.x, delta.y), radius) });
+                        }
+                    } else if (field && Mapper::WithinConjuredHeight(tent->second.grade, origin.z - field->ground.z)) {
+                        shelters.push_back({ tent->second, std::hypot(origin.x - center.x, origin.y - center.y) });
+                        if (spell->second == Mapper::ConjuredShelter::Maior) {
+                            const float yaw = ref->GetAngleZ();
+                            const float dx = origin.x - center.x;
+                            const float dy = origin.y - center.y;
+                            const float across = dx * std::cos(yaw) - dy * std::sin(yaw);
+                            const float along = dx * std::sin(yaw) + dy * std::cos(yaw);
+                            const float height = origin.z - field->ground.z;
+                            greater_canvas = Mapper::GreaterCanvasHeat{ across, along, height,
+                                Mapper::GreaterCanvasCoverage(across, along, height) };
+                        }
+                    }
+                }
+                return RE::BSContainer::ForEachResult::kContinue;
             }
-            if (campfire != 0 && id == campfire && (campfire_distance < 0.0f || distance < campfire_distance)) {
+            const bool fire = (campfire != 0 && id == campfire) || (own_lit != 0 && id == own_lit);
+            if (fire && (campfire_distance < 0.0f || distance < campfire_distance)) {
                 campfire_distance = distance;
             }
             if (distance > heat_radius) {
                 return RE::BSContainer::ForEachResult::kContinue;
             }
+            if (const auto found = _external_fires.find(id); found != _external_fires.end()) {
+                if (Mapper::ExternalCampRefIsLive(ref->IsDynamicForm(), ref->Is3DLoaded(), ref->IsDisabled(),
+                    ref->IsDeleted() || ref->IsMarkedForDeletion())) {
+                    const auto at = ref->GetPosition();
+                    Mapper::AddExternalFire(burning, { found->second.camp, ref->GetFormID(), { at.x, at.y, at.z },
+                        Mapper::NearbyHeat{ found->second.tier, distance } });
+                }
+                return RE::BSContainer::ForEachResult::kContinue;
+            }
             const auto it = _seed.find(id);
             if (it != _seed.end()) {
-                out.push_back({ it->second, distance });
+                if (ref == greater_fire && fire) {
+                    greater_heat = out.size();
+                }
+                if (own_lit != 0 && id == own_lit) {
+                    fires.emplace_back(ref->GetPosition(), out.size());
+                }
+                auto& heat = out.emplace_back(Mapper::NearbyHeat{ it->second.tier, distance });
+                if (it->second.warms_hands && !ref->IsDeleted() && !ref->IsMarkedForDeletion()) {
+                    heat.hand_warming_fire = Mapper::HandWarmingFire{ ref->GetFormID(), id, distance };
+                }
             } else if (const auto tent = tents.find(id); tent != tents.end()) {
-                shelters.push_back({ tent->second, distance });
+                auto shelter = tent->second;
+                shelter.original_size = ref->GetScale() > 0.90f;
+                if (shelter.model == Mapper::TentModel::Proprio && shelter.material == Mapper::ShelterMaterial::Forrada
+                    && (shelter.grade == Mapper::ShelterGrade::Especial || shelter.grade == Mapper::ShelterGrade::Avancada)) {
+                    const auto at = ref->GetPosition();
+                    const float angle = ref->GetAngleZ() - Mapper::TentArtTurn(shelter.model);
+                    const auto center = Mapper::TentCenterFromRef(at.x, at.y, ref->GetAngleZ(), shelter);
+                    const float dx = origin.x - center.x;
+                    const float dy = origin.y - center.y;
+                    const float across = dx * std::cos(angle) - dy * std::sin(angle);
+                    const float along = dx * std::sin(angle) + dy * std::cos(angle);
+                    const float scale = shelter.original_size ? 1.0f : Mapper::OwnShellScale(shelter.grade);
+                    const float coverage = Mapper::LinedCanvasCoverage(shelter.grade, across / scale, along / scale, origin.z - at.z);
+                    if (shelter.grade == Mapper::ShelterGrade::Especial
+                        && (std::abs(across) > 365.0f * scale || along < -325.0f * scale || along > 345.0f * scale || std::abs(origin.z - at.z) > 150.0f)) {
+                        return RE::BSContainer::ForEachResult::kContinue;
+                    }
+                    if (coverage > lined_coverage) {
+                        const auto local = placed.find(id);
+                        const auto* entry = local != placed.end() ? Mapper::FindCampPlaced(local->second) : nullptr;
+                        const float entrance = angle + (entry ? entry->entrance_degrees : 0.0f) * 0.01745329252f;
+                        const auto front = Mapper::PlaceCampfire(entrance, shelter, params);
+                        lined_entrance = RE::NiPoint3(center.x + front.dx, center.y + front.dy, at.z);
+                        lined_coverage = coverage;
+                    }
+                    if (shelter.grade == Mapper::ShelterGrade::Especial) {
+                        distance = (std::min)(distance, Mapper::ShelterRadiusMeters(shelter, params) * Mapper::kUnitsPerMeter);
+                    }
+                }
+                shelters.push_back({ shelter, distance });
             }
             return RE::BSContainer::ForEachResult::kContinue;
         });
+        external_fires.reserve(burning.size());
+        for (const auto& fire : burning) {
+            external_fires.push_back(fire.heat);
+        }
+        if (greater_canvas && greater_heat) {
+            auto& heat = out[*greater_heat];
+            greater_canvas->fire_units = heat.distance_units;
+            greater_canvas->effective_units = Mapper::GreaterFireDistance(heat.distance_units, greater_canvas->cover);
+            heat.distance_units = greater_canvas->effective_units;
+        }
+        if (lined_entrance && !(greater_canvas && greater_heat && greater_canvas->cover > 0.0f)) {
+            const auto entrance_distance = [&lined_entrance](const auto& fire) {
+                return fire.first.GetDistance(*lined_entrance);
+            };
+            const auto closest = std::ranges::min_element(fires, {}, entrance_distance);
+            if (closest != fires.end() && entrance_distance(*closest) <= 2.0f * Mapper::kUnitsPerMeter) {
+                auto& heat = out[closest->second];
+                heat.distance_units = Mapper::LinedFireDistance(heat.distance_units, lined_coverage);
+            }
+        }
+    }
+
+    std::vector<RE::NiPoint3> Reader::HeatPositionsInCell(RE::TESObjectCELL* cell) const
+    {
+        std::vector<RE::NiPoint3> out;
+        if (!cell) {
+            return out;
+        }
+        const RE::FormID campfire = Camp::CampfireBase();
+        cell->ForEachReference([&](RE::TESObjectREFR* ref) {
+            if (!ref || ref->IsDisabled()) {
+                return RE::BSContainer::ForEachResult::kContinue;
+            }
+            const RE::TESBoundObject* base = ref->GetBaseObject();
+            if (!base) {
+                return RE::BSContainer::ForEachResult::kContinue;
+            }
+            const RE::FormID id = base->GetFormID();
+            if (_seed.contains(id) || (campfire != 0 && id == campfire)) {
+                out.push_back(ref->GetPosition());
+            }
+            return RE::BSContainer::ForEachResult::kContinue;
+        });
+        return out;
     }
 
     void Reader::LogNearby(RE::Actor* actor, const Mapper::MapperParams& params)
@@ -392,7 +951,7 @@ namespace Longwinter::Runtime
                 ref->GetFormID(), base->GetFormID(), static_cast<std::uint32_t>(type), FileOf(base),
                 (editor_id && *editor_id) ? editor_id : "-",
                 origin.GetDistance(ref->GetPosition()) / Mapper::kUnitsPerMeter, ref->IsDisabled(),
-                it != _seed.end() ? Mapper::ToString(it->second) : "-");
+                it != _seed.end() ? Mapper::ToString(it->second.tier) : "-");
             ++count;
             return RE::BSContainer::ForEachResult::kContinue;
         });
@@ -422,13 +981,19 @@ namespace Longwinter::Runtime
     {
         Mapper::Harvest harvest;
         ReadCell(actor, harvest.cell);
+        if (!harvest.cell.interior) {
+            CountFloatingIce(actor, params, harvest.cell);
+        }
         if constexpr (kOnePassClothing) {
             ReadClothingOnce(actor, harvest.clothing);
         } else {
             ReadClothing(actor, harvest.clothing);
         }
-        ReadHeat(actor, params, harvest.heat, harvest.shelters, harvest.camp_pieces, harvest.conjured,
-            harvest.campfire_distance_units);
+        ReadHeat(actor, params, harvest.heat, harvest.external_fires, harvest.shelters, harvest.camp_pieces, harvest.conjured,
+            harvest.campfire_distance_units, harvest.greater_canvas, harvest.lesser_canvas);
+        if (!_external_cold_tents.empty()) {
+            harvest.external_cold_tent = ReadExternalColdTent(actor, !harvest.cell.interior);
+        }
         harvest.magic = Magic::ReadActive(actor);
         // Fase 8 (D136(a)): perks - so se o modulo CSF estiver ligado.
         if (params.csf_ligado) {
@@ -467,9 +1032,12 @@ namespace Longwinter::Runtime
             if (RE::TESObjectCELL* cell = actor->GetParentCell()) {
                 harvest.has_water_flag = cell->cellFlags.all(RE::TESObjectCELL::Flag::kHasWater);
                 const RE::NiPoint3 pos = actor->GetPosition();
+                harvest.pos_z = pos.z;
                 float wh = 0.0f;
                 if (cell->GetWaterHeight(pos, wh) && std::isfinite(wh)) {
                     harvest.water_height = wh;
+                    // D184: the depth over the feet wets by band.
+                    harvest.water_depth = (std::max)(0.0f, wh - pos.z);
                     // pontual: ha lamina sob os pes se a agua chega aos pes,
                     // com margem de 20 unidades (~0.29 m; 70 unidades = 1 m)
                     harvest.near_water = (wh + 20.0f >= pos.z) || harvest.is_swimming;

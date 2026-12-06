@@ -11,6 +11,7 @@
 #include "Mapper/MapperParams.h"
 #include "Mapper/MapperTypes.h"
 
+#include <array>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -34,4 +35,18 @@ namespace Longwinter::Mapper
 
     // O conjunto vestido inteiro.
     ClothingTotals MapClothing(const std::vector<ClothingPiece>& pieces, const MapperParams& params);
+
+    // Fase 13 (D255): one piece as the Status page lists it - the values the
+    // set above resolves it to (material, then class, then neutral), and
+    // whether it covers a zone at all (a ring does not, and adds nothing).
+    struct PieceReading
+    {
+        MaterialValues values;
+        bool covers = false;
+    };
+    PieceReading ReadPiece(const ClothingPiece& piece, const MapperParams& params);
+
+    // D257: which of head, body, hands and feet some piece covers (any piece
+    // in the zone's slots), in that order - the bare parts frostbite reaches.
+    std::array<bool, 4> CoveredZones(const std::vector<ClothingPiece>& pieces);
 }

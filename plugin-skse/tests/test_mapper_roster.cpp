@@ -205,3 +205,48 @@ LW_TEST(Mapper_Roster_SwitchedOff_EveryoneLeaves_FollowersToo)
     LW_CHECK_EQ(world.Carried(2, Axis::Speed), 0.0f);
     LW_CHECK_EQ(world.Carried(2, Axis::WeaponRight), 0.0f);
 }
+
+LW_TEST(Mapper_Roster_FollowerAxesExcludeUnmappedPlayerAxes)
+{
+    constexpr std::array expected{ Axis::Health, Axis::Magicka, Axis::Speed,
+        Axis::WeaponRight, Axis::WeaponLeft, Axis::Bow };
+    LW_CHECK(kFollowerAxes == expected);
+}
+
+LW_TEST(Mapper_Roster_TransientActorKeepsStateAndResumes)
+{
+    const ActorTickReadiness ready{ true, true, true, true, true };
+    LW_CHECK(ready.Ready());
+    for (bool ActorTickReadiness::*unavailable : { &ActorTickReadiness::in_high_process,
+             &ActorTickReadiness::has_cell, &ActorTickReadiness::has_3d, &ActorTickReadiness::has_actor_base,
+             &ActorTickReadiness::has_actor_values }) {
+        auto transient = ready;
+        transient.*unavailable = false;
+        LW_CHECK(!transient.Ready());
+    }
+
+    ActorRoster roster;
+    FakeActors world;
+    for (const ActorTier tier : { ActorTier::Npc, ActorTier::Follower }) {
+        auto& first = roster.Touch(7, tier, 1);
+        first.state.body_temp = -42.0f;
+        world.Apply(first, 7, Axis::Magicka, -0.25f);
+
+        roster.Defer(7, 2);
+        roster.Defer(8, 2);
+        roster.Sweep(2, world.Remover());
+        LW_CHECK_EQ(roster.Size(), 1u);
+        LW_CHECK_EQ(world.writes, 0);
+        LW_CHECK_EQ(world.Carried(7, Axis::Magicka), -0.25f);
+
+        auto* resumed = roster.Admit(7, tier, 3, 1);
+        LW_CHECK(resumed != nullptr);
+        if (resumed) {
+            LW_CHECK_EQ(resumed->state.body_temp, -42.0f);
+            world.Apply(*resumed, 7, Axis::Magicka, -0.5f);
+            LW_CHECK_EQ(world.Carried(7, Axis::Magicka), -0.5f);
+        }
+        roster.Clear();
+        world.carried.clear();
+    }
+}

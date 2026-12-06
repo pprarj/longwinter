@@ -31,8 +31,25 @@ namespace Longwinter::Engine::Thermal
         // molhado no frio agrava ~55% (P1 - agua gelida letal)
         float agravo_molhado = 0.55f;
 
-        // roupa encharcada perde metade do isolamento (N-3)
-        float perda_por_molhado = 0.50f;
+        // D336: the insulation wet clothing loses is a curve of the wetness
+        // the body feels (wet_body): perda_por_molhado * wet_body ^
+        // perda_molhado_curva. Soaked (1) loses perda_por_molhado - all of it
+        // by default: a soaked garment no longer holds the cold back. The
+        // exponent 1.5 keeps the damp end near the line it replaces (0.3 lost
+        // 15% under 0.5 * w and loses 16% now), so only the soaked end moves.
+        // Was 0.50 linear (N-3), which left a soaked fur half its warmth.
+        float perda_por_molhado = 1.0f;
+        float perda_molhado_curva = 1.5f;
+        // D336: in the warm, wet clothing cools - the target on the warm side
+        // is env * (1 + retention - wet_body * molhado_resfria_calor). 0.30 is
+        // under the 0.6 most dry clothing traps (calor_retido_maximo), so
+        // overdressing still weighs more than the water.
+        float molhado_resfria_calor = 0.30f;
+
+        // D310: in the water (swimming) the clothing keeps this share of its
+        // insulation - 0 = it does not protect at all. Soaked is not enough:
+        // a soaked fur still kept half, and a swim in -55 felt like the air.
+        float roupa_na_agua = 0.0f;
 
         // roupa de viagem normal nao penaliza; so o exagero
         float volume_limiar = 60.0f;
@@ -67,6 +84,15 @@ namespace Longwinter::Engine::Thermal
         // 1.5 m 46.83, at 3 m 28.24, at 4.5 m 16.99.
         float calor_queda_por_distancia = 0.125f;
 
+        // D212: the most the fires lift the environment to, together, in any
+        // number, at any distance, on any level. The fire fills what is
+        // missing up to this line and never past it, and the difficulty does
+        // not scale it. 36 leaves the naked body at 36 and the common
+        // clothing (18) at about 40 - Quente, never Superaquecido (50) - and
+        // the full fur set (64) at 45. Past Quente only the place itself,
+        // heavy clothing, effort or magic carry the body.
+        float teto_fogo = 36.0f;
+
         // --- The clothing in the HEAT ---
         // Above zero the clothing does not add heat, it traps the heat the
         // world gives: target = env * (1 + retention), with retention =
@@ -74,8 +100,14 @@ namespace Longwinter::Engine::Thermal
         // saturating at `maximo`. `meia` is the insulation that retains half
         // the maximum; 64 is a full, dry fur set, so that set sits at half.
         // PROVISIONAL maximo: calibrated against the tavern hearth.
-        float calor_retido_maximo = 0.5f;
-        float calor_retido_meia = 64.0f;
+        // D339: 0.5/64 -> 0.75/128. Round 10 at the fire (environment 36):
+        // the fur (54.4) aimed at 44.3 and the robe (12.6) at 39.0, and the
+        // gap read small. The straighter curve keeps the full hide set (64,
+        // the forge's calibration) at the same 0.25 and lowers the light
+        // clothing more than the heavy: fur 44.1, robe 38.4, same order. The
+        // maximum stays under the Exaustao border: 36 * 1.75 = 63 < 70.
+        float calor_retido_maximo = 0.75f;
+        float calor_retido_meia = 128.0f;
 
         // --- Descanso - o que o descanso FAZ ---
 
@@ -96,6 +128,24 @@ namespace Longwinter::Engine::Thermal
         // restam -12 mesmo com isolamento infinito; em -50 restam -6.
         // Parametro, ini [Modelo] fIsolamentoTeto.
         float isolamento_teto = 0.88f;
+
+        // D262 - extreme cold in the open: the clothing slows the cold, it no
+        // longer holds it. The place read for this is the environment with
+        // the wind at full strength (no sealing) and no drying cost, after
+        // the fire, food, drink and magic - a fire or a skin spell lifts the
+        // player out of it. Colder than extremo_inicio the rule starts, at
+        // extremo_pleno it is whole, a line between. Under it the target is
+        // pulled down to at most extremo_alvo (past the Death border, so the
+        // body gets there) and the clothing brakes the cooling instead:
+        // rate * 1 / (1 + extremo_freio * share), share = the part of the
+        // cold the clothing blocks. Round 8 blizzard: place -55 + wind -14.7
+        // = -69.7, whole; a calm snowfall (-55) stays out of it.
+        // [Modelo] fExtremoInicio, fExtremoPleno, fExtremoAlvo, fExtremoFreio.
+        // An inicio at -200 turns the rule off.
+        float extremo_inicio = -58.0f;
+        float extremo_pleno = -68.0f;
+        float extremo_alvo = -100.0f;
+        float extremo_freio = 6.0f;
 
         // D156 - wet in the cold does not recover. With wetness at or above
         // `molhado_sem_recuperar`, a place colder than `molhado_frio_limiar`

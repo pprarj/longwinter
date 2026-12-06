@@ -46,7 +46,26 @@ namespace Longwinter::Mapper
         // D160: the one "near heat" line, [Modelo] fMolhadoCalorLimiar
         // (ThermalParams::molhado_calor_limiar). The Assemble copies it.
         float near_heat_line = Engine::Thermal::ThermalParams{}.molhado_calor_limiar;
+        // D184: how deep the standing water is at the actor, in meters (the
+        // water's surface over the feet; 0 = none). Swimming is the flag above.
+        float water_depth_m = 0.0f;
+        // D286: the share of the wetting Rainward stops [0,1] - rain, snow
+        // and standing water; a swim still soaks at once.
+        float ward = 0.0f;
     };
+
+    // D184: the bands of standing water on the body.
+    enum class WaterBand
+    {
+        Nenhuma,
+        Pes,
+        Pernas,
+        Tronco,
+        Cabeca
+    };
+
+    const char* ToString(WaterBand band);
+    WaterBand WaterBandOf(float depth_m, const MapperParams& params);
 
     // D157: the drying multiplier from the cold, in [secar_frio_minimo, 1].
     // 1 from secar_frio_inicio up and near heat (heat above
@@ -81,6 +100,15 @@ namespace Longwinter::Mapper
         // temperature (no near-heat lift), without the sun; and the shelter's
         // own the same way. 0 when there was no water to dry.
         float evaporation = 0.0f;
+        // D184: the standing water's band, and the rate it wet at this tick
+        // (0 out of the water, or once at the band's ceiling).
+        WaterBand water_band = WaterBand::Nenhuma;
+        float water_wetting = 0.0f;
+        // D264: drying there was, held to zero because the clothing was being
+        // wet this tick.
+        bool drying_held = false;
+        // D286: wetness per second Rainward kept off (rain or snow).
+        float ward_stopped = 0.0f;
     };
 
     // D160 (M1, M3, M4): one step of the wetness [0,1]. Swimming soaks at
@@ -89,10 +117,26 @@ namespace Longwinter::Mapper
     // neither the sealing nor the shelter stops; drying = secar x f_ar x
     // f_vento x f_sol x brake x the air's own, plus the heat received's own
     // drying, plus the shelter's. The sealing brakes the drying (N-3).
+    // D184: in standing water the clothing rises at the band's rate up to the
+    // band's ceiling, and the balance does not take it below the ceiling.
     WetnessStep StepWetnessDetailed(float previous, float sealing, const WetnessEnvironment& env, float delta_seconds, const MapperParams& params);
 
     // StepWetnessDetailed(...).wetness.
     float StepWetness(float previous, float sealing, const WetnessEnvironment& env, float delta_seconds, const MapperParams& params);
+
+    // D337: the share of the wetness that came from the water, [0,1], after
+    // `step`. Swimming makes it all water; water wetting (standing water)
+    // adds its part of the rise; rain or snow adds the rest; drying takes
+    // from both alike, so the share holds while the clothing dries.
+    float StepWaterShare(float previous_share, float previous_wetness, const WetnessStep& step, bool swimming);
+
+    // D337: the weight on the wetness: the water's share reaches the body
+    // whole, the rest by `air_weight` (the mild region's weight, D166).
+    float WaterWetWeight(float water_share, float air_weight);
+
+    // D337: how much of the water's share counts whole at `place_ambient`,
+    // [0,1]: 0 at agua_inteira_inicio and warmer, 1 at agua_inteira_plena.
+    float ColdWaterFactor(float place_ambient, const MapperParams& params);
 
     // D160: the named levels of the clothing's water. Dry is 0; damp, wet
     // and soaked from nivel_umido, nivel_molhado, nivel_encharcado.

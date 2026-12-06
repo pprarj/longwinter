@@ -83,7 +83,15 @@ LW_TEST(Fase10FG_Catalog_PlayerTierIsMarkedAndSmall)
         }
     }
     LW_CHECK(player >= 20);
-    LW_CHECK(player <= 32);
+    // D228 put the two widgets' places on the player page (four entries);
+    // D243 the camp wheel's switch and key (two); D251/D254 the reading's
+    // key and form and the three cause switches (five); D266 the ice sound
+    // switch (one); D291 the ethereal mug switch (one); D320 the Guide Options
+    // page: the five switches, one per first-time hint, the kit lesson and the
+    // two waits (sixteen).
+    // D341: the cold wound warning, its switch and its interval (two).
+    // D344: the two bars' places (five).
+    LW_CHECK(player <= 68);
 }
 
 // Every Player page before every Advanced page, and a page holds one tier.
@@ -109,7 +117,7 @@ LW_TEST(Fase10FG_Pages_PlayerPagesComeFirst)
         }
     }
     LW_CHECK(advanced_seen);
-    LW_CHECK_EQ(player_pages, 3);
+    LW_CHECK_EQ(player_pages, 4); // D320: Guide Options
     // Case does not change the tier (D168).
     LW_CHECK(PageTier("general options") == SettingTier::Player);
     LW_CHECK(PageTier("ADVANCED: MODEL") == SettingTier::Advanced);
@@ -178,11 +186,11 @@ LW_TEST(Fase10FG_Choices_RangeMatchesTheNames)
         }
         if (entry.kind == SettingKind::Key) {
             ++keys;
-            LW_CHECK_EQ(entry.max, 255.0f);
+            LW_CHECK_EQ(entry.max, 2047.0f);
         }
     }
-    LW_CHECK_EQ(choices, 3);
-    LW_CHECK_EQ(keys, 4);
+    LW_CHECK_EQ(choices, 7); // D224: iBodyWidgetPlace is the fourth; D251: [Leitura] iForma the fifth; D278: iModeloTenda; D320: [Inicio] iForma
+    LW_CHECK_EQ(keys, 6); // D243: iTeclaRoda is the fifth; D251: [Leitura] iTecla the sixth
 }
 
 // The selector changes the level the mapper hands the core.

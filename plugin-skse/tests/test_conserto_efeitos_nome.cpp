@@ -138,7 +138,7 @@ LW_TEST(EfeitosComNome_WetFollowsTheLevel)
     // the numbers say so.
     const std::string full = WetEffectText(WetLevel::Molhado, 0.5f, 1.0f, thermal);
     const std::string half = WetEffectText(WetLevel::Molhado, 0.5f, 0.5f, thermal);
-    LW_CHECK(Has(full, "25% less"));
+    LW_CHECK(Has(full, "35% less")); // D336: 0.5 ^ 1.5
     LW_CHECK(Has(half, "13% less"));
     LW_CHECK(!Has(half, "cannot warm up")); // 0.25 felt, under the 0.30 line
 }

@@ -151,7 +151,11 @@ LW_TEST(Axes_Restore_ThreeBranchesAndNothing)
 
     LW_CHECK_EQ(RestoredTotal(RestoreBranch::Persisted, -16.0f), -16.0f);
     LW_CHECK_EQ(RestoredTotal(RestoreBranch::Ambiguous, -16.0f), -16.0f);
-    LW_CHECK_EQ(RestoredTotal(RestoreBranch::NotPersisted, -16.0f), 0.0f);
+    LW_CHECK_EQ(RestoredTotal(RestoreBranch::NotPersisted, -16.0f), -16.0f); // D201: written back
+    LW_CHECK_EQ(ReappliedOnRestore(RestoreBranch::NotPersisted, -16.0f), -16.0f);
+    LW_CHECK_EQ(ReappliedOnRestore(RestoreBranch::Persisted, -16.0f), 0.0f);
+    LW_CHECK_EQ(ReappliedOnRestore(RestoreBranch::Ambiguous, -16.0f), 0.0f);
+    LW_CHECK_EQ(ReappliedOnRestore(RestoreBranch::Nothing, -16.0f), 0.0f);
     LW_CHECK_EQ(RestoredTotal(RestoreBranch::Nothing, -16.0f), 0.0f);
 }
 
@@ -176,6 +180,9 @@ LW_TEST(Axes_Restore_ConvergesWhetherOrNotTheModifierPersisted)
             ClassifyRestore(saved, engine, persisted ? ModifierPersistence::Persists : ModifierPersistence::Lost);
         LW_CHECK(branch == (persisted ? RestoreBranch::Persisted : RestoreBranch::NotPersisted));
         after.Adopt(RestoredTotal(branch, saved));
+        // D201: the load itself puts the saved modifier back.
+        engine += ReappliedOnRestore(branch, saved);
+        LW_CHECK_EQ(engine, target);
 
         // The next tick: the engine carries the target, not twice it, not 0.
         engine += after.Step(target);
@@ -221,6 +228,8 @@ LW_TEST(Axes_Restore_ThirdPartyInTheSlot_FollowsTheAxisPersistence)
         LW_CHECK(branch == (keeps ? RestoreBranch::Ambiguous : RestoreBranch::NotPersisted));
         ModifierLedger after;
         after.Adopt(RestoredTotal(branch, saved));
+        engine += ReappliedOnRestore(branch, saved); // D201
+        LW_CHECK_EQ(engine, theirs + target);
 
         // The next tick holds theirs plus our target; zeroing leaves theirs.
         engine += after.Step(target);

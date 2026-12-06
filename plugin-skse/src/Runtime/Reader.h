@@ -15,11 +15,16 @@
 
 #include "Mapper/Assemble.h"
 #include "Mapper/CellClimate.h"
+#include "Mapper/ExternalFire.h"
+#include "Mapper/ExternalTent.h"
 #include "Mapper/MapperParams.h"
 
+#include <array>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace Longwinter::Runtime
@@ -51,7 +56,24 @@ namespace Longwinter::Runtime
         // e diz o que casou com a semente.
         void LogNearby(RE::Actor* actor, const Mapper::MapperParams& params);
 
-        void ClearCaches() { _region_share_cache.clear(); }
+        // D215: where the heat sources of a cell stand (the seed's bases and
+        // the camp fire), enabled ones only - for the rescue that carries the
+        // player away from the fire.
+        std::vector<RE::NiPoint3> HeatPositionsInCell(RE::TESObjectCELL* cell) const;
+
+        // D194: kDataLoaded - the statics whose model sits under
+        // Landscape\Ice\ (floes, icebergs, frozen marsh), read from the
+        // load order, so a mod's ice counts the same.
+        void ResolveIceBases();
+        void ResolveNaturalHeat();
+        void ResolveExternalColdTents();
+
+        void ClearCaches()
+        {
+            _region_share_cache.clear();
+            _ice_cache.clear();
+            _last_external_tent = 0;
+        }
 
     private:
         Reader() = default;
@@ -59,6 +81,8 @@ namespace Longwinter::Runtime
         using Share = Mapper::RegionShare;
 
         void ReadCell(RE::Actor* actor, Mapper::CellSnapshot& out);
+        // D194: the ice placed near the actor, cached per 1024-unit square.
+        void CountFloatingIce(RE::Actor* actor, const Mapper::MapperParams& params, Mapper::CellSnapshot& out);
         Share RegionSnowShare(RE::TESObjectCELL* cell);
         void ReadClothing(RE::Actor* actor, std::vector<Mapper::ClothingPiece>& out);
         void ReadClothingOnce(RE::Actor* actor, std::vector<Mapper::ClothingPiece>& out);
@@ -67,11 +91,39 @@ namespace Longwinter::Runtime
         template <bool kOnePassClothing>
         Mapper::Harvest HarvestWith(RE::Actor* actor, const Mapper::MapperParams& params);
         void ReadHeat(RE::Actor* actor, const Mapper::MapperParams& params, std::vector<Mapper::NearbyHeat>& out,
+            std::vector<Mapper::NearbyHeat>& external_fires,
             std::vector<Mapper::NearbyShelter>& shelters, std::vector<Mapper::PlacedPiece>& camp_pieces,
-            std::vector<Mapper::ConjuredPiece>& conjured, float& campfire_distance);
+            std::vector<Mapper::ConjuredPiece>& conjured, float& campfire_distance,
+            std::optional<Mapper::GreaterCanvasHeat>& greater_canvas, bool& lesser_canvas);
+        Mapper::Shelter ReadExternalColdTent(RE::Actor* actor, bool exterior);
 
-        std::unordered_map<RE::FormID, Mapper::HeatTier> _seed;
+        struct ExternalTentBase
+        {
+            Mapper::ExternalTent tent;
+            std::string_view plugin;
+        };
+        std::unordered_map<RE::FormID, ExternalTentBase> _external_cold_tents;
+        RE::FormID _last_external_tent = 0;
+
+        struct ExternalFireType
+        {
+            Mapper::ExternalCamp camp;
+            Mapper::HeatTier tier;
+        };
+        std::unordered_map<RE::FormID, ExternalFireType> _external_fires;
+
+        struct HeatType
+        {
+            Mapper::HeatTier tier;
+            bool warms_hands;
+        };
+        std::unordered_map<RE::FormID, HeatType> _seed;
         std::unordered_map<RE::FormID, Share> _region_share_cache; // por celula exterior
+        std::array<RE::TESRegion*, 2> _volcanic_regions{};
+        RE::TESWaterForm* _volcanic_water = nullptr;
+        std::array<RE::TESObjectCELL*, 3> _hot_mines{};
+        std::unordered_set<RE::FormID> _ice_bases;                 // D194
+        std::unordered_map<std::uint64_t, int> _ice_cache;         // D194: square -> pieces
         // Fase 8: perks do CSF
         RE::BGSPerk* _perk_survival_tenacity = nullptr;
         RE::BGSPerk* _perk_survival_sealing = nullptr;

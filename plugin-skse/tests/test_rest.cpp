@@ -99,6 +99,12 @@ LW_TEST(Rest_ComfortSum_IgnoresNegativeAndNaN)
 LW_TEST(Rest_Catalog_CarriesComfort_PairShares)
 {
     for (const auto& entry : CampCatalog()) {
+        if (entry.kind == CampPieceKind::Campfire) {
+            // Fase 12 A (D239): the fire kit carries none - a lit fire gives
+            // conforto_fogueira in camp, and an unlit one nothing.
+            LW_CHECK_NEAR(entry.comfort, 0.0f, 0.0001);
+            continue;
+        }
         LW_CHECK(entry.comfort > 0.0f);
         LW_CHECK_NEAR(ToCampPiece(entry).comfort, entry.comfort, 0.0001);
         if (entry.kind != CampPieceKind::Station) {
@@ -130,11 +136,11 @@ LW_TEST(Rest_ResolveCamp_FullCamp_IsOneGameHour)
     LW_CHECK_EQ(camp.pieces, 5);
     LW_CHECK_NEAR(camp.comfort, 20.0f, 0.0001); // 9 + 2 + 3 + 2 + 1 + fogueira 3
 
-    // 20 pontos * 180 s de jogo = 3600 s de jogo = 1 hora; na escala 20,
-    // 180 s de efeito.
-    LW_CHECK_NEAR(RestCapSeconds(camp.comfort, params, 20.0f), 180.0f, 0.001);
-    // Em outra escala a hora de jogo continua uma hora de jogo.
-    LW_CHECK_NEAR(RestCapSeconds(camp.comfort, params, 10.0f) * 10.0f, 3600.0f, 0.01);
+    // D293 (Fase 16): 20 pontos * 1440 s de jogo = 28800 s de jogo = 8 horas
+    // (o Rested vanilla); na escala 20, 1440 s de efeito (era 180, uma hora).
+    LW_CHECK_NEAR(RestCapSeconds(camp.comfort, params, 20.0f), 1440.0f, 0.001);
+    // Em outra escala as 8 horas de jogo continuam 8 horas de jogo.
+    LW_CHECK_NEAR(RestCapSeconds(camp.comfort, params, 10.0f) * 10.0f, 28800.0f, 0.1);
 }
 
 LW_TEST(Rest_ResolveCamp_TentAlone_WellBelowFull)
@@ -144,7 +150,7 @@ LW_TEST(Rest_ResolveCamp_TentAlone_WellBelowFull)
     const CampComfort camp = ResolveCampComfort(placed, false, params);
     LW_CHECK(camp.in_camp);
     LW_CHECK_NEAR(camp.comfort, 4.0f, 0.0001);
-    LW_CHECK_NEAR(RestCapSeconds(camp.comfort, params, 20.0f), 36.0f, 0.001); // 12 min de jogo
+    LW_CHECK_NEAR(RestCapSeconds(camp.comfort, params, 20.0f), 288.0f, 0.001); // D293: 96 min de jogo (era 12)
 }
 
 // Sem tenda nao ha acampamento (nao-escopo 7): estacao e fogueira sozinhas
@@ -249,8 +255,8 @@ LW_TEST(Rest_Degenerate_InputsDoNotProduceNaN)
 {
     const MapperParams params;
     const float nan = std::numeric_limits<float>::quiet_NaN();
-    LW_CHECK_NEAR(RestCapSeconds(20.0f, params, 0.0f), 180.0f, 0.001); // escala 0 usa 20
-    LW_CHECK_NEAR(RestCapSeconds(20.0f, params, nan), 180.0f, 0.001);
+    LW_CHECK_NEAR(RestCapSeconds(20.0f, params, 0.0f), 1440.0f, 0.001); // escala 0 usa 20 (D293: 1440 s/ponto)
+    LW_CHECK_NEAR(RestCapSeconds(20.0f, params, nan), 1440.0f, 0.001);
     LW_CHECK_NEAR(RestCapSeconds(nan, params, 20.0f), 0.0f, 0.0001);
     LW_CHECK_NEAR(StepRest(nan, true, 36.0f, 3.0f, params), 3.0f, 0.0001);
     LW_CHECK_NEAR(StepRest(10.0f, false, 36.0f, nan, params), 10.0f, 0.0001);

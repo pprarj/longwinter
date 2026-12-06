@@ -80,6 +80,7 @@ LW_TEST(Apply_Thermometer_StageNames_EveryStage)
 LW_TEST(Apply_Thermometer_Off_DoesNotTick)
 {
     ThermometerParams off;
+    off.ligado = false; // on by default since D251
     LW_CHECK(!off.ligado);
     LW_CHECK(!ThermometerTicks(off));
     ThermometerClock clock;
@@ -151,7 +152,7 @@ LW_TEST(Apply_Thermometer_Ini_DefaultsAndBounds)
 {
     using namespace Longwinter::Mapper;
     const ThermometerParams defaults;
-    LW_CHECK(!defaults.ligado);
+    LW_CHECK(defaults.ligado); // D251: on by default
     LW_CHECK_EQ(defaults.modo, 2);
     LW_CHECK(!defaults.sempre);
     LW_CHECK_NEAR(defaults.intervalo, 5.0f, 1e-6f);

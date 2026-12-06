@@ -1,5 +1,5 @@
 Scriptname Longwinter Hidden
-{Public contract for Longwinter (D140, P5-P8). Read-only in v1.
+{Public contract for Longwinter. Read-only in v1.
 The surface only grows: minor = added
 functions, major = breaking change. Version encoding:
   major*10000 + minor*100 + patch  (0.2.12 -> 212).

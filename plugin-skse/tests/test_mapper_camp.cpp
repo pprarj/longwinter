@@ -101,7 +101,7 @@ namespace
         input.delta_seconds = 3.0f * 100000.0f;
         // As the Assemble does: inside a shelter the heat received - here,
         // the race - reaches the target unscaled.
-        input.magic_bonus = ShelterHeatOffset(HeatReceived(input, thermal), place, difficulty);
+        input.magic_bonus = ShelterHeatOffset(NonFireHeat(input), place, difficulty);
         return Tick(input, thermal);
     }
 
@@ -327,9 +327,12 @@ LW_TEST(Mapper_Shelter_Material_RainAndDrying)
         auto fRain = with(forrada, true, false);
         fRain.is_interior = false;
         LW_CHECK_NEAR(StepWetness(0.5f, 0.0f, eRain, 10.0f, params), 0.5 - 0.008 * 10, 1e-5);
-        // D160 (M3): wetting and drying are one balance - the Forrada's own
-        // drying (0.002/s) works in the rain too.
-        LW_CHECK_NEAR(StepWetness(0.5f, 0.0f, fRain, 10.0f, params), 0.5 + (0.020 - 0.002) * 10, 1e-5);
+        // D264: while the rain gets through, the Forrada's own drying (0.002/s)
+        // waits - it wets at the full 0.020/s. Off, the D160 (M3) balance.
+        LW_CHECK_NEAR(StepWetness(0.5f, 0.0f, fRain, 10.0f, params), 0.5 + 0.020 * 10, 1e-5);
+        MapperParams balance = params;
+        balance.molhando_nao_seca = false;
+        LW_CHECK_NEAR(StepWetness(0.5f, 0.0f, fRain, 10.0f, balance), 0.5 + (0.020 - 0.002) * 10, 1e-5);
     }
 
     // A Encerada seca mais rapido que a Forrada, e as duas mais que nada.
@@ -585,9 +588,10 @@ LW_TEST(Mapper_Shelter_Resolve_BestWithinOwnRadius)
     LW_CHECK(ResolveShelter({}, params).grade == G::None);
     LW_CHECK(ResolveShelter({ { { G::Basica, M::Encerada }, 1.0f * m }, { { G::Avancada, M::Forrada }, 1.5f * m } }, params).grade
              == G::Avancada);
-    LW_CHECK(ResolveShelter({ { { G::Avancada, M::Encerada }, 3.0f * m } }, params).grade == G::None);
+    // Fase 12 C (D250): the radii follow the Nordic tent (3.25 / 4.0 / 4.5 m).
+    LW_CHECK(ResolveShelter({ { { G::Avancada, M::Encerada }, 4.5f * m } }, params).grade == G::None);
     LW_CHECK(ResolveShelter({ { { G::Especial, M::Encerada }, 3.0f * m } }, params).grade == G::Especial);
-    LW_CHECK(ResolveShelter({ { { G::Especial, M::Encerada }, 3.6f * m }, { { G::Basica, M::Encerada }, 0.5f * m } }, params).grade
+    LW_CHECK(ResolveShelter({ { { G::Especial, M::Encerada }, 5.0f * m }, { { G::Basica, M::Encerada }, 0.5f * m } }, params).grade
              == G::Basica);
 
     const auto tie = ResolveShelter({ { { G::Basica, M::Encerada }, 1.5f * m }, { { G::Basica, M::Forrada }, 0.5f * m } }, params);
@@ -603,8 +607,10 @@ LW_TEST(Mapper_Camp_Bundle_BestShelter_Strike)
 {
     using G = ShelterGrade;
     using M = ShelterMaterial;
-    const CampPiece basica{ "LW_TendaBasicaEncerada", CampPieceKind::Tent, { G::Basica, M::Encerada }, false, 4.0f };
-    const CampPiece avancada{ "LW_TendaAvancadaForrada", CampPieceKind::Tent, { G::Avancada, M::Forrada }, false, 10.0f };
+    // Fase 12 C (D246): the six tents are permanent - a tent comes back
+    // because it is, and the single-use one is not.
+    const CampPiece basica{ "LW_TendaBasicaEncerada", CampPieceKind::Tent, { G::Basica, M::Encerada }, true, 4.0f };
+    const CampPiece avancada{ "LW_TendaAvancadaForrada", CampPieceKind::Tent, { G::Avancada, M::Forrada }, true, 10.0f };
     const CampPiece fogueira{ "LW_Fogueira", CampPieceKind::Campfire, { G::Especial, M::Forrada }, true, 0.0f };
     const CampPiece alquimia_perm{ "LW_AlquimiaPermanente", CampPieceKind::Station, {}, true, 8.0f };
     const CampPiece alquimia_desc{ "LW_AlquimiaDescartavel", CampPieceKind::Station, {}, false, 2.0f };
@@ -731,11 +737,11 @@ namespace
         input.ambient_temp = place.ambient_temp;
         input.wind_raw = place.wind_raw;
         input.heat_sources = { { params.calor_grande,
-            GradeValuesOf(grade, params).raio_metros + params.acampamento_fogueira_folga_metros } };
+            GradeValuesOf(grade, params).frente_metros + params.acampamento_fogueira_folga_metros } };
         input.race = race;
         input.difficulty = level;
         input.delta_seconds = 3.0f * 100000.0f;
-        input.magic_bonus = ShelterHeatOffset(HeatReceived(input, thermal), place, level);
+        input.magic_bonus = ShelterHeatOffset(NonFireHeat(input), place, level);
         return Tick(input, thermal);
     }
 }
@@ -767,14 +773,17 @@ LW_TEST(Mapper_Shelter_CampFire_ClosesTheSpecialOnEveryLevel)
             const float reference = settle(material, Difficulty::Intermediario, race).body_temp;
             for (const auto level : kLevels) {
                 const auto out = settle(material, level, race);
-                LW_CHECK(out.body_temp > -25.0f);
-                LW_CHECK(out.stage == Stage::Fresco);
+                // Fase 12 C (D250): the fire sits at the front of the big
+                // Nordic canvas, 4.75 m away, and the coldest pairing ends
+                // at the top of ComFrio - still no damage.
+                LW_CHECK(out.body_temp > -26.0f);
+                LW_CHECK(static_cast<int>(out.stage) > static_cast<int>(Stage::Congelando));
                 LW_CHECK_NEAR(out.body_temp, reference, 1e-3);
             }
         }
     }
     for (const auto level : kLevels) {
-        LW_CHECK_NEAR(settle(ShelterMaterial::Encerada, level, PlayableRace::Redguard).body_temp, -24.01, 0.01);
+        LW_CHECK_NEAR(settle(ShelterMaterial::Encerada, level, PlayableRace::Redguard).body_temp, -25.29, 0.01);
     }
 }
 
@@ -793,7 +802,8 @@ LW_TEST(Mapper_Shelter_CampFire_StopsTheDamageInTheAdvanced)
     }
     for (const auto level : kLevels) {
         const auto coldest = NakedByCampFire(ShelterGrade::Avancada, ShelterMaterial::Encerada, level, PlayableRace::Redguard);
-        LW_CHECK_NEAR(coldest.body_temp, -35.76, 0.01);
+        // Fase 12 C (D250): the fire at 4.25 m, not 3.
+        LW_CHECK_NEAR(coldest.body_temp, -45.58, 0.01);
         LW_CHECK(coldest.stage == Stage::ComFrio);
     }
 }
@@ -804,11 +814,12 @@ LW_TEST(Mapper_Shelter_CampFire_BasicClosesOnlyOnBasico)
         return NakedByCampFire(ShelterGrade::Basica, ShelterMaterial::Encerada, level, PlayableRace::Redguard);
     };
     const auto basico = at(Difficulty::Basico);
-    LW_CHECK_NEAR(basico.body_temp, -41.05, 0.01);
+    // Fase 12 C (D250): the fire at 3.5 m, not 3.
+    LW_CHECK_NEAR(basico.body_temp, -45.58, 0.01);
     LW_CHECK(basico.stage == Stage::ComFrio);
     for (const auto level : { Difficulty::Intermediario, Difficulty::Realista }) {
         const auto out = at(level);
-        LW_CHECK_NEAR(out.body_temp, -55.76, 0.01);
+        LW_CHECK_NEAR(out.body_temp, -60.30, 0.01);
         LW_CHECK(out.stage == Stage::Congelando);
     }
 }
@@ -832,7 +843,8 @@ LW_TEST(Mapper_Assemble_ShelterHeat_SameOnEveryLevel)
         CellTemperatureState cells;
         const auto a = Assemble(harvest, {}, cells, 3.0f, mapper, thermal);
         LW_CHECK(a.sheltered.sheltered);
-        const float heat = SumHeatSources(a.input.heat_sources, thermal) + GetRacialThermalBonus(PlayableRace::Redguard);
+        // D212: the fire is never scaled, so the offset undoes only the rest.
+        const float heat = GetRacialThermalBonus(PlayableRace::Redguard);
         const float sev = GetDifficultyMultipliers(a.input.difficulty).severidade_ambiente;
         LW_CHECK_NEAR(a.shelter_heat_offset, heat * (1.0f / sev - 1.0f), 1e-4);
         LW_CHECK_NEAR(a.input.magic_bonus, a.shelter_heat_offset, 1e-6);
@@ -889,14 +901,14 @@ namespace
         input.ambient_temp = place.ambient_temp;
         input.wind_raw = place.wind_raw;
         input.heat_sources = { { params.calor_grande,
-            GradeValuesOf(grade, params).raio_metros + params.acampamento_fogueira_folga_metros } };
+            GradeValuesOf(grade, params).frente_metros + params.acampamento_fogueira_folga_metros } };
         input.clothing_insulation = clothing.insulation;
         input.clothing_sealing = clothing.sealing;
         input.clothing_volume = clothing.volume;
         input.race = race;
         input.difficulty = level;
         input.delta_seconds = 3.0f * 100000.0f;
-        input.magic_bonus = ShelterHeatOffset(HeatReceived(input, thermal), place, level);
+        input.magic_bonus = ShelterHeatOffset(NonFireHeat(input), place, level);
         return Tick(input, thermal);
     }
 }
@@ -953,13 +965,16 @@ LW_TEST(Mapper_Shelter_CampFire_MildDay_DressedNeverOverheats)
     // at the 0.00 a tent gives without a fire.
     const auto pinned = DressedByCampFire(mild, winter, ShelterGrade::Basica, ShelterMaterial::Forrada,
         Difficulty::Basico, PlayableRace::Nord, defaults.calor_retido_maximo);
-    LW_CHECK_NEAR(pinned.body_temp, 37.59, 0.01);
+    // Fase 12 C (D250): the fire at 3.5 m, not 3.
+    LW_CHECK_NEAR(pinned.body_temp, 31.93, 0.01);
     LW_CHECK(pinned.stage == Stage::Quente);
 
     // Positive control, so this test cannot pass empty: the same case with a
-    // retention maximum of 1.5 does overheat.
+    // retention maximum of 2.0 does overheat (1.5 until Fase 12 C, D250:
+    // the fire moved back with the canvas). D339 moved the half point from
+    // 64 to 128: 3.0 is the same trapped share at 64 as 2.0 was.
     const auto overheated = DressedByCampFire(mild, winter, ShelterGrade::Basica, ShelterMaterial::Forrada,
-        Difficulty::Basico, PlayableRace::Nord, 1.5f);
-    LW_CHECK_NEAR(overheated.body_temp, 52.63, 0.01);
+        Difficulty::Basico, PlayableRace::Nord, 3.0f);
+    LW_CHECK_NEAR(overheated.body_temp, 51.09, 0.01);
     LW_CHECK(overheated.stage == Stage::Superaquecido);
 }

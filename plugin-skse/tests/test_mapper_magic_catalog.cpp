@@ -51,7 +51,10 @@ namespace
 // the two shelters. A generator that drops or doubles a row fails here.
 LW_TEST(Mapper_MagicCatalog_Shape)
 {
-    LW_CHECK_EQ(MagicCatalog().size(), static_cast<std::size_t>(12));
+    // Fase 16 (D286, D287): Rainward and Steam Dry, one each.
+    LW_CHECK_EQ(MagicCatalog().size(), static_cast<std::size_t>(14));
+    LW_CHECK_EQ(Count(MagicLine::Ward, MagicTier::Aprendiz), 1);
+    LW_CHECK_EQ(Count(MagicLine::Dry, MagicTier::Novato), 1);
     for (MagicLine line : { MagicLine::Skin, MagicLine::Wind, MagicLine::Soothe }) {
         for (MagicTier tier : { MagicTier::Novato, MagicTier::Aprendiz, MagicTier::Adepto }) {
             LW_CHECK_EQ(Count(line, tier), 1);

@@ -32,9 +32,21 @@ namespace Longwinter::Runtime::StageEffect
     {
         Frostbite,
         Wet,
-        Debt
+        Debt,
+        // D257: one per frostbitten part, in Apply::BodyPart order.
+        FrostHead,
+        FrostBody,
+        FrostHands,
+        FrostFeet,
+        // D341: the cold damage while the stage deals it.
+        ColdDamage
     };
-    inline constexpr std::size_t kConditionCount = 3;
+    inline constexpr std::size_t kConditionCount = 8;
+
+    // D340 (sonda): on every Magic menu open, log each active effect the
+    // player carries - ours and the others - so a round says whether ours were
+    // live while the menu showed. Registered at kDataLoaded.
+    void RegisterMenuProbe();
 
     // Carry each condition's ability whose text is not empty, with that
     // text, and drop the rest. Idempotent, like Show.

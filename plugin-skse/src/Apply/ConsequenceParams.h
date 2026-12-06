@@ -12,6 +12,8 @@
 // igual no nivel 1 e no nivel 60; tempo em segundos reais, o mesmo relogio
 // do tique.
 
+#include <string>
+
 namespace Longwinter::Apply
 {
     struct ConsequenceParams
@@ -96,22 +98,30 @@ namespace Longwinter::Apply
         // protege contra roupa modada absurda levar a velocidade a zero.
         float volume_teto = 0.5f;
 
-        // --- D133 - Lentidao por estagio (frio e calor) ---
+        // --- D204 (over D133/D163) - Lentidao em rampa (frio e calor) ---
 
-        // Fracao removida da velocidade em cada estagio profundo, em
-        // [0,1]. Composicao com o volume e multiplicativa no eixo Speed:
-        // (1 - volume) * (1 - termico). Valores defensaveis, parametro.
-        float lentidao_congelando = 0.15f;
-        float lentidao_hipotermia = 0.30f;
-        float lentidao_superaquecido = 0.15f;
-        float lentidao_exaustao = 0.30f;
-        // D163: the last stage of each side has its own slowness, never less
-        // than the stage before it (Hipotermia, Exaustao). 0.75: the engine
-        // runs at 370 and walks at 80 units/s (MOVT NPC_Default_MT and
-        // NPC_1HM_MT, read 2026-11-04); a run at (1 - 0.75) * 370 = 92.5 is
-        // 1.16 walks, "running is close to walking". SpeedMult scales both.
-        float lentidao_morte = 0.75f;
-        float lentidao_desmaio = 0.75f;
+        // The slowness grows with the body temperature, without a step:
+        // 0 at `inicio` (the entry of Congelando / Superaquecido, |body| 50),
+        // `maximo` at `pleno` (the entry of Morte / Desmaio, |body| 90) and
+        // held past it. Composition with the bulk is multiplicative on the
+        // Speed axis: (1 - volume) * (1 - termico).
+        // 0.79: NPC_Default_MT runs at 370 and walks at 80.1 units/s (MOVT,
+        // Skyrim.esm, read 2026-11-17); a run is no faster than a walk when
+        // (1 - s) * 370 <= 80.1, s >= 0.7835. At 0.79 a run is 77.7 u/s.
+        // SpeedMult scales walk and run alike.
+        float lentidao_frio_inicio = 50.0f;
+        float lentidao_frio_pleno = 90.0f;
+        float lentidao_frio_maximo = 0.79f;
+        float lentidao_calor_inicio = 50.0f;
+        float lentidao_calor_pleno = 90.0f;
+        float lentidao_calor_maximo = 0.79f;
+
+        // --- D205 - A luta suspende as penalidades ---
+
+        // On, while the player is in combat the thermal slowness and the
+        // magicka and stamina regeneration penalties are taken off, and a
+        // faint waits for the fight to end. The body temperature still moves.
+        bool combate_suspende = true;
 
         // --- Calor letal no Realista ---
 
@@ -254,7 +264,115 @@ namespace Longwinter::Apply
         float resgate_umidade_agua = 0.5f;
         // After waking, no new faint for this long - on top of the faint
         // interval. What keeps a wet A in the last stage from a faint loop.
-        float resgate_intervalo_apos_acordar_segundos = 180.0f;
+        // D232: 180 -> 60. A minute covers getting up and reaching shelter;
+        // 180 s held Morte for minutes while held menus paused the count.
+        float resgate_intervalo_apos_acordar_segundos = 60.0f;
+        // D309: in the water the hold after waking drops to this - 0 = none.
+        // Freezing water is the place that kills; a grace there only delays it.
+        float resgate_intervalo_apos_acordar_agua_segundos = 0.0f;
+        // D315: the animated cold fall (the clip on OAR, the player only, third
+        // person). Off, or no ACK from the OAR in resgate_queda_ack_espera, the
+        // ragdoll fall. The times are the package's (MAPA-AUDIO): from the ACK,
+        // the knees, the body, a sound dropped past resgate_queda_som_atraso of
+        // lateness, and the black just after the body is down.
+        bool resgate_queda_animada = true;
+        float resgate_queda_ack_espera = 2.0f;
+        float resgate_queda_som_joelhos = 2.35f;
+        float resgate_queda_volume_joelhos = 0.25f;
+        float resgate_queda_som_corpo = 4.08f;
+        float resgate_queda_volume_corpo = 0.80f;
+        float resgate_queda_som_atraso = 0.45f;
+        float resgate_queda_escuro = 5.0f;
+        // D234: waking in water - how far the dry point is searched.
+        float resgate_seco_alcance_m = 150.0f;
+        // D185: the places a rescue never takes the player to while they are
+        // closed to them - "Place>Key" pairs, comma separated, each a
+        // "Plugin|FormID": the place a location or a location keyword, the key
+        // a faction the player must be in, a quest with "@stage" the quest
+        // must have reached, or a race the player is; a place with no key is
+        // closed unless another entry opens it (D185, D193). A closed
+        // settlement is skipped and the next nearest serves. Default: the
+        // College of Winterhold (its faction), the two Dark Brotherhood
+        // sanctuaries (the Brotherhood's faction), the Orc strongholds (the
+        // Orc friendship faction, or an Orc player) and the homesteads (the
+        // three Hearthfire plots once bought; any other homestead stays
+        // closed). Empty: none.
+        std::string resgate_lugares_fechados = "Skyrim.esm|076F3A>Skyrim.esm|01F259, Skyrim.esm|019429>Skyrim.esm|01BDB3, Skyrim.esm|03444E>Skyrim.esm|01BDB3, Skyrim.esm|0130E9>Skyrim.esm|024029, Skyrim.esm|0130E9>Skyrim.esm|013747, Skyrim.esm|0130E9>Skyrim.esm|0A82B9, HearthFires.esm|004D57, HearthFires.esm|00308A>HearthFires.esm|00305E@100, HearthFires.esm|005209>HearthFires.esm|00BE09@100, HearthFires.esm|00520A>HearthFires.esm|010BEE@100";
+
+        // D210: the rescue that varies. The settlement is drawn among the
+        // nearest open ones - the nearest always, then the others within
+        // resgate_sorteio_raio_m of the player, at most resgate_sorteio_quantos
+        // in all - each weighted 1 / (1 + distance / resgate_sorteio_escala_m),
+        // so the near one is likelier and never certain. Inside it the
+        // interior is drawn among the habitable ones (a location keyword in
+        // resgate_interiores, none in resgate_interiores_fora), the inn
+        // weighing resgate_peso_estalagem and the others 1. The chance of the
+        // rescue still reads the nearest (fAldeiaAlcance): only the place varies.
+        // D216: 1500 (was 3000), and only settlements of the hold the
+        // player fell in enter the draw.
+        float resgate_sorteio_raio_m = 1500.0f;
+        int resgate_sorteio_quantos = 3;
+        float resgate_sorteio_escala_m = 1000.0f;
+        float resgate_peso_estalagem = 2.0f;
+        // Conserto rodada 10 C (D347): the order of preference inside a
+        // settlement - inn 2, temple 1.5, any other house 1 - and the seat of
+        // the Jarl out: every Jarl's hall carries LocTypeCastle (read in the
+        // houseCARL, 2026-11-27), and Winterhold's longhouse also LocTypeHouse.
+        float resgate_peso_templo = 1.5f;
+        std::string resgate_interiores = "LocTypeInn, LocTypeHouse, LocTypeTemple";
+        std::string resgate_interiores_fora = "LocTypePlayerHouse, LocTypeCemetery, LocTypeJail, LocTypeDungeon, LocTypeCastle";
+
+        // D256: what each cold stage takes besides the slowness, the damage
+        // and the magicka and stamina regeneration above: the health
+        // regeneration in Cold (from Freezing on D233 already takes all of
+        // it), and skill points - combat (One-Handed, Two-Handed, Archery,
+        // Block) and magic (the five schools) share one value, lockpicking
+        // and pickpocket another, sneak and speech a third, from
+        // Hypothermia on. Scaled by the level's multiplier, never held back
+        // in a fight (D205 holds back movement and regeneration only), and
+        // never taking a skill below zero. Origin: the hypothermia levels of
+        // Frostfall (mechanism only), its Cold, Very cold, Freezing and
+        // Freezing to death read as ComFrio, Congelando, Hipotermia, Morte.
+        float regen_vida_comfrio = 0.10f;
+        float pericia_combate_congelando = 10.0f;
+        float pericia_combate_hipotermia = 30.0f;
+        float pericia_combate_morte = 60.0f;
+        float pericia_ladino_congelando = 30.0f;
+        float pericia_ladino_hipotermia = 60.0f;
+        float pericia_ladino_morte = 100.0f;
+        float pericia_furtividade_fala_hipotermia = 30.0f;
+        float pericia_furtividade_fala_morte = 60.0f;
+
+        // D257: frostbite by body part. A draw every ulceracao_intervalo_segundos
+        // while the body is at least ulceracao_limiar cold (70: the entry of
+        // Hypothermia), one roll per bare part at ulceracao_chance; a part
+        // climbs a grade per hit up to ulceracao_teto. A cold faint draws
+        // once more, at ulceracao_chance_resgate. Warmer than
+        // ulceracao_cura_limiar (25: out of Cold), a part heals one grade per
+        // ulceracao_cura_segundos; a bed, a shrine or a cure disease potion
+        // (D083) heals it all. The penalties are per grade.
+        bool ulceracao_ligada = true;
+        float ulceracao_limiar = 70.0f;
+        float ulceracao_intervalo_segundos = 60.0f;
+        float ulceracao_chance = 0.10f;
+        int ulceracao_teto = 3;
+        float ulceracao_chance_resgate = 0.50f;
+        float ulceracao_cura_segundos = 300.0f;
+        float ulceracao_cura_limiar = 25.0f;
+        float ulceracao_corpo_regen = 0.15f;
+        float ulceracao_cabeca_fala = 10.0f;
+        float ulceracao_cabeca_magia = 10.0f;
+        float ulceracao_maos_armas = 10.0f;
+        float ulceracao_maos_ladino = 20.0f;
+        float ulceracao_maos_arco = 0.05f;
+        float ulceracao_maos_conjuracao = 0.15f;
+        float ulceracao_pes_velocidade = 0.10f;
+        float ulceracao_pes_furtividade = 10.0f;
+
+        // D260: a faint in first person darkens the screen to black over
+        // resgate_blackout_segundos instead of the fall the camera cannot see.
+        bool resgate_blackout_primeira_pessoa = true;
+        float resgate_blackout_segundos = 3.0f;
 
         bool operator==(const ConsequenceParams&) const = default;
     };

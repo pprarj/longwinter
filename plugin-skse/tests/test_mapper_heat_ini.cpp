@@ -119,7 +119,8 @@ LW_TEST(Mapper_Heat_TavernHearth_NakedNeverOverheats)
     nord.difficulty = Difficulty::Realista;
     nord.delta_seconds = 3.0f * 100000.0f;
     const auto warmest = Tick(nord, thermal);
-    LW_CHECK_NEAR(warmest.body_temp, 46.34, 0.01);
+    // D212: the fire is no longer scaled - race 3 * 1.4 + fire 30.10.
+    LW_CHECK_NEAR(warmest.body_temp, 34.30, 0.01);
     LW_CHECK(warmest.stage == Stage::Quente);
 }
 

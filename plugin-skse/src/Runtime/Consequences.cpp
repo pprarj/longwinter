@@ -1,9 +1,14 @@
 #include "Runtime/Consequences.h"
+#include "Apply/Intro.h"
+#include "Runtime/Intro.h"
 
 #include "Apply/ActorAxes.h"
+#include "Apply/Frostbite.h"
 #include "Apply/ModifierLedger.h"
 #include "Apply/StageEffect.h"
+#include "Mapper/Assemble.h"
 #include "Mapper/Body.h"
+#include "Mapper/Dump.h"
 #include "Runtime/Config.h"
 #include "Runtime/Rescue.h"
 #include "Runtime/StageEffect.h"
@@ -13,6 +18,7 @@
 #include <atomic>
 #include <cmath>
 #include <format>
+#include <random>
 
 namespace Longwinter::Runtime::Consequences
 {
@@ -51,6 +57,32 @@ namespace Longwinter::Runtime::Consequences
                 return RE::ActorValue::kBowSpeedBonus;
             case Axis::HealRate:
                 return RE::ActorValue::kHealRateMult;
+            case Axis::OneHanded:
+                return RE::ActorValue::kOneHanded;
+            case Axis::TwoHanded:
+                return RE::ActorValue::kTwoHanded;
+            case Axis::Archery:
+                return RE::ActorValue::kArchery;
+            case Axis::Block:
+                return RE::ActorValue::kBlock;
+            case Axis::Alteration:
+                return RE::ActorValue::kAlteration;
+            case Axis::Conjuration:
+                return RE::ActorValue::kConjuration;
+            case Axis::Destruction:
+                return RE::ActorValue::kDestruction;
+            case Axis::Illusion:
+                return RE::ActorValue::kIllusion;
+            case Axis::Restoration:
+                return RE::ActorValue::kRestoration;
+            case Axis::Lockpicking:
+                return RE::ActorValue::kLockpicking;
+            case Axis::Pickpocket:
+                return RE::ActorValue::kPickpocket;
+            case Axis::Sneak:
+                return RE::ActorValue::kSneak;
+            case Axis::Speech:
+                return RE::ActorValue::kSpeech;
             default:
                 return RE::ActorValue::kNone;
             }
@@ -65,6 +97,27 @@ namespace Longwinter::Runtime::Consequences
             LW_GLOB_LEDGER_WEAPON_LEFT,
             LW_GLOB_LEDGER_BOW,
             LW_GLOB_LEDGER_HEAL_RATE,
+            LW_GLOB_LEDGER_ONE_HANDED,
+            LW_GLOB_LEDGER_TWO_HANDED,
+            LW_GLOB_LEDGER_ARCHERY,
+            LW_GLOB_LEDGER_BLOCK,
+            LW_GLOB_LEDGER_ALTERATION,
+            LW_GLOB_LEDGER_CONJURATION,
+            LW_GLOB_LEDGER_DESTRUCTION,
+            LW_GLOB_LEDGER_ILLUSION,
+            LW_GLOB_LEDGER_RESTORATION,
+            LW_GLOB_LEDGER_LOCKPICKING,
+            LW_GLOB_LEDGER_PICKPOCKET,
+            LW_GLOB_LEDGER_SNEAK,
+            LW_GLOB_LEDGER_SPEECH,
+        };
+
+        // D257: each part's grade and heal clock, in Apply::BodyPart order.
+        constexpr std::array<std::uint32_t, Apply::kBodyPartCount> kFrostGradeGlobals = {
+            LW_GLOB_FROST_GRADE_HEAD, LW_GLOB_FROST_GRADE_BODY, LW_GLOB_FROST_GRADE_HANDS, LW_GLOB_FROST_GRADE_FEET
+        };
+        constexpr std::array<std::uint32_t, Apply::kBodyPartCount> kFrostHealGlobals = {
+            LW_GLOB_FROST_HEAL_HEAD, LW_GLOB_FROST_HEAL_BODY, LW_GLOB_FROST_HEAL_HANDS, LW_GLOB_FROST_HEAL_FEET
         };
 
         struct State
@@ -75,15 +128,32 @@ namespace Longwinter::Runtime::Consequences
             RE::TESGlobal* debt = nullptr;
             RE::TESGlobal* frostbite = nullptr;
             RE::TESGlobal* refresh_global = nullptr;
+            // D183: the thermal state in the save. Its own readiness: an old
+            // plugin without these records keeps the consequences working.
+            RE::TESGlobal* body = nullptr;
+            RE::TESGlobal* wetness = nullptr;
+            RE::TESGlobal* rain = nullptr;
+            RE::TESGlobal* water = nullptr; // D337: optional, an older plugin has none
+            Apply::DamageWarningState damage_warning; // D341
+            bool thermal_ready = false;
             std::array<RE::TESGlobal*, kAxisCount> ledger_global{};
 
             std::array<Apply::ModifierLedger, kAxisCount> ledgers;
             Apply::ModifierLedger refresh; // the carry weight nudge that refreshes speed
             bool refresh_high = false;
+            bool combat_suspended = false; // D205: last logged state of the fight hold
             Apply::ConsequenceState consequence;
 
             // Written by the event sinks, taken by the tick.
             std::atomic<int> pending_cure = static_cast<int>(Apply::FrostbiteCure::Nenhuma);
+
+            // D257: frostbite by body part, and the globals that carry it.
+            std::array<RE::TESGlobal*, Apply::kBodyPartCount> frost_grade{};
+            std::array<RE::TESGlobal*, Apply::kBodyPartCount> frost_heal{};
+            bool frost_ready = false;
+            Apply::FrostbiteState frost;
+            std::mt19937 rng{ std::random_device{}() };
+            std::string last_debuff; // D256: the DEBUFF line is written when it changes
         };
 
         State& S()
@@ -143,8 +213,38 @@ namespace Longwinter::Runtime::Consequences
                 owner->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, av, delta);
             }
         }
+        // D203: an Actor* converts to ActorValueOwner* by the compile-time
+        // base offset, which is not where the base lives on 1.6.629+ (the
+        // accessor picks 0xB0 or 0xB8 at run time). Passing an actor here is
+        // a compile error: go through AsActorValueOwner().
+        void Mod(RE::Actor*, RE::ActorValue, float) = delete;
 
         // Every ledger's total to its global: what a save made now must carry.
+        void PersistFrost()
+        {
+            auto& s = S();
+            if (!s.frost_ready) {
+                return;
+            }
+            for (std::size_t i = 0; i < Apply::kBodyPartCount; ++i) {
+                SetGlobal(s.frost_grade[i], static_cast<float>(s.frost.grade[i]));
+                SetGlobal(s.frost_heal[i], s.frost.heal_left[i]);
+            }
+        }
+
+        // D257: one FROST line per event.
+        void LogFrost(const Apply::FrostEvent& e, const char* cure)
+        {
+            spdlog::info("FROST part={} kind={} grade={}->{} roll={:.3f} chance={:.3f} cure={}", Apply::ToString(e.part),
+                Apply::ToString(e.kind), e.before, e.after, e.roll, e.chance, cure);
+        }
+
+        float Roll()
+        {
+            std::uniform_real_distribution<float> u(0.0f, 1.0f);
+            return u(S().rng);
+        }
+
         void PersistLedgers()
         {
             auto& s = S();
@@ -165,6 +265,7 @@ namespace Longwinter::Runtime::Consequences
             SetGlobal(s.cast_offset, 0.0f);
             PersistLedgers();
         }
+        void ZeroAll(RE::Actor*) = delete; // D203
 
         bool HasCureDiseaseEffect(RE::MagicItem* item)
         {
@@ -317,7 +418,10 @@ namespace Longwinter::Runtime::Consequences
             // game runs its own death.
             const float health = owner->GetActorValue(RE::ActorValue::kHealth);
             const float max = player->GetActorValueMax(RE::ActorValue::kHealth);
-            owner->DamageActorValue(RE::ActorValue::kHealth, health + max + 1.0f);
+            // D219: health can sit below zero (a drain past an outside drop of
+            // the maximum); health + max + 1 then went NEGATIVE and the damage
+            // healed instead of killing. Never less than max + 1.
+            owner->DamageActorValue(RE::ActorValue::kHealth, Apply::KillDamage(health, max));
             spdlog::info("KILL reason={} health_before={:.2f} max={:.2f} dead_after={:d}", why, health, max, player->IsDead());
         }
 
@@ -342,7 +446,7 @@ namespace Longwinter::Runtime::Consequences
     {
         auto& s = S();
         const float hold = std::isfinite(seconds) ? (std::max)(0.0f, seconds) : 0.0f;
-        s.consequence.faint_cooldown = (std::max)(s.consequence.faint_cooldown, hold);
+        s.consequence.wake_hold = (std::max)(s.consequence.wake_hold, hold);
     }
 
     void Initialize()
@@ -368,6 +472,21 @@ namespace Longwinter::Runtime::Consequences
             all = all && s.ledger_global[i];
         }
         s.ready = all;
+        s.body = global(LW_GLOB_STATE_BODY_TEMP);
+        s.wetness = global(LW_GLOB_STATE_WETNESS);
+        s.rain = global(LW_GLOB_STATE_RAIN_SECONDS);
+        s.water = global(LW_GLOB_STATE_WATER_SHARE);
+        s.thermal_ready = s.body && s.wetness && s.rain;
+        s.frost_ready = true;
+        for (std::size_t i = 0; i < Apply::kBodyPartCount; ++i) {
+            s.frost_grade[i] = global(kFrostGradeGlobals[i]);
+            s.frost_heal[i] = global(kFrostHealGlobals[i]);
+            s.frost_ready = s.frost_ready && s.frost_grade[i] && s.frost_heal[i];
+        }
+        spdlog::info("Consequences: frostbite globals {} (grade head={:08X}).", s.frost_ready ? "ready" : "MISSING - frostbite not saved",
+            s.frost_grade[0] ? s.frost_grade[0]->GetFormID() : 0);
+        spdlog::info("Consequences: thermal state body={:08X} wetness={:08X} rain={:08X} - {}.", s.body ? s.body->GetFormID() : 0,
+            s.wetness ? s.wetness->GetFormID() : 0, s.rain ? s.rain->GetFormID() : 0, s.thermal_ready ? "ready" : "NOT SAVED");
         spdlog::info("Consequences: cast_mult={:08X} cast_offset={:08X} debt={:08X} frostbite={:08X} - {}.",
             s.cast_mult ? s.cast_mult->GetFormID() : 0, s.cast_offset ? s.cast_offset->GetFormID() : 0,
             s.debt ? s.debt->GetFormID() : 0, s.frostbite ? s.frostbite->GetFormID() : 0, s.ready ? "ready" : "DISABLED");
@@ -384,7 +503,51 @@ namespace Longwinter::Runtime::Consequences
         auto& s = S();
         Restored out;
         s.consequence = {};
+        s.damage_warning = {};
         s.pending_cure = static_cast<int>(Apply::FrostbiteCure::Nenhuma);
+        // D183: the thermal state first - it does not depend on the ledgers.
+        if (s.thermal_ready) {
+            if (new_game) {
+                SetGlobal(s.body, 0.0f);
+                SetGlobal(s.wetness, 0.0f);
+                SetGlobal(s.rain, 0.0f);
+                if (s.water) {
+                    SetGlobal(s.water, 0.0f);
+                }
+            }
+            const auto& mapper = Config::Get().Mapper();
+            const Mapper::RestoredThermal thermal = Mapper::RestoreThermal(s.body->value, s.wetness->value, s.rain->value,
+                mapper.chuva_amena_minutos * 60.0f, s.water ? s.water->value : 0.0f);
+            out.body_temp = thermal.body_temp;
+            out.wetness = thermal.wetness;
+            out.rain_seconds = thermal.rain_seconds;
+            out.water_share = thermal.water_share;
+            spdlog::info("PERSIST water_share={:.3f} global={:08X}", out.water_share, s.water ? s.water->GetFormID() : 0u);
+            spdlog::info("PERSIST thermal new_game={:d} saved_body={:.3f} saved_wetness={:.3f} saved_rain={:.1f} -> body={:.3f} wetness={:.3f} rain={:.1f}",
+                new_game, s.body->value, s.wetness->value, s.rain->value, out.body_temp, out.wetness, out.rain_seconds);
+        } else {
+            spdlog::warn("PERSIST thermal not restored: the plugin has no thermal globals.");
+        }
+        // D257: frostbite by body part, from its globals (zero on a new game).
+        if (s.frost_ready) {
+            std::array<float, Apply::kBodyPartCount> grades{};
+            std::array<float, Apply::kBodyPartCount> heal{};
+            for (std::size_t i = 0; i < Apply::kBodyPartCount; ++i) {
+                if (new_game) {
+                    SetGlobal(s.frost_grade[i], 0.0f);
+                    SetGlobal(s.frost_heal[i], 0.0f);
+                }
+                grades[i] = s.frost_grade[i]->value;
+                heal[i] = s.frost_heal[i]->value;
+            }
+            s.frost = Apply::RestoreFrostbite(grades, heal, Config::Get().Consequences());
+            spdlog::info("FROST restore new_game={:d} grades={},{},{},{} heal={:.0f},{:.0f},{:.0f},{:.0f}", new_game, s.frost.grade[0],
+                s.frost.grade[1], s.frost.grade[2], s.frost.grade[3], s.frost.heal_left[0], s.frost.heal_left[1], s.frost.heal_left[2],
+                s.frost.heal_left[3]);
+        } else {
+            s.frost = {};
+        }
+        s.last_debuff.clear();
         if (!s.ready) {
             return out;
         }
@@ -410,15 +573,25 @@ namespace Longwinter::Runtime::Consequences
 
         // Each ledger against the modifier the actor carries in the same
         // slot. Only the reading that contradicts the saved state is a warning.
-        const auto restore = [player](Apply::ModifierLedger& ledger, RE::TESGlobal* global, RE::ActorValue av, const char* name,
-                                 Apply::ModifierPersistence persistence) {
+        bool speed_reapplied = false;
+        // D203: the run-time base, never the implicit conversion.
+        RE::ActorValueOwner* const owner = player->AsActorValueOwner();
+        const auto restore = [player, owner, &speed_reapplied](Apply::ModifierLedger& ledger, RE::TESGlobal* global, RE::ActorValue av,
+                                 const char* name, Apply::ModifierPersistence persistence) {
             const float saved = global->value;
             const float read = player->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kTemporary, av);
             const Apply::RestoreBranch branch = Apply::ClassifyRestore(saved, read, persistence);
             ledger.Adopt(Apply::RestoredTotal(branch, saved));
+            // D201: the actor lost ours - write the saved total back now.
+            const float reapplied = Apply::ReappliedOnRestore(branch, saved);
+            Mod(owner, av, reapplied);
+            if (av == RE::ActorValue::kSpeedMult && reapplied != 0.0f) {
+                speed_reapplied = true;
+            }
             if (branch == Apply::RestoreBranch::NotPersisted) {
-                spdlog::warn("LEDGER restore axis={} saved={:.4f} read={:.4f} branch={} persistence={} - the actor lost the modifier the save recorded.",
-                    name, saved, read, Apply::ToString(branch), Apply::ToString(persistence));
+                const float after = player->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kTemporary, av);
+                spdlog::warn("LEDGER restore axis={} saved={:.4f} read={:.4f} branch={} persistence={} reapplied={:.4f} after={:.4f} - the actor lost the modifier the save recorded; written back.",
+                    name, saved, read, Apply::ToString(branch), Apply::ToString(persistence), reapplied, after);
             } else {
                 spdlog::info("LEDGER restore axis={} saved={:.4f} read={:.4f} branch={} persistence={}", name, saved, read,
                     Apply::ToString(branch), Apply::ToString(persistence));
@@ -432,6 +605,16 @@ namespace Longwinter::Runtime::Consequences
         // with them: the save keeps it.
         restore(s.refresh, s.refresh_global, RE::ActorValue::kCarryWeight, "speed_refresh", Apply::ModifierPersistence::Persists);
         s.refresh_high = s.refresh.Applied() != 0.0f;
+        // D201: the engine recomputes movement speed only when carried
+        // weight changes - a speed written back flips the nudge, as a tick does.
+        const auto& cparams = Config::Get().Consequences();
+        if (speed_reapplied && cparams.refrescar_velocidade) {
+            s.refresh_high = !s.refresh_high;
+            const float nudge = std::isfinite(cparams.refresco_carga) ? cparams.refresco_carga : 0.0f;
+            Mod(owner, RE::ActorValue::kCarryWeight, s.refresh.Step(s.refresh_high ? nudge : 0.0f));
+            spdlog::info("LEDGER restore speed refresh high={:d}", s.refresh_high);
+        }
+        PersistLedgers();
 
         const float debt = s.debt->value;
         out.exposure_debt = std::isfinite(debt) && debt > 0.0f ? debt : 0.0f;
@@ -439,6 +622,20 @@ namespace Longwinter::Runtime::Consequences
         spdlog::info("PERSIST restore debt={:.3f} frostbite={:d}", out.exposure_debt, out.frostbite_marker);
         RegisterCastTime();
         return out;
+    }
+
+    void PersistThermal(float body_temp, float wetness, float rain_seconds, float water_share)
+    {
+        auto& s = S();
+        if (!s.thermal_ready) {
+            return;
+        }
+        SetGlobal(s.body, body_temp);
+        SetGlobal(s.wetness, wetness);
+        SetGlobal(s.rain, rain_seconds);
+        if (s.water) {
+            SetGlobal(s.water, water_share);
+        }
     }
 
     Engine::Thermal::ThermalParams TickParams(const Engine::Thermal::ThermalParams& params, float prev_body_temp, float prev_debt)
@@ -453,17 +650,26 @@ namespace Longwinter::Runtime::Consequences
     Apply::FrostbiteCure TakeCure(bool slept)
     {
         const auto queued = static_cast<Apply::FrostbiteCure>(S().pending_cure.exchange(static_cast<int>(Apply::FrostbiteCure::Nenhuma)));
+        Apply::FrostbiteCure cure = queued;
         if (slept) {
             spdlog::info("CURE trigger=sleep");
-            return Apply::FrostbiteCure::Cama;
+            cure = Apply::FrostbiteCure::Cama;
         }
-        return queued;
+        // D257: the three cures of D083 heal every frostbitten part too.
+        if (cure != Apply::FrostbiteCure::Nenhuma) {
+            for (const auto& e : Apply::CureFrostbite(S().frost, cure)) {
+                LogFrost(e, ToString(cure));
+            }
+            PersistFrost();
+        }
+        return cure;
     }
 
     std::string Apply(RE::PlayerCharacter* player,
         const Engine::Thermal::ThermalInput& input,
         const Engine::Thermal::ThermalOutput& output,
-        float delta_seconds)
+        float delta_seconds,
+        const std::array<bool, 4>& covered)
     {
         auto& s = S();
         if (!s.ready || !player) {
@@ -489,7 +695,36 @@ namespace Longwinter::Runtime::Consequences
         in.transformed = input.actor_form == Engine::Thermal::ActorForm::Lobisomem
                       || input.actor_form == Engine::Thermal::ActorForm::VampireLord;
         in.rescue_before_death = params.resgate_ligado && params.resgate_desmaio_antes_da_morte;
+        in.in_combat = player->IsInCombat();
+        in.in_water = input.is_swimming;
+        // D257: a vampire never takes frostbite; a transformation freezes the
+        // draw and the healing, and keeps the penalties.
+        const bool vampire = input.actor_form == Engine::Thermal::ActorForm::VampiroComum
+                          || input.actor_form == Engine::Thermal::ActorForm::VampireLord;
+        if (params.ligado) {
+            Apply::FrostbiteInput fin;
+            fin.body_temp = output.body_temp;
+            fin.delta_seconds = delta_seconds;
+            fin.covered = covered;
+            fin.immune = vampire;
+            fin.frozen = in.transformed;
+            for (auto& roll : fin.rolls) {
+                roll = Roll();
+            }
+            for (const auto& e : Apply::StepFrostbite(s.frost, fin, params)) {
+                LogFrost(e, "none");
+            }
+        }
+        in.frostbite_grades = s.frost.grade;
         const Apply::Consequences c = Apply::Evaluate(output, in, params, s.consequence);
+        // D205: one line when the fight starts holding the penalties back, one
+        // when it lets them go.
+        if (c.combat_suspended != s.combat_suspended) {
+            s.combat_suspended = c.combat_suspended;
+            spdlog::info("COMBAT suspend={:d} stage={} body={:.2f} slowness_now={:.3f} - {}", c.combat_suspended,
+                Mapper::ToString(output.stage), output.body_temp, Apply::ThermalSlowness(output.body_temp, params),
+                c.combat_suspended ? "penalties held back for the fight" : "the fight is over, penalties back at the value of the moment");
+        }
 
         if (!params.ligado) {
             ZeroAll(owner);
@@ -519,10 +754,32 @@ namespace Longwinter::Runtime::Consequences
                         killed = true;
                     }
                 }
+                // D257: a cold faint draws frostbite once more.
+                if (!killed && output.stage == Engine::Thermal::Stage::Morte) {
+                    const float roll = Roll();
+                    const float pick = Roll();
+                    const auto events = Apply::RescueFrostbite(s.frost, covered, vampire, roll, pick, params);
+                    for (const auto& e : events) {
+                        LogFrost(e, "none");
+                    }
+                    if (events.empty()) {
+                        spdlog::info("FROST kind=rescue hit=0 roll={:.3f} chance={:.3f} immune={:d}", roll,
+                            params.ulceracao_chance_resgate, vampire);
+                    }
+                }
             }
             if (!killed && c.health_damage > 0.0f && max_health > 0.0f) {
                 damage_points = c.health_damage * max_health;
                 owner->DamageActorValue(RE::ActorValue::kHealth, damage_points);
+            }
+        }
+        // D341: the cold starts to wound - say so, by the hints' form.
+        {
+            const auto& intro = Config::Get().Visual().inicio;
+            if (Intro::Refused() || !intro.ligado || !intro.avisos) {
+                s.damage_warning = {};
+            } else if (Apply::StepDamageWarning(s.damage_warning, damage_points > 0.0f, input.delta_seconds, intro)) {
+                Intro::ShowWarning(intro.texto_dano, "cold_wound");
             }
         }
 
@@ -553,9 +810,31 @@ namespace Longwinter::Runtime::Consequences
             s.refresh_high = false;
         }
 
-        SetGlobal(s.cast_offset, c.cast_time_offset);
+        // D257: frostbitten hands add to the casting delay.
+        SetGlobal(s.cast_offset, c.cast_time_offset + c.frostbite.cast_seconds);
         SetGlobal(s.cast_mult, 1.0f);
         PersistLedgers();
+        PersistFrost();
+
+        // D256, D257: what the stage and frostbite take, when it changes.
+        {
+            const auto& k = c.stage_skills;
+            const auto& f = c.frostbite;
+            const auto applied = [&s](Axis axis) { return s.ledgers[static_cast<std::size_t>(axis)].Applied(); };
+            std::string line = std::format(
+                "stage={} heal_regen={:.2f} skills combat={:.0f} magic={:.0f} thievery={:.0f} sneak={:.0f} speech={:.0f}"
+                " frost grades={},{},{},{} regen={:.2f} combat={:.0f} magic={:.0f} thievery={:.0f} sneak={:.0f} speech={:.0f}"
+                " speed={:.2f} bow={:.2f} cast={:.2f}"
+                " applied one_handed={:.0f} destruction={:.0f} lockpicking={:.0f} sneak={:.0f} speech={:.0f}",
+                Mapper::ToString(output.stage), c.health_regen_penalty, k.combat, k.magic, k.thievery, k.sneak, k.speech,
+                s.frost.grade[0], s.frost.grade[1], s.frost.grade[2], s.frost.grade[3], f.regen, f.skills.combat, f.skills.magic,
+                f.skills.thievery, f.skills.sneak, f.skills.speech, f.speed, f.bow, f.cast_seconds, applied(Axis::OneHanded),
+                applied(Axis::Destruction), applied(Axis::Lockpicking), applied(Axis::Sneak), applied(Axis::Speech));
+            if (line != s.last_debuff) {
+                spdlog::info("DEBUFF {}", line);
+                s.last_debuff = std::move(line);
+            }
+        }
 
         // D170: what the stage does, shown in Active Effects. Display only.
         // D177: frostbite, wet clothing and exposure debt beside it, each
@@ -568,6 +847,11 @@ namespace Longwinter::Runtime::Consequences
                 Apply::FrostbiteEffectText(c),
                 Apply::WetEffectText(wet_level, input.wetness, input.wet_weight, config.Thermal()),
                 Apply::DebtEffectText(output.exposure_debt, params),
+                Apply::FrostbitePartText(Apply::BodyPart::Cabeca, s.frost.grade[0], params, input.difficulty),
+                Apply::FrostbitePartText(Apply::BodyPart::Corpo, s.frost.grade[1], params, input.difficulty),
+                Apply::FrostbitePartText(Apply::BodyPart::Maos, s.frost.grade[2], params, input.difficulty),
+                Apply::FrostbitePartText(Apply::BodyPart::Pes, s.frost.grade[3], params, input.difficulty),
+                Apply::ColdDamageEffectText(output.stage, params, input.difficulty),
             });
         } else {
             StageEffect::Clear(player);
@@ -575,15 +859,15 @@ namespace Longwinter::Runtime::Consequences
 
         const auto& L = s.ledgers;
         return std::format(
-            " cq_on=1 cq_regime={} cq_dmg={:.3f} cq_kill={:d} cq_faint={:d} cq_frost_pen={:.3f} cq_mag_pen={:.3f} cq_cast_off={:.3f}"
-            " cq_vol_mov={:.3f} cq_vol_atk={:.3f} cq_vol_bow={:.3f} cq_debt_band={} cq_recovery={:.3f} cq_transformed={:d}"
+            " cq_on=1 cq_combat={:d} cq_regime={} cq_dmg={:.3f} cq_kill={:d} cq_faint={:d} cq_frost_pen={:.3f} cq_mag_pen={:.3f} cq_cast_off={:.3f}"
+            " cq_vol_mov={:.3f} cq_vol_atk={:.3f} cq_vol_bow={:.3f} cq_debt_band={} cq_recovery={:.3f} cq_transformed={:d} cq_wake_hold={:.1f}"
             " lg_health={:.3f} lg_magicka={:.3f} lg_stamina={:.3f} lg_speed={:.3f} lg_wpn_r={:.4f} lg_wpn_l={:.4f} lg_bow={:.4f}"
             " lg_heal_rate={:.3f} lg_refresh={:.3f}"
             " av_hp={:.2f} av_hp_max={:.2f} av_hp_perm={:.2f} av_magrate_mult={:.2f} av_speed={:.2f} av_speed_base={:.2f}"
             " av_wpn_r={:.4f} av_wpn_l={:.4f} av_bow={:.4f} glob_cast_off={:.3f} glob_cast_mult={:.3f}",
-            ToString(c.heat_regime), damage_points, c.kill, c.faint, c.frostbite_health_penalty, c.magicka_regen_penalty,
+            c.combat_suspended, ToString(c.heat_regime), damage_points, c.kill, c.faint, c.frostbite_health_penalty, c.magicka_regen_penalty,
             c.cast_time_offset, c.volume.movimento, c.volume.velocidade_ataque_corpo_a_corpo, c.volume.tempo_de_puxar_arco,
-            ToString(c.debt_band), Apply::RecoveryFactor(output.exposure_debt, params), in.transformed,
+            ToString(c.debt_band), Apply::RecoveryFactor(output.exposure_debt, params), in.transformed, s.consequence.wake_hold,
             // In Apply::Axis order (the labels were one axis off since Stamina
             // came in: "lg_speed" printed Stamina and "lg_wpn_r" the speed).
             L[0].Applied(), L[1].Applied(), L[2].Applied(), L[3].Applied(), L[4].Applied(), L[5].Applied(), L[6].Applied(),

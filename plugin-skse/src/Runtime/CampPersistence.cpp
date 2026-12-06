@@ -1,0 +1,123 @@
+#include "Runtime/CampPersistence.h"
+
+#include <unordered_map>
+
+namespace Longwinter::Runtime::CampPersistence
+{
+    namespace
+    {
+        constexpr std::uint32_t kUniqueID = 0x4C574E54; // LWNT
+        constexpr std::uint32_t kBedRecord = 0x4C574244; // LWBD
+        constexpr std::uint32_t kKitRecord = 0x4C574B54; // LWKT
+        constexpr std::uint32_t kVersion = 1;
+        static_assert(sizeof(BedLink) == 16 && sizeof(KitOrigin) == 12);
+
+        std::unordered_map<std::uint32_t, BedLink> g_beds;
+        std::unordered_map<std::uint32_t, KitOrigin> g_kits;
+
+        void Revert(SKSE::SerializationInterface*)
+        {
+            g_beds.clear();
+            g_kits.clear();
+        }
+
+        void Save(SKSE::SerializationInterface* io)
+        {
+            for (const auto& [id, link] : g_beds) {
+                if (!io->WriteRecord(kBedRecord, kVersion, link)) {
+                    spdlog::error("CAMP persistence bed record write failed art={:08X}", id);
+                }
+            }
+            for (const auto& [id, origin] : g_kits) {
+                if (!io->WriteRecord(kKitRecord, kVersion, origin)) {
+                    spdlog::error("CAMP persistence kit record write failed placed={:08X}", id);
+                }
+            }
+        }
+
+        void Load(SKSE::SerializationInterface* io)
+        {
+            Revert(io);
+            std::uint32_t type, version, length;
+            while (io->GetNextRecordInfo(type, version, length)) {
+                if (version != kVersion) {
+                    continue;
+                }
+                if (type == kBedRecord && length == sizeof(BedLink)) {
+                    BedLink row{};
+                    if (io->ReadRecordData(row) == sizeof(row) && io->ResolveFormID(row.art, row.art) &&
+                        io->ResolveFormID(row.marker, row.marker) && io->ResolveFormID(row.tent, row.tent)) {
+                        Remember(row);
+                    }
+                } else if (type == kKitRecord && length == sizeof(KitOrigin)) {
+                    KitOrigin row{};
+                    if (io->ReadRecordData(row) == sizeof(row) && io->ResolveFormID(row.placed, row.placed)) {
+                        if (!row.holder || !io->ResolveFormID(row.holder, row.holder)) {
+                            row.holder = 0;
+                        }
+                        Remember(row);
+                    }
+                }
+            }
+            spdlog::info("CAMP persistence load bed_links={} kit_origins={}", g_beds.size(), g_kits.size());
+        }
+    }
+
+    void Install()
+    {
+        const auto* io = SKSE::GetSerializationInterface();
+        if (!io) {
+            spdlog::warn("CAMP persistence unavailable: no SKSE serialization");
+            return;
+        }
+        io->SetUniqueID(kUniqueID);
+        io->SetRevertCallback(Revert);
+        io->SetSaveCallback(Save);
+        io->SetLoadCallback(Load);
+    }
+
+    void Remember(BedLink link)
+    {
+        if (link.art && link.marker && link.tent) {
+            g_beds.insert_or_assign(link.art, link);
+        }
+    }
+
+    void Remember(KitOrigin origin)
+    {
+        if (origin.placed && origin.kit_local) {
+            g_kits.insert_or_assign(origin.placed, origin);
+        }
+    }
+
+    std::optional<BedLink> FindBed(std::uint32_t art)
+    {
+        const auto it = g_beds.find(art);
+        return it != g_beds.end() ? std::optional{ it->second } : std::nullopt;
+    }
+
+    std::optional<BedLink> FindMarker(std::uint32_t marker)
+    {
+        for (const auto& [id, link] : g_beds) {
+            if (link.marker == marker) {
+                return link;
+            }
+        }
+        return std::nullopt;
+    }
+
+    std::optional<KitOrigin> TakeKit(std::uint32_t placed)
+    {
+        auto node = g_kits.extract(placed);
+        return node.empty() ? std::nullopt : std::optional{ node.mapped() };
+    }
+
+    void Forget(std::uint32_t placed)
+    {
+        g_kits.erase(placed);
+        std::erase_if(g_beds, [placed](const auto& pair) {
+            const auto& row = pair.second;
+            return row.art == placed || row.marker == placed || row.tent == placed;
+        });
+    }
+}

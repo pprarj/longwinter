@@ -64,19 +64,21 @@ LW_TEST(Fase10_D134_LethalStage_IndependentRegimes) {
         LW_CHECK(k1.kill);
     }
 }
-LW_TEST(Fase10_D133_ThermalSlowness_ByStage_BothSides) {
+// D204 (over D133/D163): the slowness follows the body on a ramp from 50
+// to 90, both sides, 0.79 at the end; the stage only names the band.
+LW_TEST(Fase10_D204_ThermalSlowness_FollowsTheBody_BothSides) {
     ConsequenceParams q;
     auto sl = [&](Stage s){ return Once(At(s), Difficulty::Intermediario, q).thermal_slowness; };
-    LW_CHECK_NEAR(sl(Stage::Congelando), 0.15f, 1e-6f);
-    LW_CHECK_NEAR(sl(Stage::Hipotermia), 0.30f, 1e-6f);
-    LW_CHECK_NEAR(sl(Stage::Superaquecido), 0.15f, 1e-6f);
-    LW_CHECK_NEAR(sl(Stage::Exaustao), 0.30f, 1e-6f);
+    LW_CHECK_NEAR(sl(Stage::Congelando), 0.79f * 10.0f / 40.0f, 1e-6f);
+    LW_CHECK_NEAR(sl(Stage::Hipotermia), 0.79f * 30.0f / 40.0f, 1e-6f);
+    LW_CHECK_NEAR(sl(Stage::Superaquecido), 0.79f * 10.0f / 40.0f, 1e-6f);
+    LW_CHECK_NEAR(sl(Stage::Exaustao), 0.79f * 30.0f / 40.0f, 1e-6f);
     LW_CHECK_NEAR(sl(Stage::Morno), 0.0f, 1e-6f);
     LW_CHECK_NEAR(sl(Stage::Fresco), 0.0f, 1e-6f);
-    // D163 (over D133/D134): the last stage of each side has its own
-    // slowness, never less than the stage before.
-    LW_CHECK_NEAR(sl(Stage::Morte), 0.75f, 1e-6f);
-    LW_CHECK_NEAR(sl(Stage::Desmaio), 0.75f, 1e-6f);
+    ThermalOutput m; m.stage = Stage::Morte; m.body_temp = -95.0f;
+    ThermalOutput d; d.stage = Stage::Desmaio; d.body_temp = 95.0f;
+    LW_CHECK_NEAR(Once(m, Difficulty::Intermediario, q).thermal_slowness, 0.79f, 1e-6f);
+    LW_CHECK_NEAR(Once(d, Difficulty::Intermediario, q).thermal_slowness, 0.79f, 1e-6f);
 }
 LW_TEST(Fase10_D133_SpeedAxis_MultiplicativeComposition) {
     Consequences c; c.volume.movimento = 0.16f; c.thermal_slowness = 0.30f;
@@ -91,9 +93,10 @@ LW_TEST(Fase10_D133_SpeedAxis_MultiplicativeComposition) {
 }
 LW_TEST(Fase10_D133_DegenerateParamsStayFinite) {
     ConsequenceParams bad;
-    bad.lentidao_congelando = std::numeric_limits<float>::quiet_NaN();
-    bad.lentidao_hipotermia = std::numeric_limits<float>::infinity();
-    bad.lentidao_superaquecido = -1.0f;
+    bad.lentidao_frio_maximo = std::numeric_limits<float>::quiet_NaN();
+    bad.lentidao_frio_pleno = std::numeric_limits<float>::infinity();
+    bad.lentidao_calor_maximo = -1.0f;
+    bad.lentidao_calor_inicio = std::numeric_limits<float>::quiet_NaN();
     bad.volume_teto = -5.0f;
     for (Stage s : {Stage::Congelando, Stage::Hipotermia, Stage::Superaquecido, Stage::Exaustao}) {
         auto c = Once(At(s), Difficulty::Realista, bad);

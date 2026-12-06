@@ -77,8 +77,14 @@ LW_TEST(Mapper_LayoutCamp_OriginIsTodaysMount)
     LW_CHECK(laid[2].role == LaidRole::Station && laid[2].index == 0);
     LW_CHECK(laid[3].role == LaidRole::Station && laid[3].index == 1);
 
-    const Placement expected[] = { PlaceTent(h), PlaceCampfire(h, tent, params), PlaceStation(h, 0, tent, params),
-        PlaceStation(h, 1, tent, params) };
+    // D196: the cooking station (index 1) sits on the campfire, not on a side slot.
+    // Fase 12 D (D272): the alchemy table (index 0) inside; conserto rodada
+    // 9 A (D302): at (-100, -10) in the tent frame, turned 180. D301: the pot
+    // beside the fire, facing it.
+    const Placement inside{ -100.0f * std::cos(h) - 10.0f * std::sin(h), 100.0f * std::sin(h) - 10.0f * std::cos(h),
+        h + 3.14159265f };
+    const Placement expected[] = { PlaceTent(h), PlaceCampfire(h, tent, params), inside,
+        PotOverFire(PlaceCampfire(h, tent, params)) };
     for (std::size_t i = 0; i < 4; ++i) {
         LW_CHECK_NEAR(laid[i].x, expected[i].dx, 1e-4);
         LW_CHECK_NEAR(laid[i].y, expected[i].dy, 1e-4);
@@ -94,7 +100,7 @@ LW_TEST(Mapper_LayoutCamp_OriginIsTodaysMount)
 
     // The footprint: the tent's is the grade's shelter radius.
     LW_CHECK_NEAR(laid[0].footprint_m, params.abrigo_basica.raio_metros, 1e-6);
-    LW_CHECK_NEAR(laid[1].footprint_m, params.blueprint_pegada_fogueira_metros, 1e-6);
+    LW_CHECK_NEAR(laid[1].footprint_m, 107.0f / kUnitsPerMeter, 1e-6);
     LW_CHECK_NEAR(laid[2].footprint_m, params.blueprint_pegada_estacao_metros, 1e-6);
 }
 
@@ -119,16 +125,20 @@ LW_TEST(Mapper_BlueprintAnchor_AheadOfThePlayer)
     const MountPlan plan = FullPlan();
     const float ahead = (params.abrigo_basica.raio_metros + params.blueprint_distancia_metros) * kUnitsPerMeter;
 
+    // Conserto rodada 10 A (D330): the entrance turned back to the player,
+    // and the anchor at least past the tent (more when the fire stands
+    // between the tent and the player).
+    const float face = std::numbers::pi_v<float> - plan.tent->entry->entrance_degrees * std::numbers::pi_v<float> / 180.0f;
     auto anchor = BlueprintAnchor(100.0f, 200.0f, 0.0f, 0.0f, plan, params);
     LW_CHECK_NEAR(anchor.x, 100.0, 1e-3);
-    LW_CHECK_NEAR(anchor.y, 200.0f + ahead, 1e-3);
-    LW_CHECK_NEAR(anchor.heading, 0.0, 1e-6);
+    LW_CHECK(anchor.y >= 200.0f + ahead - 1e-3f);
+    LW_CHECK_NEAR(anchor.heading, face, 1e-5);
 
     const float east = std::numbers::pi_v<float> / 2.0f;
     anchor = BlueprintAnchor(100.0f, 200.0f, east, 0.5f, plan, params);
-    LW_CHECK_NEAR(anchor.x, 100.0f + ahead, 1e-2);
+    LW_CHECK(anchor.x >= 100.0f + ahead - 1e-2f);
     LW_CHECK_NEAR(anchor.y, 200.0, 1e-2);
-    LW_CHECK_NEAR(anchor.heading, east + 0.5f, 1e-6);
+    LW_CHECK_NEAR(anchor.heading, east + face + 0.5f, 1e-5);
 
     MountPlan bare;
     bare.campfire = true;
@@ -271,7 +281,7 @@ LW_TEST(Mapper_Ini_BlueprintKeys)
     Longwinter::Apply::VisualParams visual;
     const auto ini = Ini::Parse(
         "[Acampamento]\nbBlueprint = 0\nfInclinacaoMaximaGraus = 15\nfObstaculoMetros = 0.25\n"
-        "iTeclaConfirmar = 19\niTeclaCancelar = 300\n");
+        "iTeclaConfirmar = 19\niTeclaCancelar = 4096\n");
     const auto result = ApplyIni(ini, mapper, thermal, consequences, debug, visual);
     LW_CHECK(!mapper.blueprint_ligado);
     LW_CHECK_NEAR(mapper.blueprint_inclinacao_maxima_graus, 15.0, 1e-6);

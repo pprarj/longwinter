@@ -25,7 +25,10 @@ namespace Longwinter::Mapper
 {
     struct DebugFlags
     {
+        bool show_probe_recipes = false;
+        bool thermal_reading_key = false; // N, only on explicit opt-in
         bool dump_tick = false;       // uma linha por tique com TODO campo de entrada e saida
+        bool player_faint_fade_only = false; // comparison for the player's fall, not the follower
         bool scan_nearby = false;     // lista o que ha no raio a cada troca de celula (T010)
         bool log_cost = true;         // tempo do tique e numberHighActors, a cada N tiques
         int cost_every_ticks = 20;    // ~1 min com o tique de 3 s
@@ -81,4 +84,9 @@ namespace Longwinter::Mapper
 
     IniApplyResult ApplyIni(const Ini& ini, MapperParams& mapper, Engine::Thermal::ThermalParams& thermal,
         Apply::ConsequenceParams& consequences, DebugFlags& debug, Apply::VisualParams& visual);
+
+    // D235: the widgets' switches and places alone - the [Thermometer] keys a
+    // menu moves - read exactly as ApplyIni reads them, so a settings write
+    // can hand them to the HUD without the whole reload.
+    IniApplyResult ApplyWidgetPlacement(const Ini& ini, Apply::ThermometerParams& thermometer);
 }

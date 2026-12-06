@@ -1,7 +1,9 @@
 #include "Mapper/Assemble.h"
 
 #include "Engine/Thermal/DifficultyTable.h"
+#include "Engine/Thermal/StageTable.h"
 #include "Engine/Thermal/ThermalModel.h"
+#include "Mapper/Food.h"
 #include "Mapper/Rest.h"
 
 #include <algorithm>
@@ -41,6 +43,7 @@ namespace Longwinter::Mapper
         out.cell = DeriveCellClimate(harvest.cell, mapper, out.rain_progress);
         CellClimate place = out.cell;
         place.ambient_temp = cells.Update(harvest.cell.cell_id, out.cell.ambient_temp, dt, mapper);
+        float open_ambient = place.ambient_temp;
         out.shelter = ResolveShelter(harvest.shelters, mapper);
         const bool under_shelter = out.shelter.grade != ShelterGrade::None;
         // D160 (M5): a shelter shades the general sun (ApplyShelter does it
@@ -50,31 +53,68 @@ namespace Longwinter::Mapper
             place.ambient_temp -= place.sun_term;
             place.sun_term = 0.0f;
         }
-        // D160: the cold coast, BEFORE the shelter - the tent's floor and
-        // sun hold on the northern coast (it used to run after, and undo
-        // them).
+        // D192: the snow on the ground around the actor, BEFORE the shelter
+        // (D160: the tent's floor and sun hold). It replaces the latitude
+        // coast of D160/D186 - the cold comes from the place, not from where
+        // it sits on the map.
+        // D194: the cold sea, from the same place; the colder of the two wins
+        // (two pulls of one place, never one on top of the other).
         if (!harvest.cell.interior) {
-            const float coast_spread = SeaColdFloor(harvest.cell.world_y) * mapper.costa_fator;
-            if (coast_spread < mapper.costa_limiar && place.ambient_temp > coast_spread) {
-                place.ambient_temp = coast_spread;
-            }
+            // D206: the sea under floating ice counts as snowy ground.
+            const float ground_share = IcedGroundShare(harvest.cell.has_ground_snow ? harvest.cell.ground_snow : 0.0f,
+                harvest.cell.has_sea ? harvest.cell.sea_share : 0.0f, harvest.cell.has_floating_ice ? harvest.cell.floating_ice : 0, mapper);
+            const bool ground_read = harvest.cell.has_ground_snow || ground_share > 0.0f;
+            const float sea_weight = ColdSeaWeight(harvest.cell.has_sea ? harvest.cell.sea_share : 0.0f,
+                harvest.cell.has_floating_ice ? harvest.cell.floating_ice : 0, mapper);
+            const auto terrain_air = [&](float air) {
+                const float ground = ground_read ? GroundSnowCold(air, ground_share, mapper) : air;
+                return (std::min)(ground, ColdSeaCold(air, sea_weight, mapper));
+            };
+            place.ambient_temp = terrain_air(place.ambient_temp);
+            open_ambient = under_shelter ? terrain_air(open_ambient) : place.ambient_temp;
+            out.ground_iced = ground_share;
         }
+        out.place_ambient = place.ambient_temp;
         out.sheltered = ApplyShelter(place, out.shelter, in.difficulty, mapper);
+        if (!harvest.cell.interior && open_ambient < 0.0f &&
+            out.shelter.model == TentModel::Conjurado && out.shelter.grade == ShelterGrade::Avancada) {
+            // The field and the veil reduce the cold of the local air once.
+            // Existing wind protection is independent of this air correction.
+            const float relief = harvest.lesser_canvas ? 23.0f : 13.0f;
+            out.sheltered.ambient_temp = std::max(out.sheltered.ambient_temp,
+                ApplyColdRelief(place.ambient_temp, relief));
+        }
         in.ambient_temp = out.sheltered.ambient_temp;
         in.wind_raw = out.sheltered.wind_raw;
+        in.open_sky = !harvest.cell.interior && !under_shelter; // D262
+        if (out.shelter.model == TentModel::Proprio && out.shelter.grade == ShelterGrade::Especial &&
+            out.shelter.material == ShelterMaterial::Forrada) {
+            in.cold_shelter_floor = state.body_temp <= kStageBorders[1] ? state.body_temp : kStageBorders[1] + 0.01f;
+        }
+        in.wet_hold_released = under_shelter && MaterialValuesOf(out.shelter.material, mapper).solta_molhado; // D335
+
+        if (out.shelter.model == TentModel::Conjurado) {
+            in.cold_shelter_floor = kStageBorders[3] + 0.01f;
+        }
 
         // Agua: margem molhada NAO cura (afterglow). D160: a margem so no
         // exterior; a costa fria foi para antes do abrigo.
-        {
+        const bool volcanic_water = !harvest.cell.interior && harvest.cell.volcanic_region && harvest.cell.volcanic_water;
+        const bool in_water = harvest.activity.swimming || harvest.water_depth > 0.0f;
+        const bool water_contact = harvest.activity.swimming ||
+            (!harvest.cell.interior && harvest.near_water && state.wetness >= 0.50f &&
+                (in_water || state.water_share > 0.0f));
+        if (water_contact) {
             const float region_share_geo = harvest.cell.has_region_weather ? harvest.cell.region_snow_share
                 : harvest.cell.has_climate_weather                           ? harvest.cell.climate_snow_share
                                                                               : 0.0f;
-            const float agua_floor = mapper.agua_base + region_share_geo * mapper.agua_amplitude_neve + SeaColdFloor(harvest.cell.world_y);
+            const float agua_floor = volcanic_water
+                ? (std::isfinite(mapper.agua_vulcanica) ? mapper.agua_vulcanica : 35.0f)
+                : mapper.agua_base + region_share_geo * mapper.agua_amplitude_neve + SeaColdFloor(harvest.cell.world_y);
+            out.water_temperature_limit = agua_floor;
+            in.ambient_temp = std::min(in.ambient_temp, agua_floor);
             if (harvest.activity.swimming) {
-                in.ambient_temp = std::min(in.ambient_temp, agua_floor);
                 in.wind_raw = 0.0f;
-            } else if (!harvest.cell.interior && state.wetness >= 0.50f && harvest.near_water) {
-                in.ambient_temp = std::min(in.ambient_temp, agua_floor);
             }
         }
 
@@ -99,15 +139,7 @@ namespace Longwinter::Mapper
         const bool campfire_near = std::isfinite(harvest.campfire_distance_units) && harvest.campfire_distance_units >= 0.0f
                                 && harvest.campfire_distance_units <= camp_radius;
         const bool in_camp = ResolveCampComfort(harvest.camp_pieces, harvest.conjured, campfire_near, mapper).in_camp;
-        bool inside_conjured = false;
-        if (out.shelter.grade != ShelterGrade::None) {
-            const float shelter_radius = std::max(0.0f, GradeValuesOf(out.shelter.grade, mapper).raio_metros) * kUnitsPerMeter;
-            for (const auto& piece : harvest.conjured) {
-                if (std::isfinite(piece.distance_units) && std::abs(piece.distance_units) <= shelter_radius) {
-                    inside_conjured = true;
-                }
-            }
-        }
+        const bool inside_conjured = out.shelter.model == TentModel::Conjurado;
         const auto perk = [](float value) { return std::isfinite(value) ? std::max(0.0f, value) : 0.0f; };
         // O lado da vedacao: o ambiente antes de qualquer perk (sem bebida,
         // sem magia). A magia nunca o cruza, entao o sinal e o lado.
@@ -134,12 +166,15 @@ namespace Longwinter::Mapper
         env.wind_speed = (harvest.cell.interior || under_shelter) ? 0.0f : harvest.cell.weather_wind_speed;
         env.sunny_day = out.cell.sunny_day && !under_shelter;
         env.near_heat_line = thermal.molhado_calor_limiar;
+        env.water_depth_m = std::max(0.0f, std::isfinite(harvest.water_depth) ? harvest.water_depth : 0.0f) / kUnitsPerMeter;
         const ShelterWetness shelter_wet = ShelterWetnessOf(out.shelter, mapper);
-        env.rain_block = shelter_wet.rain_block;
+        env.rain_block = out.shelter.model == TentModel::Conjurado ? 1.0f : shelter_wet.rain_block;
         env.snow_block = shelter_wet.snow_block;
         env.shelter_dry = shelter_wet.dry;
+        env.ward = WardShare(harvest.magic, mapper); // D286
         out.wet = StepWetnessDetailed(state.wetness, in.clothing_sealing, env, dt, mapper);
         in.evaporation = out.wet.evaporation;
+        out.water_share = StepWaterShare(state.water_share, state.wetness, out.wet, harvest.activity.swimming); // D337
 
         // D166: in a mild region the wetness reaches the body by
         // umidade_amena_peso, growing to all of it with the steady rain.
@@ -149,7 +184,11 @@ namespace Longwinter::Mapper
             // D169: the mild weight is for wet clothing on a body in the air.
             // In the water the water itself is on the body - all of it
             // reaches it, whatever region the sea belongs to.
-            in.wet_weight = harvest.activity.swimming ? 1.0f : 1.0f + (mild_weight - 1.0f) * out.cell.mildness;
+            // D337: and the water that came from a swim or a wade reaches it
+            // whole out of the water too - only the sky's share is mild.
+            const float water_cold = volcanic_water && water_contact ? *out.water_temperature_limit : out.place_ambient;
+            in.wet_weight = WaterWetWeight(out.water_share * ColdWaterFactor(water_cold, mapper),
+                harvest.activity.swimming ? 1.0f : 1.0f + (mild_weight - 1.0f) * out.cell.mildness);
             const float rain_in = env.exposed_rain ? std::clamp(1.0f - env.rain_block, 0.0f, 1.0f) : 0.0f;
             const float moved = rain_in > 0.0f ? rain_in * dt : -dt;
             out.rain_seconds = std::clamp(rain_before + moved, 0.0f, rain_span);
@@ -160,15 +199,29 @@ namespace Longwinter::Mapper
         in.race = MapRace(harvest.race_editor_id);
         in.actor_form = MapForm(harvest.race_editor_id, harvest.has_vampire_keyword);
 
-        // --- Comida e bebida: hot_drink cresce com perk (Fase 8) ---
+        // --- Comida e bebida quente: filled below, after the magic (D280) ---
         in.hot_food_bonus = 0.0f;
-        in.hot_drink_bonus = harvest.hot_drink_active ? perk(harvest.perk.warm_sip) : 0.0f;
+        in.hot_drink_bonus = 0.0f;
 
         // --- The lasting spells + perk de magia (Fase 8). ABOVE the shelter
         // offset: the offset reads every heat term, and magic filled below it
         // would scale with the level inside a tent ---
         out.magic = ComputeMagicHeat(harvest.magic, in, out.sheltered, mapper, thermal);
         in.magic_bonus = out.magic.bonus + (inside_conjured ? perk(harvest.perk.conjure) : 0.0f);
+
+        // --- Fase 15 (D280-D282): hot food and drink only fill the cold the
+        // body still misses once the magic is counted - never past neutral,
+        // so never towards Exhaustion. Gole Aquecido adds to the drink (D153:
+        // only with a hot drink running). Nothing at the Basic level, where
+        // heat has no influence, unless [Comida] bNoBasico. ABOVE the shelter
+        // offset, which reads every heat term ---
+        if (HotCounts(in.difficulty, mapper)) {
+            const float food = harvest.hot_food_active ? perk(mapper.comida_calor) : 0.0f;
+            const float drink = harvest.hot_drink_active ? perk(mapper.bebida_calor) + perk(harvest.perk.warm_sip) : 0.0f;
+            const HotTaken taken = CapHotHeat(food, drink, in, out.sheltered, thermal);
+            in.hot_food_bonus = taken.food;
+            in.hot_drink_bonus = taken.drink;
+        }
 
         // D114/D160: what the skin could not spend on warming dries the
         // clothing as heat - the final pass of the balance.
@@ -177,12 +230,17 @@ namespace Longwinter::Mapper
             out.wet = StepWetnessDetailed(state.wetness, in.clothing_sealing, env, dt, mapper);
         }
         in.wetness = out.wet.wetness;
+        out.water_share = StepWaterShare(state.water_share, state.wetness, out.wet, harvest.activity.swimming); // D337: the final pass
+        if (in.open_sky && !in_water) {
+            in.land_cooling_water_share = out.water_share;
+        }
         out.cold_drying = out.wet.air_factor;
         out.wet_level = WetnessLevelOf(in.wetness, mapper);
 
-        // --- Inside a shelter the heat received does not scale with the
-        // level. Last, because it reads every heat term filled above ---
-        out.shelter_heat_offset = ShelterHeatOffset(HeatReceived(in, thermal), out.sheltered, in.difficulty);
+        // --- Inside a shelter the non-fire heat does not scale with the
+        // level (D212: the fire never does). Last, because it reads every
+        // heat term filled above ---
+        out.shelter_heat_offset = ShelterHeatOffset(NonFireHeat(in), out.sheltered, in.difficulty);
         in.magic_bonus += out.shelter_heat_offset;
 
         // --- Isolamento dos perks: so do lado frio, julgado no ambiente
@@ -190,10 +248,7 @@ namespace Longwinter::Mapper
         // volta). Do lado quente o isolamento retem calor, e um perk de frio
         // nao pode esquentar quem ja esta quente ---
         {
-            const float sealing = std::clamp(in.clothing_sealing, 0.0f, 1.0f);
-            const float severity = GetDifficultyMultipliers(in.difficulty).severidade_ambiente;
-            const float env_final = (in.ambient_temp + in.wind_raw * (1.0f - sealing) + HeatReceived(in, thermal)
-                                        - EvaporativeCost(in.evaporation, thermal) * in.wet_weight) * severity;
+            const float env_final = EffectiveEnvironment(in, thermal);
             if (std::isfinite(env_final) && env_final < 0.0f) {
                 in.clothing_insulation += perk(harvest.perk.tenacity) + (campfire_near ? perk(harvest.perk.hearth) : 0.0f);
             }
@@ -205,8 +260,56 @@ namespace Longwinter::Mapper
         in.prev_frostbite_marker = state.frostbite_marker;
         in.is_swimming = harvest.activity.swimming;
         in.delta_seconds = dt;
+
+        // D289: the cooling wind holds the body - last, on the complete
+        // input, so it reads the fire, the shelter and the clothing as the
+        // core will.
+        if (mapper.magia_vento_segura && harvest.magic.cooling != MagicTier::None) {
+            out.magic.hold = CoolingHold(in, thermal, TierDegrees(mapper.magia_vento_segura_fracao, harvest.magic.cooling)); // D338
+            in.magic_bonus -= out.magic.hold;
+            out.magic.bonus -= out.magic.hold;
+        }
         out.wet_cold_hold = WetColdHoldsWarming(in, thermal);
 
+        // The optional signal is consumed only by the final cold target, after
+        // the ordinary shelter, wetness, magic and heat paths are finished.
+        if (harvest.external_cold_tent.grade != ShelterGrade::None &&
+            !under_shelter && !harvest.cell.interior && !water_contact) {
+            out.external_cold_cover = true;
+            auto cold_place = place;
+            // Keep the measured outdoor solar term in ambient_temp. Borrow
+            // only the tent's ambient floor and wind protection.
+            cold_place.sun_term = 0.0f;
+            cold_place.sunny_day = false;
+            const auto cover = ApplyShelter(cold_place, harvest.external_cold_tent, in.difficulty, mapper);
+            in.external_cold_ambient_gain = std::max(0.0f, cover.ambient_temp - place.ambient_temp);
+            in.external_cold_wind_gain = std::max(0.0f, cover.wind_raw - place.wind_raw);
+        }
+        in.external_fire_sources = BuildHeatSources(harvest.external_fires, mapper);
+        const float fire_heat = EnvironmentalFireHeat(in, thermal);
+        const auto read_air = [fire_heat, &thermal](float air) {
+            return air + FireWarmth(fire_heat, air, thermal);
+        };
+        out.thermometer_outdoor = read_air(harvest.cell.interior ? out.place_ambient : open_ambient);
+        out.thermometer_ambient = out.thermometer_outdoor;
+        if (under_shelter && !harvest.cell.interior) {
+            float local_air = out.sheltered.ambient_temp;
+            if (local_air <= place.ambient_temp) {
+                // When the floor did not raise the air, show the canvas or
+                // field's wind reduction, without the actor's clothing.
+                local_air = ApplyColdRelief(local_air, out.sheltered.wind_raw - place.wind_raw);
+            }
+            out.thermometer_ambient = read_air(local_air);
+        } else if (out.external_cold_cover && out.place_ambient < 0.0f) {
+            // Reconstruct the air under the canvas from the unscaled floor
+            // and remaining wind. The fire can still warm that air after the
+            // canvas has relieved its share of the cold.
+            const float covered_air = ApplyColdRelief(out.place_ambient + in.wind_raw,
+                in.external_cold_ambient_gain + in.external_cold_wind_gain);
+            // The legacy thermometer omits outdoor wind. Never show a cooling
+            // step just because the optional canvas adds that comparison.
+            out.thermometer_ambient = std::max(out.thermometer_outdoor, read_air(covered_air));
+        }
         return out;
     }
 
@@ -218,6 +321,37 @@ namespace Longwinter::Mapper
         probe.prev_frostbite_marker = output.frostbite_marker;
         probe.delta_seconds = thermal.tique_segundos * 100000.0f;
         return Tick(probe, thermal);
+    }
+
+    RestoredThermal RestoreThermal(float saved_body, float saved_wetness, float saved_rain, float rain_span_seconds,
+        float saved_water_share)
+    {
+        const auto finite = [](float v) { return std::isfinite(v) ? v : 0.0f; };
+        const float span = std::max(0.0f, finite(rain_span_seconds));
+        RestoredThermal out;
+        out.body_temp = std::clamp(finite(saved_body), -100.0f, 100.0f);
+        out.wetness = std::clamp(finite(saved_wetness), 0.0f, 1.0f);
+        out.rain_seconds = std::clamp(finite(saved_rain), 0.0f, span);
+        out.water_share = std::clamp(finite(saved_water_share), 0.0f, 1.0f);
+        return out;
+    }
+
+    Apply::ShelterKind ReadingShelterOf(const Assembled& assembled, bool interior, bool in_field)
+    {
+        using Apply::ShelterKind;
+        if (interior) {
+            return ShelterKind::Indoors;
+        }
+        if (in_field) {
+            return ShelterKind::Conjured;
+        }
+        if (assembled.shelter.grade == ShelterGrade::Improvisada) {
+            return ShelterKind::MakeshiftTent;
+        }
+        if (assembled.shelter.grade != ShelterGrade::None) {
+            return ShelterKind::Tent;
+        }
+        return assembled.external_cold_cover ? ShelterKind::ExternalColdTent : ShelterKind::Open;
     }
 
     ActorThermalState Advance(const ThermalInput& input, const ThermalOutput& output)
@@ -234,6 +368,7 @@ namespace Longwinter::Mapper
     {
         ActorThermalState next = Advance(assembled.input, output);
         next.rain_seconds = assembled.rain_seconds;
+        next.water_share = assembled.water_share;
         return next;
     }
 }

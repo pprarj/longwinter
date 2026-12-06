@@ -73,13 +73,24 @@ namespace Longwinter::Mapper
         const float rain_pass = 1.0f - std::clamp(Finite(env.rain_block, 0.0f), 0.0f, 1.0f);
         const float snow_pass = 1.0f - std::clamp(Finite(env.snow_block, 0.0f), 0.0f, 1.0f);
 
+        // D342: the snow wets up to its ceiling, under soaked.
+        const float snow_cap = std::clamp(Finite(params.teto_neve_molhado, 1.0f), 0.0f, 1.0f);
+        const bool snow_only = env.exposed_snow && !env.exposed_rain;
+
         // --- Wetting (M4: the snow by the air temperature) ---
         if (env.exposed_rain) {
             out.wetting = std::max(0.0f, Finite(params.molhar_chuva, 0.0f)) * (1.0f - seal) * rain_pass;
         } else if (env.exposed_snow) {
             out.snow_factor = SnowWetFactor(env.air_temp, params);
             out.wetting = std::max(0.0f, Finite(params.molhar_neve, 0.0f)) * out.snow_factor * (1.0f - seal) * snow_pass;
+            if (prev >= snow_cap) {
+                out.wetting = 0.0f; // at or over the ceiling (out of a swim): it dries down to it
+            }
         }
+        // D286: Rainward stops its share of what got through.
+        const float ward_pass = 1.0f - std::clamp(Finite(env.ward, 0.0f), 0.0f, 1.0f);
+        out.ward_stopped = out.wetting * (1.0f - ward_pass);
+        out.wetting *= ward_pass;
 
         // --- Drying (M1): one rate, every factor apart ---
         const float base = std::max(0.0f, Finite(params.secar, 0.0f));
@@ -123,11 +134,62 @@ namespace Longwinter::Mapper
         out.dry_shelter = shelter * out.air_factor;
         out.drying = out.dry_air + out.dry_heat + out.dry_shelter;
 
+        // D264: while the clothing is being wet - precipitation that gets
+        // through, or standing water under its band's ceiling - nothing dries
+        // it. Wetter than the band (out of a swim), the water wets nothing
+        // and the clothing dries down to it as before. The body's own
+        // evaporation (M2, below) is left as it was.
+        const auto water_wets = [&]() {
+            float ceiling = -1.0f;
+            float rate = 0.0f;
+            switch (WaterBandOf(env.water_depth_m, params)) {
+            case WaterBand::Pes: ceiling = params.agua_pes_teto; rate = params.agua_pes_taxa; break;
+            case WaterBand::Pernas: ceiling = params.agua_pernas_teto; rate = params.agua_pernas_taxa; break;
+            case WaterBand::Tronco: ceiling = params.agua_tronco_teto; rate = params.agua_tronco_taxa; break;
+            case WaterBand::Cabeca: ceiling = params.agua_cabeca_teto; rate = params.agua_cabeca_taxa; break;
+            case WaterBand::Nenhuma: break;
+            }
+            return Finite(rate, 0.0f) > 0.0f && prev < std::clamp(Finite(ceiling, -1.0f), -1.0f, 1.0f);
+        };
+        if (params.molhando_nao_seca && (out.wetting > 0.0f || water_wets())) {
+            out.drying_held = out.drying > 0.0f;
+            out.dry_air = 0.0f;
+            out.dry_heat = 0.0f;
+            out.dry_shelter = 0.0f;
+            out.dry_sun = 0.0f;
+            out.dry_wind = 0.0f;
+            out.drying = 0.0f;
+        }
+
         // --- M3: one balance per tick ---
         out.wetness = std::clamp(prev + (out.wetting - out.drying) * dt, 0.0f, 1.0f);
+        if (snow_only && out.wetting > 0.0f) {
+            out.wetness = std::min(out.wetness, std::max(prev, snow_cap));
+        }
+
+        // --- D184: standing water, by the band its depth reaches ---
+        out.water_band = WaterBandOf(env.water_depth_m, params);
+        if (out.water_band != WaterBand::Nenhuma) {
+            float ceiling = 0.0f;
+            float rate = 0.0f;
+            switch (out.water_band) {
+            case WaterBand::Pes: ceiling = params.agua_pes_teto; rate = params.agua_pes_taxa; break;
+            case WaterBand::Pernas: ceiling = params.agua_pernas_teto; rate = params.agua_pernas_taxa; break;
+            case WaterBand::Tronco: ceiling = params.agua_tronco_teto; rate = params.agua_tronco_taxa; break;
+            case WaterBand::Cabeca: ceiling = params.agua_cabeca_teto; rate = params.agua_cabeca_taxa; break;
+            case WaterBand::Nenhuma: break;
+            }
+            ceiling = std::clamp(Finite(ceiling, 0.0f), 0.0f, 1.0f);
+            rate = std::max(0.0f, Finite(rate, 0.0f)) * ward_pass; // D286
+            const float risen = std::min(ceiling, prev + rate * dt);
+            if (risen > out.wetness) {
+                out.water_wetting = prev < ceiling ? rate : 0.0f;
+                out.wetness = risen;
+            }
+        }
 
         // --- M2: what the body pays - only while there is water to dry ---
-        if (prev > 0.0f || out.wetting > 0.0f) {
+        if (prev > 0.0f || out.wetting > 0.0f || out.water_wetting > 0.0f) {
             out.evaporation = (base * air_own * out.wind_factor * brake * air_allows) + shelter * air_own;
         }
         return out;
@@ -136,6 +198,82 @@ namespace Longwinter::Mapper
     float StepWetness(float previous, float sealing, const WetnessEnvironment& env, float delta_seconds, const MapperParams& params)
     {
         return StepWetnessDetailed(previous, sealing, env, delta_seconds, params).wetness;
+    }
+
+    float StepWaterShare(float previous_share, float previous_wetness, const WetnessStep& step, bool swimming)
+    {
+        const float after = std::clamp(Finite(step.wetness, 0.0f), 0.0f, 1.0f);
+        if (swimming) {
+            return after > 0.0f ? 1.0f : 0.0f;
+        }
+        if (after <= 1.0e-4f) {
+            return 0.0f;
+        }
+        const float before = std::clamp(Finite(previous_wetness, 0.0f), 0.0f, 1.0f);
+        float water = std::clamp(Finite(previous_share, 0.0f), 0.0f, 1.0f) * before;
+        if (after > before) {
+            const float from_water = std::max(0.0f, Finite(step.water_wetting, 0.0f));
+            const float from_sky = std::max(0.0f, Finite(step.wetting, 0.0f));
+            const float rise = after - before;
+            if (from_water > 0.0f) {
+                water += rise * from_water / (from_water + from_sky);
+            }
+        } else if (before > 0.0f) {
+            water *= after / before;
+        }
+        return std::clamp(water / after, 0.0f, 1.0f);
+    }
+
+    float ColdWaterFactor(float place_ambient, const MapperParams& params)
+    {
+        const float place = Finite(place_ambient, 0.0f);
+        const float start = Finite(params.agua_inteira_inicio, -15.0f);
+        const float full = Finite(params.agua_inteira_plena, -25.0f);
+        if (!(start > full)) {
+            return place <= full ? 1.0f : 0.0f;
+        }
+        return std::clamp((start - place) / (start - full), 0.0f, 1.0f);
+    }
+
+    float WaterWetWeight(float water_share, float air_weight)
+    {
+        const float share = std::clamp(Finite(water_share, 0.0f), 0.0f, 1.0f);
+        const float air = std::clamp(Finite(air_weight, 1.0f), 0.0f, 1.0f);
+        return share + (1.0f - share) * air;
+    }
+
+    WaterBand WaterBandOf(float depth_m, const MapperParams& params)
+    {
+        const float d = Finite(depth_m, 0.0f);
+        const auto from = [](float v) { return std::isfinite(v) ? v : 1.0e9f; };
+        if (d <= 0.0f) {
+            return WaterBand::Nenhuma;
+        }
+        if (d >= from(params.agua_cabeca_fundo)) {
+            return WaterBand::Cabeca;
+        }
+        if (d >= from(params.agua_tronco_fundo)) {
+            return WaterBand::Tronco;
+        }
+        if (d >= from(params.agua_pernas_fundo)) {
+            return WaterBand::Pernas;
+        }
+        if (d >= from(params.agua_pes_fundo)) {
+            return WaterBand::Pes;
+        }
+        return WaterBand::Nenhuma;
+    }
+
+    const char* ToString(WaterBand band)
+    {
+        switch (band) {
+        case WaterBand::Nenhuma: return "Nenhuma";
+        case WaterBand::Pes: return "Pes";
+        case WaterBand::Pernas: return "Pernas";
+        case WaterBand::Tronco: return "Tronco";
+        case WaterBand::Cabeca: return "Cabeca";
+        }
+        return "?";
     }
 
     const char* ToString(WetnessLevel level)

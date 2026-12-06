@@ -1,6 +1,7 @@
 #include "Runtime/Config.h"
 
 #include "Mapper/Clothing.h"
+#include "Mapper/Food.h"
 
 #include <fstream>
 #include <sstream>
@@ -51,6 +52,15 @@ namespace Longwinter::Runtime
 
         const auto ini = Mapper::Ini::Parse(buffer.str());
         const auto result = Mapper::ApplyIni(ini, _mapper, _thermal, _consequences, _debug, _visual);
+
+        if (!Mapper::kWarmMealsInRelease) {
+            _mapper.comida_ligado = false;
+            constexpr std::string_view legacy = " Put a cooking pot over it to cook hot food and drink, which keep you warm for a while.";
+            auto& campfire = _visual.inicio.texto[static_cast<std::size_t>(Apply::IntroEvent::Campfire)];
+            if (const auto offset = campfire.find(legacy); offset != std::string::npos) {
+                campfire.erase(offset, legacy.size());
+            }
+        }
 
         _stamp = stamp;
         _seen_file = true;

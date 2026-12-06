@@ -34,6 +34,13 @@ namespace Longwinter::Mapper
         return it != _entries.end() ? &it->second : nullptr;
     }
 
+    void ActorRoster::Defer(std::uint32_t actor_id, std::uint64_t tick)
+    {
+        if (RosterEntry* entry = Find(actor_id)) {
+            entry->last_seen_tick = tick;
+        }
+    }
+
     bool ActorRoster::Leave(std::uint32_t actor_id, const RemoveFn& remove)
     {
         const auto it = _entries.find(actor_id);

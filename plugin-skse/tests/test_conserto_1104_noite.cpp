@@ -108,7 +108,10 @@ LW_TEST(Conserto1104Noite_KeyLookup_IgnoresCase)
 // D169, item 4: the round's numbers come back on the bench, and the cause.
 LW_TEST(Conserto1104Noite_SeaOfGhosts_Measured)
 {
-    const ThermalParams params;
+    ThermalParams params;
+    params.roupa_na_agua = 1.0f; // D310: the round was measured with the clothing warm in the water
+    params.perda_por_molhado = 0.5f; // D336: and with the straight half-loss
+    params.perda_molhado_curva = 1.0f;
     const float first = Settles(SeaOfGhosts(2.0f, kRoundWetWeight), params);   // swimming only
     const float later = Settles(SeaOfGhosts(5.0f, kRoundWetWeight), params);   // swimming + running flag
     const float before = Settles(SeaOfGhosts(5.0f, 1.0f), params);             // 0.2.25: no D166 weight

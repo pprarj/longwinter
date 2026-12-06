@@ -3,8 +3,8 @@
 // CellClimate.h
 // Longwinter - Mapper (Fase 2)
 //
-// A temperatura do lugar, DERIVADA do que a celula ja carrega - nunca de uma
-// tabela curada por celula (N-6). Celula de mod funciona no dia um.
+// A temperatura deriva dos dados da celula. As minas quentes e a regiao
+// vulcanica usam a classificacao explicita trazida pelo Reader.
 //
 // Cadeia de fallback (M8), em ordem:
 //   interior: keyword da Location (ou de uma mae) -> cor do lighting
@@ -33,6 +33,28 @@ namespace Longwinter::Mapper
     float RegionMildness(float snow_share, const MapperParams& params);
     float SeaColdFloor(float world_y);
 
+    // D192: how much of the snowy-ground cold applies, 0..1, from the share
+    // of snow or ice on the ground (a line from neve_chao_inicio to
+    // neve_chao_cheio).
+    float GroundSnowWeight(float ground_snow, const MapperParams& params);
+    // D192: the place pulled toward neve_chao_teto by that weight; a place
+    // already at or under it is returned as is.
+    float GroundSnowCold(float ambient, float ground_snow, const MapperParams& params);
+
+    // D194: how much of the cold-sea cold applies, 0..1 - the larger of the
+    // open-sea weight (a line from mar_aberto_inicio to mar_aberto_cheio)
+    // and the floating-ice weight (a line from 0 to gelo_flutuante_cheio
+    // pieces).
+    float ColdSeaWeight(float sea_share, int floating_ice, const MapperParams& params);
+    // D194: the place pulled toward mar_gelado_teto by that weight; a place
+    // already at or under it is returned as is.
+    float ColdSeaCold(float ambient, float weight, const MapperParams& params);
+    // D206: the snowy-ground share with the sea under floating ice counted as
+    // snowy ground - pack ice is a snow field, not open water. The sea share
+    // is added at the floating-ice weight (0 to gelo_flutuante_cheio pieces),
+    // capped at 1. With no ice near, the ground share is returned as is.
+    float IcedGroundShare(float ground_snow, float sea_share, int floating_ice, const MapperParams& params);
+
     // Uma lista de tempos de uma Region que toca a celula: o cabecalho RDAT
     // (flag Override, prioridade) e as chances ja somadas pelo leitor.
     struct RegionWeatherList
@@ -41,6 +63,7 @@ namespace Longwinter::Mapper
         int priority = 0;
         float total_chance = 0.0f;
         float snow_chance = 0.0f;
+        bool volcanic = false;
     };
 
     struct RegionShare
@@ -48,6 +71,7 @@ namespace Longwinter::Mapper
         bool has = false;
         float snow = 0.0f;
         bool from_override = false;
+        bool volcanic = false;
     };
 
     // D042 (a D025 estreitada): havendo lista com flag Override,

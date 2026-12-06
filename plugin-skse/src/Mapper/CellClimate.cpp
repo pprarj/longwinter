@@ -124,9 +124,11 @@ namespace Longwinter::Mapper
 
     RegionShare CombineRegionWeather(const std::vector<RegionWeatherList>& lists)
     {
+        RegionShare out;
         bool any_override = false;
         int top = 0;
         for (const auto& list : lists) {
+            out.volcanic = out.volcanic || list.volcanic;
             if (list.override_flag && Finite(list.total_chance, 0.0f) > 0.0f) {
                 top = any_override ? (std::max)(top, list.priority) : list.priority;
                 any_override = true;
@@ -147,7 +149,6 @@ namespace Longwinter::Mapper
             snow += std::clamp(Finite(list.snow_chance, 0.0f), 0.0f, chance);
         }
 
-        RegionShare out;
         if (total > 0.0f) {
             out.has = true;
             out.snow = snow / total;
@@ -171,6 +172,12 @@ namespace Longwinter::Mapper
         CellClimate out;
 
         if (cell.interior) {
+            if (cell.hot_mine) {
+                out.ambient_temp = Finite(params.interior_mina_quente, 76.0f);
+                out.air_temp = out.ambient_temp;
+                out.source = CellSource::InteriorHotMine;
+                return out;
+            }
             // Interior: sem vento, sem tempo, sem noite. A primeira Location
             // da cadeia que casar alguma regra decide.
             for (const auto& keywords : cell.location_chain) {
@@ -214,6 +221,13 @@ namespace Longwinter::Mapper
         snow_share = std::clamp(Finite(snow_share, 0.0f), 0.0f, 1.0f);
 
         const float base = params.exterior_ameno - params.exterior_amplitude_neve * snow_share;
+        if (cell.volcanic_region) {
+            out.volcanic_region_heat = Finite(params.calor_regiao_vulcanica, 34.0f);
+            if (cell.volcanic_water) {
+                out.hot_spring_heat = Finite(params.calor_termas, 30.0f);
+            }
+        }
+        const float natural_heat = out.volcanic_region_heat + out.hot_spring_heat;
         const bool night = IsNight(cell.game_hour, params);
         // D160 (M5): a clear night is colder than a cloudy one. The same
         // branch that picks `tempo_agradavel` below: snow and rain beat the
@@ -222,7 +236,7 @@ namespace Longwinter::Mapper
         const float night_term = night ? (clear_sky ? params.noite_limpa : params.noite) : 0.0f;
         out.night = night;
         out.night_clear = night && clear_sky;
-        out.air_temp = base + night_term;
+        out.air_temp = base + night_term + natural_heat;
 
         float ambient = base;
         if (cell.weather_snow) {
@@ -266,7 +280,7 @@ namespace Longwinter::Mapper
             out.sun_term = sol * keep;
             ambient += out.sun_term;
         }
-        out.ambient_temp = ambient;
+        out.ambient_temp = ambient + natural_heat;
         out.wind_raw = -wind * params.vento_max;
         return out;
     }
@@ -292,6 +306,68 @@ namespace Longwinter::Mapper
         return it->second;
     }
 
+    float GroundSnowWeight(float ground_snow, const MapperParams& params)
+    {
+        const float g = std::clamp(Finite(ground_snow, 0.0f), 0.0f, 1.0f);
+        const float lo = Finite(params.neve_chao_inicio, 0.10f);
+        const float hi = Finite(params.neve_chao_cheio, 0.80f);
+        if (hi <= lo) {
+            return g >= hi && g > 0.0f ? 1.0f : 0.0f;
+        }
+        return std::clamp((g - lo) / (hi - lo), 0.0f, 1.0f);
+    }
+
+    float GroundSnowCold(float ambient, float ground_snow, const MapperParams& params)
+    {
+        const float weight = GroundSnowWeight(ground_snow, params);
+        const float floor_temp = Finite(params.neve_chao_teto, -39.0f);
+        if (weight <= 0.0f || !std::isfinite(ambient) || ambient <= floor_temp) {
+            return ambient;
+        }
+        return ambient - weight * (ambient - floor_temp);
+    }
+
+    float ColdSeaWeight(float sea_share, int floating_ice, const MapperParams& params)
+    {
+        const float s = std::clamp(Finite(sea_share, 0.0f), 0.0f, 1.0f);
+        const float lo = Finite(params.mar_aberto_inicio, 0.20f);
+        const float hi = Finite(params.mar_aberto_cheio, 0.70f);
+        float sea = 0.0f;
+        if (hi <= lo) {
+            sea = s >= hi && s > 0.0f ? 1.0f : 0.0f;
+        } else {
+            sea = std::clamp((s - lo) / (hi - lo), 0.0f, 1.0f);
+        }
+        const float full = Finite(params.gelo_flutuante_cheio, 24.0f);
+        float ice = 0.0f;
+        if (floating_ice > 0) {
+            ice = full <= 0.0f ? 1.0f : std::clamp(static_cast<float>(floating_ice) / full, 0.0f, 1.0f);
+        }
+        return (std::max)(sea, ice);
+    }
+
+    float IcedGroundShare(float ground_snow, float sea_share, int floating_ice, const MapperParams& params)
+    {
+        const float g = std::clamp(Finite(ground_snow, 0.0f), 0.0f, 1.0f);
+        const float s = std::clamp(Finite(sea_share, 0.0f), 0.0f, 1.0f);
+        const float full = Finite(params.gelo_flutuante_cheio, 24.0f);
+        if (floating_ice <= 0 || s <= 0.0f) {
+            return g;
+        }
+        const float ice = full <= 0.0f ? 1.0f : std::clamp(static_cast<float>(floating_ice) / full, 0.0f, 1.0f);
+        return (std::min)(1.0f, g + s * ice);
+    }
+
+    float ColdSeaCold(float ambient, float weight, const MapperParams& params)
+    {
+        const float w = std::clamp(Finite(weight, 0.0f), 0.0f, 1.0f);
+        const float floor_temp = Finite(params.mar_gelado_teto, -30.0f);
+        if (w <= 0.0f || !std::isfinite(ambient) || ambient <= floor_temp) {
+            return ambient;
+        }
+        return ambient - w * (ambient - floor_temp);
+    }
+
     float SeaColdFloor(float world_y)
     {
         // Mar do norte SEMPRE congela, sul nunca. Additive ao share: Dawnstar 40k ~-34, Winterhold 60k ~-52.
@@ -310,6 +386,8 @@ namespace Longwinter::Mapper
             return "interior-lighting";
         case CellSource::InteriorDefault:
             return "interior-default";
+        case CellSource::InteriorHotMine:
+            return "interior-hot-mine";
         case CellSource::ExteriorRegion:
             return "exterior-region";
         case CellSource::ExteriorClimate:

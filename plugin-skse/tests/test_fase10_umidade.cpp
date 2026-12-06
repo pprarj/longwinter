@@ -286,13 +286,19 @@ LW_TEST(Umidade_S3_LargeFire_DriesFastAndRecovers)
 
 LW_TEST(Umidade_S4a_RainUnderForrada_LargeFire_BalanceDries)
 {
-    const MapperParams mp;
+    // D264: while the rain reaches the clothing the fire warms and does not
+    // dry. The D160 balance (the fire wins) is kept behind the switch.
+    MapperParams mp;
     const ThermalParams tp;
     const Result r = Run(S4a(), mp, tp);
     LW_CHECK(r.bounded);
-    LW_CHECK(r.first_wetting > 0.0f);           // the rain does reach the clothing
-    LW_CHECK(r.first_drying > r.first_wetting); // and the fire wins
-    LW_CHECK(r.t_dry > 0.0f);
+    LW_CHECK(r.first_wetting > 0.0f); // the rain does reach the clothing
+    LW_CHECK_NEAR(r.first_drying, 0.0f, 1e-9f);
+    LW_CHECK(r.t_dry < 0.0f); // never dry in the rain
+    mp.molhando_nao_seca = false;
+    const Result old = Run(S4a(), mp, tp);
+    LW_CHECK(old.first_drying > old.first_wetting); // off: the fire wins
+    LW_CHECK(old.t_dry > 0.0f);
 }
 
 LW_TEST(Umidade_S4b_RainInTheOpen_SmallFire_BalanceWets)
@@ -301,8 +307,9 @@ LW_TEST(Umidade_S4b_RainInTheOpen_SmallFire_BalanceWets)
     const ThermalParams tp;
     const Result r = Run(S4b(), mp, tp);
     LW_CHECK(r.bounded);
-    LW_CHECK(r.first_drying > 0.0f);            // the small fire dries something
-    LW_CHECK(r.first_wetting > r.first_drying); // and the rain wins
+    // D264: the small fire dries nothing while the rain wets; the rain wins.
+    LW_CHECK_NEAR(r.first_drying, 0.0f, 1e-9f);
+    LW_CHECK(r.first_wetting > r.first_drying);
     LW_CHECK(r.t_soaked > 0.0f && r.t_soaked <= 600.0f);
 }
 
@@ -317,7 +324,13 @@ LW_TEST(Umidade_S5a_SnowExtremeCold_BarelyWets)
     const Result wet = Run(rain, mp, tp, kDt);
     LW_CHECK(snow.bounded);
     LW_CHECK(snow.first_wetting <= 0.05f * wet.first_wetting);
-    LW_CHECK(snow.wet_end < 0.25f);
+    // D264: the snow still barely wets, but while it falls nothing dries it,
+    // so a whole day in it adds up (0.83 measured, 2026-11-25) - still short
+    // of soaked. Off, the D160 snow air dries it as before.
+    LW_CHECK(snow.wet_end < 0.9f);
+    MapperParams balance = mp;
+    balance.molhando_nao_seca = false;
+    LW_CHECK(Run(S5a(), balance, tp).wet_end < 0.25f);
 }
 
 LW_TEST(Umidade_S5b_SnowNearFreezing_WetsNearTheRainRate)
@@ -332,7 +345,9 @@ LW_TEST(Umidade_S5b_SnowNearFreezing_WetsNearTheRainRate)
     LW_CHECK(snow.bounded);
     LW_CHECK(snow.first_wetting >= 0.7f * wet.first_wetting);
     LW_CHECK(snow.first_wetting <= wet.first_wetting);
-    LW_CHECK(snow.t_soaked > 0.0f);
+    // D342: the snow stops at its ceiling, under soaked.
+    LW_CHECK(snow.t_soaked < 0.0f);
+    LW_CHECK(snow.wet_end <= mp.teto_neve_molhado + 1e-4f);
 }
 
 LW_TEST(Umidade_S6_ColdInterior_DriesSlowlyWithoutWind)
@@ -534,8 +549,15 @@ LW_TEST(Umidade_Balance_WettingAndDryingTogether)
     env.heat_received = 30.0f;
     const WetnessStep s = StepWetnessDetailed(0.5f, 0.2f, env, kDt, mp);
     LW_CHECK(s.wetting > 0.0f);
-    LW_CHECK(s.drying > 0.0f);
-    LW_CHECK_NEAR(s.wetness, 0.5f + (s.wetting - s.drying) * kDt, 1e-6);
+    // D264: getting wet, the fire dries nothing; the balance is the wetting.
+    LW_CHECK(s.drying_held);
+    LW_CHECK_NEAR(s.drying, 0.0, 1e-9);
+    LW_CHECK_NEAR(s.wetness, 0.5f + s.wetting * kDt, 1e-6);
+    MapperParams balance = mp;
+    balance.molhando_nao_seca = false;
+    const WetnessStep b = StepWetnessDetailed(0.5f, 0.2f, env, kDt, balance);
+    LW_CHECK(b.drying > 0.0f);
+    LW_CHECK_NEAR(b.wetness, 0.5f + (b.wetting - b.drying) * kDt, 1e-6);
     // The rain air dries nothing by itself (fSecarChuvaAr 0) - only the fire.
     LW_CHECK_NEAR(s.dry_air, 0.0, 1e-9);
 }
@@ -781,21 +803,23 @@ LW_TEST(Umidade_Assemble_WaterMarginOnlyOutside_CoastIsAParameter)
     CellTemperatureState cells;
     const Assembled in = Assemble(h, state, cells, 3.0f, mp, tp);
     LW_CHECK_NEAR(in.input.ambient_temp, in.cell.ambient_temp, 1e-5);
-    // Outside, the margin still holds the water's cold.
+    // Outside after a swim, the margin still holds the water's cold.
+    state.water_share = 1.0f;
     h.cell = ClearDay(0.0f, 0.0f);
     CellTemperatureState cells2;
     const Assembled out = Assemble(h, state, cells2, 3.0f, mp, tp);
     LW_CHECK(out.input.ambient_temp < out.cell.ambient_temp);
-    // The coast: a mild place far north is held under the sea's cold.
+    // D192 (was the latitude coast): a mild place on all-snow ground is
+    // pulled to the snowy-ground floor; latitude alone does nothing.
     h.near_water = false;
     h.cell.world_y = 40000.0f;
     CellTemperatureState cells3;
-    const float coast = SeaColdFloor(40000.0f) * mp.costa_fator;
-    LW_CHECK_NEAR(Assemble(h, state, cells3, 3.0f, mp, tp).input.ambient_temp, coast, 1e-3);
-    MapperParams off = mp;
-    off.costa_fator = 0.0f;
+    const float mild = Assemble(h, state, cells3, 3.0f, mp, tp).input.ambient_temp;
+    LW_CHECK(mild > mp.neve_chao_teto);
+    h.cell.has_ground_snow = true;
+    h.cell.ground_snow = 1.0f;
     CellTemperatureState cells4;
-    LW_CHECK(Assemble(h, state, cells4, 3.0f, off, tp).input.ambient_temp > coast);
+    LW_CHECK_NEAR(Assemble(h, state, cells4, 3.0f, mp, tp).input.ambient_temp, mp.neve_chao_teto, 1e-3);
 }
 
 LW_TEST(Umidade_Levels_AndWhatThePlayerIsTold)

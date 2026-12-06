@@ -50,7 +50,7 @@ namespace
     }
 }
 
-// The author's case: soaked, out of the water, cold, no fire - the body
+// The reported case: soaked, out of the water, cold, no fire - the body
 // never rises, tick after tick. The same body DRY rises, so the hold is the
 // rule and not a target that happens to be low.
 LW_TEST(WetCold_NoHeat_BodyNeverRises)

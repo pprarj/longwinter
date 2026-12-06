@@ -165,23 +165,19 @@ LW_TEST(ClothingForm_Heat_Degenerate)
     LW_CHECK_EQ(HeatRetention(0.0f, params), 0.0f);
 }
 
-// The difficulty reaches the heat received, not only the place. Before,
-// the place was all it scaled, and an inhabited interior (place = 0) came
-// out identical on the three levels, fire or no fire. Near the hearths the
-// three levels now differ, naked and dressed, in the order of severity.
-LW_TEST(ClothingForm_Interior_NearHearth_ThreeLevelsDiffer)
+// D212: the difficulty does NOT scale the fire (it did until this
+// round, which made the inn on Realista overheat). Near the
+// hearths the three levels give the same body, naked and dressed: the fire,
+// up to its ceiling, is the environment.
+LW_TEST(ClothingForm_Interior_NearHearth_ThreeLevelsSame)
 {
     const ThermalParams params;
     for (const float insulation : { 0.0f, 64.0f }) {
-        float previous = -1.0f;
         for (const auto level : kLevels) {
             const auto input = InhabitedInterior(insulation, level, true);
-            const float env = SumHeatSources(input.heat_sources, params)
-                * GetDifficultyMultipliers(level).severidade_ambiente;
+            const float env = FireWarmth(SumHeatSources(input.heat_sources, params), 0.0f, params);
             const auto out = Settle(input);
             LW_CHECK_NEAR(out.body_temp, std::fmin(100.0f, ClothedTarget(env, insulation, params)), 1e-3);
-            LW_CHECK(out.body_temp > previous + 1.0f);
-            previous = out.body_temp;
         }
     }
     // The race is part of what the body receives, and the difficulty scales

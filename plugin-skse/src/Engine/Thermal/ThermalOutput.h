@@ -39,5 +39,10 @@ namespace Longwinter::Engine::Thermal
         // D156 measured: true when the wet-cold hold kept the body from
         // warming this tick (the warming side was due and was held).
         bool wet_cold_held = false;
+
+        // D262: how much of the extreme-cold rule held this tick [0,1], and
+        // the multiplier it put on the cooling rate (1 = none).
+        float extreme_cold = 0.0f;
+        float extreme_brake = 1.0f;
     };
 }

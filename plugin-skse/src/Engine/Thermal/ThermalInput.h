@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 // ThermalInput.h
 // Longwinter - Engine/Thermal (nucleo puro)
 //
@@ -17,6 +19,9 @@ namespace Longwinter::Engine::Thermal
         // --- O ambiente (N-6, N-1) ---
         float ambient_temp = 0.0f; // T_lugar, escala abstrata, derivado por celula (Fase 2)
         float wind_raw = 0.0f;     // Vento_bruto; tipicamente <= 0 (esfria), eixo proprio (N-1)
+        std::optional<float> cold_shelter_floor;
+        float external_cold_ambient_gain = 0.0f;
+        float external_cold_wind_gain = 0.0f;
 
         // --- A roupa (Q18, N-2, N-3) ---
         float clothing_insulation = 0.0f; // Isolamento_roupa, >= 0
@@ -41,9 +46,15 @@ namespace Longwinter::Engine::Thermal
         // wetness * wet_weight. 1 = all of it (every caller before D166);
         // the Mapper lowers it in a mild region (Assemble).
         float wet_weight = 1.0f;
+        // D335: the shelter around the body lets wet clothing warm (a lined
+        // tent): the wet-cold hold (D156) does not apply. The Mapper sets it.
+        bool wet_hold_released = false;
 
         // --- Calor recebido (Q24, Q38, Q36) ---
         ThermalHeatSources heat_sources; // fontes proximas, com raio
+        // Other mods' fires join the environmental heat calculation. Keep the
+        // ordinary sources separate for drying, camp perks and other systems.
+        ThermalHeatSources external_fire_sources;
         float hot_food_bonus = 0.0f;
         float hot_drink_bonus = 0.0f;
         float magic_bonus = 0.0f;
@@ -62,6 +73,13 @@ namespace Longwinter::Engine::Thermal
         bool prev_frostbite_marker = false; // Q29 - terminal; so se apaga por acao externa
 
         // --- Agua gelida (Frostfall paridade) ---
+        // D262: in the open - an exterior cell, out of any shelter. Only here
+        // the extreme-cold rule reads; a shelter's floor and an interior are
+        // left as they were. The Assemble fills it.
+        bool open_sky = false;
+        // Set only for exposure on land, outside cover. A value of 1 keeps
+        // the same cooling rate for wet clothing straight out of the water.
+        std::optional<float> land_cooling_water_share;
         bool is_swimming = false; // frigid water shock - Frostfall ColdWaterEffect 40/60/80 + 30s frigid timer
 
         // --- O tique (Q28 precisa de tempo para ter inercia) ---

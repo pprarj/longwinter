@@ -274,10 +274,10 @@ LW_TEST(Mapper_IniWriter_RealIni_WrittenIsApplied)
 {
     std::string text = ReadAll(LW_INI_REAL);
     const Applied before = ApplyText(text);
-    LW_CHECK(!before.visual.termometro.ligado);
+    LW_CHECK(before.visual.termometro.ligado); // D251: on by default
 
     LW_CHECK(SetIniValue(text, "Celula", "fVentoMax", FormatIniFloat(40.0f)) == IniWrite::Uncommented);
-    LW_CHECK(SetIniValue(text, "Thermometer", "bThermometerEnabled", FormatIniBool(true)) == IniWrite::Uncommented);
+    LW_CHECK(SetIniValue(text, "Thermometer", "bThermometerEnabled", FormatIniBool(false)) == IniWrite::Uncommented);
     LW_CHECK(SetIniValue(text, "Thermometer", "fThermometerUpdateSec", FormatIniFloat(12.0f)) == IniWrite::Uncommented);
     LW_CHECK(SetIniValue(text, "NPCs", "iSeguidorRefresco", FormatIniInt(2)) == IniWrite::Uncommented);
     LW_CHECK(SetIniValue(text, "Debug", "iCustoACadaTiques", FormatIniInt(5)) == IniWrite::Replaced);
@@ -285,7 +285,7 @@ LW_TEST(Mapper_IniWriter_RealIni_WrittenIsApplied)
     const Applied after = ApplyText(text);
     LW_CHECK_EQ(after.result.rejected, 0);
     LW_CHECK_NEAR(after.mapper.vento_max, 40.0, 1e-6);
-    LW_CHECK(after.visual.termometro.ligado);
+    LW_CHECK(!after.visual.termometro.ligado);
     LW_CHECK_NEAR(after.visual.termometro.intervalo, 12.0f, 1e-6f);
     LW_CHECK_EQ(after.consequences.seguidor_refresco, 2);
     LW_CHECK_EQ(after.debug.cost_every_ticks, 5);

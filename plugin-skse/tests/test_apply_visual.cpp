@@ -41,7 +41,8 @@ LW_TEST(Apply_Visual_EverySwitchBornOff)
     LW_CHECK(params.tela_ligada);
     LW_CHECK(params.tremor_ligado);
     LW_CHECK(params.desmaio_fade);
-    LW_CHECK(!params.beber_ligado);
+    LW_CHECK(params.beber_ligado); // D291 (Fase 16): on by default
+    LW_CHECK(params.beber_caneca);
     LW_CHECK(params.barra_ligada);
 }
 
@@ -215,16 +216,16 @@ LW_TEST(Apply_Visual_ScreenFor_ThreeDeepStagesPerSide_Mirrored)
     LW_CHECK_NEAR(ScreenFor(Stage::Hipotermia, custom).strength, 0.5, 1e-6);
 }
 
-LW_TEST(Apply_Visual_ShakesIn_TheTwoDeepestOfEachSide)
+// D218: only the cold's two deepest stages shake; the heat keeps its tint.
+LW_TEST(Apply_Visual_ShakesIn_OnlyTheTwoDeepestOfTheCold)
 {
     int shaking = 0;
     for (std::size_t i = 0; i < kStageCount; ++i) {
-        const Stage stage = StageAt(i);
-        shaking += ShakesIn(stage) ? 1 : 0;
-        LW_CHECK_EQ(ShakesIn(stage), ShakesIn(Mirror(stage)));
+        shaking += ShakesIn(StageAt(i)) ? 1 : 0;
     }
-    LW_CHECK_EQ(shaking, 4);
+    LW_CHECK_EQ(shaking, 2);
     LW_CHECK(ShakesIn(Stage::Hipotermia) && ShakesIn(Stage::Morte));
+    LW_CHECK(!ShakesIn(Stage::Exaustao) && !ShakesIn(Stage::Desmaio));
     LW_CHECK(!ShakesIn(Stage::Congelando) && !ShakesIn(Stage::Superaquecido));
 }
 

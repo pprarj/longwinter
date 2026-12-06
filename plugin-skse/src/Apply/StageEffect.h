@@ -14,6 +14,8 @@
 #include "Engine/Thermal/ThermalParams.h"
 #include "Engine/Thermal/ThermalTypes.h"
 
+#include <array>
+#include <cstddef>
 #include <string>
 
 namespace Longwinter::Apply
@@ -30,6 +32,11 @@ namespace Longwinter::Apply
     // Frostbite: the maximum health held while the penalty lasts, in any
     // stage (D064, D083). The stage text no longer repeats it.
     std::string FrostbiteEffectText(const Consequences& consequences);
+
+    // D257: the text of one frostbitten part at `grade` (empty at 0): the
+    // grade, what it takes now, and how it heals.
+    std::string FrostbitePartText(BodyPart part, int grade, const ConsequenceParams& params,
+        Engine::Thermal::Difficulty difficulty);
 
     // The named levels of the clothing's water, the same as
     // Mapper::WetnessLevel (the Mapper sits above this layer, so the runtime
@@ -51,4 +58,33 @@ namespace Longwinter::Apply
 
     // Exposure debt: the slower recovery while any debt is left (D066).
     std::string DebtEffectText(float debt, const ConsequenceParams& params);
+
+    // D341: the cold damage, named on its own line while the stage deals it
+    // (empty when the stage deals none).
+    std::string ColdDamageEffectText(Engine::Thermal::Stage stage, const ConsequenceParams& params,
+        Engine::Thermal::Difficulty difficulty);
+
+    // D325: what a tick does with one display ability of ours. Skip: the
+    // form did not resolve, and nothing of it reaches the engine - not the
+    // add, not the remove. Keep: it already is as wanted.
+    enum class CarryAction
+    {
+        Skip,
+        Keep,
+        Add,
+        Remove
+    };
+    CarryAction PlanCarry(bool resolved, bool has, bool want);
+
+    // D325: how many abilities resolved (the spell and its effect both) -
+    // the number the log says, not the number the code expects.
+    template <std::size_t N>
+    std::size_t CountResolved(const std::array<bool, N>& resolved)
+    {
+        std::size_t n = 0;
+        for (const bool ok : resolved) {
+            n += ok ? 1 : 0;
+        }
+        return n;
+    }
 }

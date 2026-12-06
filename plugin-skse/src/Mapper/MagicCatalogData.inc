@@ -22,6 +22,8 @@
 { "LW_SpellDrink", 0x85E, 0x86A, 0x876, MagicLine::Drink, MagicTier::Aprendiz },
 { "LW_SpellShelterMenor", 0x85F, 0x86B, 0x877, MagicLine::Shelter, MagicTier::Adepto },
 { "LW_SpellShelterMaior", 0x860, 0x86C, 0x878, MagicLine::Shelter, MagicTier::None },
+{ "LW_SpellWard", 0x92B, 0x92C, 0x92D, MagicLine::Ward, MagicTier::Aprendiz },
+{ "LW_SpellDry", 0x92E, 0x92F, 0x930, MagicLine::Dry, MagicTier::Novato },
 #endif
 
 #ifdef LW_CONJURED_CATALOG

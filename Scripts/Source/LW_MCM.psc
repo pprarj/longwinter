@@ -1,6 +1,6 @@
 Scriptname LW_MCM extends SKI_ConfigBase
-{Longwinter MCM (D149). Every option reads and writes Longwinter.ini through
- the DLL settings bridge (LW_Settings, D148): a change is saved at once and
+{Longwinter MCM. Every option reads and writes Longwinter.ini through
+ the DLL settings bridge (LW_Settings): a change is saved at once and
  the next tick already runs with it. The pages and keys come from the DLL's
  settings catalog, the same list the SKSE Menu Framework page shows.}
 
@@ -16,10 +16,24 @@ Int Property KIND_TEXT = 3 AutoReadonly
 Int Property KIND_CHOICE = 4 AutoReadonly
 Int Property KIND_KEY = 5 AutoReadonly
 
+; D181: one SkyUI column holds about this many characters of label plus
+; value; past it the value is drawn over the label. Measured on the 11-13
+; prints: "Difficulty level" + "Intermediate - the default" (42) fit,
+; "Worst the cold can do" + "Death where the level allows" (49) touched.
+Int Property ROW_CHARS = 42 AutoReadonly
+
+; D180: set when this menu left SkyUI's list for the SKSE Menu Framework.
+Bool _hiddenForMenuFramework = False
+
 ; Option id -> catalog entry, for the page on screen.
 Int[] _optIds
 Int[] _optEntries
 Int _optCount
+
+; Fase 18 (D323): the Status page's guide book option; -1 off that page.
+Int _guideOption = -1
+Int _refuseOption = -1 ; D343
+Int _reshowOption = -1
 
 ; -- Version: a new list of pages reaches saves made with the old menu -----
 
@@ -35,6 +49,50 @@ Event OnConfigInit()
 	ModName = "Longwinter"
 	BuildPages()
 EndEvent
+
+; -- D180: one menu. With the SKSE Menu Framework holding the pages, this
+; MCM leaves SkyUI's list; without it, the MCM stays with every page. The
+; player alias (SKI_PlayerLoadGameAlias, D153) runs this on every load, and
+; the first registration of a new game runs it too.
+
+Event OnGameReload()
+	Parent.OnGameReload()
+	ApplyMenuHost()
+EndEvent
+
+Event OnConfigRegister()
+	ApplyMenuHost()
+EndEvent
+
+Function ApplyMenuHost()
+	SKI_ConfigManager manager = Game.GetFormFromFile(0x00000802, "SkyUI_SE.esp") as SKI_ConfigManager
+	If manager == None
+		Return
+	EndIf
+	If LW_Settings.MenuFrameworkActive()
+		; -2 = the manager is busy: try again, ten times at most.
+		Int tries = 0
+		Int ret = -2
+		While ret == -2 && tries < 10
+			tries += 1
+			ret = manager.UnregisterMod(Self)
+			If ret == -2 && tries < 10
+				Utility.Wait(0.5)
+			EndIf
+		EndWhile
+		If ret != -2
+			_hiddenForMenuFramework = True
+		EndIf
+		Debug.Trace("Longwinter MCM: the SKSE Menu Framework holds the pages; off the MCM list (UnregisterMod=" + ret + ", tries=" + tries + ")")
+	ElseIf _hiddenForMenuFramework
+		; The SMF left after this save hid the menu: back on the list.
+		Int id = manager.RegisterMod(Self, ModName)
+		If id >= 0
+			_hiddenForMenuFramework = False
+		EndIf
+		Debug.Trace("Longwinter MCM: no SKSE Menu Framework; back on the MCM list (RegisterMod=" + id + ")")
+	EndIf
+EndFunction
 
 Event OnConfigOpen()
 	; An edit made in the ini with the game running shows up here.
@@ -64,6 +122,9 @@ Event OnPageReset(String a_page)
 	_optIds = new Int[128]
 	_optEntries = new Int[128]
 	_optCount = 0
+	_guideOption = -1
+	_refuseOption = -1
+	_reshowOption = -1
 	SetCursorFillMode(TOP_TO_BOTTOM)
 	SetCursorPosition(0)
 
@@ -86,13 +147,17 @@ Event OnPageReset(String a_page)
 	EndWhile
 EndEvent
 
-; The contract's number (major*10000 + minor*100 + patch) as x.y.z - one
-; source for the label and for GetVersion (D153).
+; Format the contract version for the player, omitting a zero patch.
 String Function VersionString(Int code)
 	If code <= 0
 		Return "unknown"
 	EndIf
-	Return (code / 10000) + "." + ((code / 100) % 100) + "." + (code % 100)
+	String majorMinor = (code / 10000) + "." + ((code / 100) % 100)
+	Int patch = code % 100
+	If patch == 0
+		Return majorMinor
+	EndIf
+	Return majorMinor + "." + patch
 EndFunction
 
 ; A temperature as text with one decimal, rounded: -89.27 -> "-89.3".
@@ -141,17 +206,17 @@ Function ShowStatus()
 	; a little under zero, and the stage index said nothing to the player.
 	AddTextOption("Body temperature", Tenths(Longwinter.GetTemperature(player)), OPTION_FLAG_DISABLED)
 	AddTextOption("Current stage", StageName(Longwinter.GetStage(player)), OPTION_FLAG_DISABLED)
-	String sheltered = "No"
-	If Longwinter.IsSheltered(player)
-		sheltered = "Yes"
-	EndIf
-	AddTextOption("In a shelter", sheltered, OPTION_FLAG_DISABLED)
+	AddTextOption("In a shelter", LW_Settings.GetShelterStatus(), OPTION_FLAG_DISABLED)
 	AddTextOption("Difficulty level", DifficultyText(), OPTION_FLAG_DISABLED)
 	SetCursorPosition(1)
 	AddHeaderOption("How settings work")
 	AddTextOption("Saved at once", "", OPTION_FLAG_DISABLED)
 	AddTextOption("Applied on the next update", "", OPTION_FLAG_DISABLED)
 	AddTextOption("Advanced pages come last", "", OPTION_FLAG_DISABLED)
+	AddHeaderOption("Guide")
+	_guideOption = AddTextOption("Notes for the Long Winter", "Take a copy")
+	_refuseOption = AddToggleOption("Never show first-run messages", LW_Settings.IntroRefused())
+	_reshowOption = AddTextOption("First-run messages", "Show again here")
 EndFunction
 
 ; D171: the level in play, by the name the menu gives it. A test run's
@@ -195,6 +260,19 @@ String Function ChoiceText(Int e, Int a_value)
 	Return a_value as String
 EndFunction
 
+; D181: a text shows as much as fits beside its label; the dialog opens the
+; whole text.
+String Function Preview(String a_label, String a_text)
+	Int room = ROW_CHARS - StringUtil.GetLength(a_label)
+	If room < 8
+		room = 8
+	EndIf
+	If StringUtil.GetLength(a_text) <= room
+		Return a_text
+	EndIf
+	Return StringUtil.Substring(a_text, 0, room - 3) + "..."
+EndFunction
+
 Function AddEntry(Int e)
 	Int kind = LW_Settings.EntryKind(e)
 	String label = LW_Settings.EntryLabel(e)
@@ -206,7 +284,7 @@ Function AddEntry(Int e)
 	ElseIf kind == KIND_FLOAT
 		option = AddSliderOption(label, ReadFloat(e), LW_Settings.EntryFormat(e))
 	ElseIf kind == KIND_TEXT
-		option = AddInputOption(label, ReadText(e))
+		option = AddInputOption(label, Preview(label, ReadText(e)))
 	ElseIf kind == KIND_CHOICE
 		option = AddMenuOption(label, ChoiceText(e, ReadInt(e)))
 	ElseIf kind == KIND_KEY
@@ -272,7 +350,7 @@ Function ShowValue(Int a_option, Int e)
 	ElseIf kind == KIND_FLOAT
 		SetSliderOptionValue(a_option, ReadFloat(e), LW_Settings.EntryFormat(e))
 	ElseIf kind == KIND_TEXT
-		SetInputOptionValue(a_option, ReadText(e))
+		SetInputOptionValue(a_option, Preview(LW_Settings.EntryLabel(e), ReadText(e)))
 	ElseIf kind == KIND_CHOICE
 		SetMenuOptionValue(a_option, ChoiceText(e, ReadInt(e)))
 	ElseIf kind == KIND_KEY
@@ -283,6 +361,22 @@ EndFunction
 ; -- Option events ------------------------------------------------------------
 
 Event OnOptionSelect(Int a_option)
+	If a_option == _guideOption && _guideOption >= 0
+		LW_Settings.GiveGuide()
+		SetTextOptionValue(a_option, "In your pack")
+		Return
+	EndIf
+	If a_option == _refuseOption && _refuseOption >= 0
+		Bool refused = !LW_Settings.IntroRefused()
+		LW_Settings.SetIntroRefused(refused)
+		SetToggleOptionValue(a_option, refused)
+		Return
+	EndIf
+	If a_option == _reshowOption && _reshowOption >= 0
+		LW_Settings.ResetIntroSeen()
+		SetTextOptionValue(a_option, "Done")
+		Return
+	EndIf
 	Int e = EntryOf(a_option)
 	If e < 0 || LW_Settings.EntryKind(e) != KIND_BOOL
 		Return
@@ -388,6 +482,14 @@ Event OnOptionDefault(Int a_option)
 EndEvent
 
 Event OnOptionHighlight(Int a_option)
+	If a_option == _refuseOption && _refuseOption >= 0
+		SetInfoText("On, no welcome, book or first-time hint shows in any game, a new one included, until you turn it off. Kept outside the save.")
+		Return
+	EndIf
+	If a_option == _reshowOption && _reshowOption >= 0
+		SetInfoText("The welcome and the first-time hints of this game show again, each once more. The book has its own option.")
+		Return
+	EndIf
 	Int e = EntryOf(a_option)
 	If e < 0
 		Return

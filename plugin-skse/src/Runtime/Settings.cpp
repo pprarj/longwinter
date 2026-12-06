@@ -1,9 +1,16 @@
 #include "Runtime/Settings.h"
 
+#include "Runtime/Contract.h"
+#include "Runtime/Thermometer.h"
+#include "Runtime/Shortcut.h"
+#include "Runtime/SettingsPage.h"
+
 #include "Mapper/Ini.h"
 #include "Mapper/IniWriter.h"
 #include "Mapper/SettingsCatalog.h"
 #include "Runtime/Config.h"
+#include "Runtime/Hud.h"
+#include "Runtime/Intro.h"
 
 #include <cmath>
 #include <fstream>
@@ -135,6 +142,14 @@ namespace Longwinter::Runtime::Settings
         Config::Get().RequestReload();
         static constexpr const char* kKinds[] = { "replaced", "uncommented", "inserted", "section added", "refused" };
         spdlog::info("Settings: [{}] {} = {} ({}).", section, key, value, kKinds[static_cast<int>(kind)]);
+        // D235: the widget places reach the HUD now. A menu that holds the
+        // clock holds the tick, and the tick was the only way there; every
+        // write pushes, so edits between two closings are never lost.
+        {
+            Apply::ThermometerParams placement;
+            Mapper::ApplyWidgetPlacement(s.parsed, placement);
+            Hud::SetPlacement(placement);
+        }
         return true;
     }
 
@@ -184,7 +199,9 @@ namespace Longwinter::Runtime::Settings
         std::int32_t GetInt(RE::StaticFunctionTag*, RE::BSFixedString a_section, RE::BSFixedString a_key,
             std::int32_t a_default)
         {
-            return IntOr(a_section.c_str(), a_key.c_str(), a_default);
+            const int value = IntOr(a_section.c_str(), a_key.c_str(), a_default);
+            const auto* entry = Mapper::FindSetting(a_section.c_str(), a_key.c_str());
+            return entry && entry->kind == Mapper::SettingKind::Key ? value & Mapper::kShortcutKeyMask : value;
         }
 
         bool GetBool(RE::StaticFunctionTag*, RE::BSFixedString a_section, RE::BSFixedString a_key, bool a_default)
@@ -221,6 +238,10 @@ namespace Longwinter::Runtime::Settings
 
         bool SetInt(RE::StaticFunctionTag*, RE::BSFixedString a_section, RE::BSFixedString a_key, std::int32_t a_value)
         {
+            const auto* entry = Mapper::FindSetting(a_section.c_str(), a_key.c_str());
+            if (entry && entry->kind == Mapper::SettingKind::Key && a_value > 0 && a_value <= Mapper::kShortcutKeyMask) {
+                a_value |= Shortcut::Modifiers();
+            }
             return WriteFromPapyrus(a_section, a_key, Mapper::FormatIniInt(a_value));
         }
 
@@ -273,6 +294,10 @@ namespace Longwinter::Runtime::Settings
         RE::BSFixedString EntryLabel(RE::StaticFunctionTag*, std::int32_t a_index)
         {
             const auto* e = Entry(a_index);
+            if (e && e->kind == Mapper::SettingKind::Key) {
+                const int value = IntOr(e->section, e->key, 0);
+                return Fixed(std::string(e->label) + " (" + Mapper::ShortcutName(value) + ")");
+            }
             return e ? Fixed(e->label) : RE::BSFixedString();
         }
 
@@ -338,6 +363,41 @@ namespace Longwinter::Runtime::Settings
             return Fixed("{" + std::to_string(e ? e->decimals : 0) + "}");
         }
 
+        // D180: the MCM leaves SkyUI's list while the SMF holds the pages.
+        bool MenuFrameworkActive(RE::StaticFunctionTag*)
+        {
+            return SettingsPage::Active();
+        }
+
+        RE::BSFixedString GetShelterStatus(RE::StaticFunctionTag*)
+        {
+            const auto snapshot = Thermometer::Snapshot();
+            return Fixed(Apply::ShelterStatus(snapshot.input.shelter, Contract::Read(0x14).sheltered));
+        }
+
+        // Fase 18 (D323): another copy of the guide book. The item goes in on
+        // the main thread (Intro::GiveGuide queues it).
+        void GiveGuide(RE::StaticFunctionTag*)
+        {
+            Intro::GiveGuide("mcm");
+        }
+
+        // Conserto rodada 10 C (D343): the first run's refusal and its reset.
+        bool IntroRefused(RE::StaticFunctionTag*)
+        {
+            return Intro::Refused();
+        }
+
+        void SetIntroRefused(RE::StaticFunctionTag*, bool a_refused)
+        {
+            Intro::SetRefused(a_refused, "mcm");
+        }
+
+        void ResetIntroSeen(RE::StaticFunctionTag*)
+        {
+            Intro::ResetSeen("mcm");
+        }
+
         bool RegisterFunctions(RE::BSScript::IVirtualMachine* a_vm)
         {
             if (!a_vm) {
@@ -373,7 +433,13 @@ namespace Longwinter::Runtime::Settings
             reg("EntryHelp", EntryHelp);
             reg("EntryAdvanced", EntryAdvanced);
             reg("EntryChoices", EntryChoices);
-            spdlog::info("Settings: registered 23 native functions on script {}.", kScript);
+            reg("MenuFrameworkActive", MenuFrameworkActive);
+            reg("GetShelterStatus", GetShelterStatus);
+            reg("GiveGuide", GiveGuide); // Fase 18 (D323)
+            reg("IntroRefused", IntroRefused);     // D343
+            reg("SetIntroRefused", SetIntroRefused);
+            reg("ResetIntroSeen", ResetIntroSeen);
+            spdlog::info("Settings: registered 29 native functions on script {}.", kScript);
             return true;
         }
     }

@@ -21,8 +21,9 @@ namespace Longwinter::Version
     inline constexpr std::uint32_t kContract = kMajor * 10000 + kMinor * 100 + kPatch;
     static_assert(kMinor < 100 && kPatch < 100, "the contract encoding only fits minor/patch < 100");
 
-    // Human-readable version, e.g. "0.1.0".
-    inline constexpr auto kString = "@PROJECT_VERSION@";
+    // Public label omits a zero patch. SKSE still receives the semantic version.
+    inline constexpr auto kString = kPatch == 0
+        ? "@PROJECT_VERSION_MAJOR@.@PROJECT_VERSION_MINOR@" : "@PROJECT_VERSION@";
 
     // Name used for the log file (Longwinter.log) and log lines.
     inline constexpr auto kProjectName = "@PROJECT_NAME@";

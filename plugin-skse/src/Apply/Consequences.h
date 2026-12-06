@@ -17,8 +17,43 @@
 #include "Engine/Thermal/ThermalParams.h"
 #include "Engine/Thermal/ThermalTypes.h"
 
+#include <array>
+#include <cstddef>
+
 namespace Longwinter::Apply
 {
+    // D257: the parts frostbite reaches, in the order of the Mapper's
+    // clothing zones (head, body, hands, feet).
+    enum class BodyPart : std::size_t
+    {
+        Cabeca,
+        Corpo,
+        Maos,
+        Pes
+    };
+    inline constexpr std::size_t kBodyPartCount = 4;
+
+    // D256: skill points taken away, by group.
+    struct SkillPenalty
+    {
+        float combat = 0.0f;   // One-Handed, Two-Handed, Archery, Block
+        float magic = 0.0f;    // Alteration, Conjuration, Destruction, Illusion, Restoration
+        float thievery = 0.0f; // Lockpicking, Pickpocket
+        float sneak = 0.0f;
+        float speech = 0.0f;
+    };
+
+    // D257: what the frostbitten parts take, on top of the stage. Never
+    // held back in a fight: it is an injury, not the cold of the moment.
+    struct FrostbitePenalty
+    {
+        float regen = 0.0f;        // body: health, magicka and stamina regeneration, [0, 1]
+        SkillPenalty skills;       // head: speech, magic; hands: combat, thievery; feet: sneak
+        float bow = 0.0f;          // hands: bow draw, [0, 1]
+        float cast_seconds = 0.0f; // hands: seconds added to casting, >= 0
+        float speed = 0.0f;        // feet: movement, [0, 1]
+    };
+
     // O que a camada precisa alem da saida do nucleo.
     struct ConsequenceInput
     {
@@ -33,6 +68,15 @@ namespace Longwinter::Apply
         // do resgate que falhou. So o jogador liga (o runtime, por
         // `bResgate` e `bAntesDaMorte`); NPC e seguidor seguem a tabela deles.
         bool rescue_before_death = false;
+        // D205: the player is in a fight. With `combate_suspende` on, the
+        // slowness and the magicka and stamina penalties are held back and a
+        // faint waits; the temperature (the core) is not touched.
+        bool in_combat = false;
+        // D257: each part's frostbite grade (Frostbite.h), for its penalties.
+        std::array<int, kBodyPartCount> frostbite_grades{};
+        // D309: the player is in the water (swimming) - the hold after waking
+        // drops to resgate_intervalo_apos_acordar_agua_segundos.
+        bool in_water = false;
     };
 
     // Estado que a camada carrega de um tique para o outro. So o relogio do
@@ -40,7 +84,14 @@ namespace Longwinter::Apply
     struct ConsequenceState
     {
         float faint_cooldown = 0.0f; // segundos ate o proximo desmaio poder disparar
+        // D309: the hold after waking, apart from the faint interval, so the
+        // water can cut it without cutting the interval.
+        float wake_hold = 0.0f;
     };
+
+    // D309: the hold after waking one tick later - dt off, and in the water
+    // no more than resgate_intervalo_apos_acordar_agua_segundos. >= 0.
+    float WakeHoldLeft(float hold, float dt, bool in_water, const ConsequenceParams& params);
 
     // Faixa da divida, para o aviso ao jogador.
     enum class DebtBand
@@ -71,7 +122,13 @@ namespace Longwinter::Apply
         float health_regen_penalty = 0.0f;
         float cast_time_offset = 0.0f;         // segundos somados a carga, >= 0
         Engine::Thermal::VolumePenalty volume; // os tres eixos, e so eles
+        bool combat_suspended = false;         // D205: this tick held the penalties back for a fight
         float thermal_slowness = 0.0f;         // D133: lentidao por estagio [0,1], compoe multiplicativa com volume no Speed
+        // D256: the skill points the stage takes. The regeneration fields
+        // above are the stage's alone; the axes compose them with frostbite.
+        SkillPenalty stage_skills;
+        // D257: the frostbitten parts, composed by the axes (ActorAxes).
+        FrostbitePenalty frostbite;
 
         DebtBand debt_band = DebtBand::Nenhuma;
         // O regime de calor que valeu neste tique, depois do interruptor do
@@ -95,6 +152,15 @@ namespace Longwinter::Apply
     // second, with the level's multiplier - before the health floor. D170
     // reads it to tell the player; Evaluate uses the same rate.
     float ColdDamagePerSecond(Engine::Thermal::Stage stage, const ConsequenceParams& params,
+        Engine::Thermal::Difficulty difficulty);
+
+    // D204: the thermal slowness for a body temperature - a ramp from the
+    // entry of Congelando/Superaquecido to the entry of Morte/Desmaio, held
+    // past it. Always in [0, 1].
+    float ThermalSlowness(float body_temp, const ConsequenceParams& params);
+
+    // D256: the skill points a stage takes, with the level's multiplier.
+    SkillPenalty StageSkillPenalty(Engine::Thermal::Stage stage, const ConsequenceParams& params,
         Engine::Thermal::Difficulty difficulty);
 
     Consequences Evaluate(const Engine::Thermal::ThermalOutput& output,
@@ -131,4 +197,10 @@ namespace Longwinter::Apply
     // devolveu, apagado se houve cura. E por aqui, na entrada, que a cura
     // chega - o nucleo nunca apaga o marcador sozinho.
     bool NextFrostbiteMarker(bool marker_from_output, FrostbiteCure cure);
+
+    // D219: the damage that kills from `health` with `max` health. Health can
+    // sit below zero, and health + max + 1 then turned negative - a heal. The
+    // negative parts count as zero, so the damage is always at least 1 and
+    // takes the value down past zero.
+    float KillDamage(float health, float max);
 }

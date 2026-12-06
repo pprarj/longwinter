@@ -1,5 +1,5 @@
 Scriptname LW_Settings Hidden
-{Internal settings bridge of Longwinter (D148): reads and writes Longwinter.ini through the DLL, so no setting needs the game closed. NOT part of the public contract - other mods read Longwinter.psc, which stays read-only (D140 P7).}
+{Internal settings bridge of Longwinter: reads and writes Longwinter.ini through the DLL, so no setting needs the game closed. NOT part of the public contract - other mods read Longwinter.psc, which stays read-only.}
 
 ; Every function is answered by Longwinter.dll. Without the DLL they are
 ; unbound: the VM logs an error and returns the type's default.
@@ -46,3 +46,22 @@ String Function EntryFormat(Int aiEntry) Global Native
 String Function EntryHelp(Int aiEntry) Global Native
 Bool Function EntryAdvanced(Int aiEntry) Global Native
 String[] Function EntryChoices(Int aiEntry) Global Native
+
+; D180: True while the SKSE Menu Framework holds the Longwinter pages (Status
+; included); the MCM then takes itself off SkyUI's list.
+Bool Function MenuFrameworkActive() Global Native
+
+; The player status page uses the same shelter summary as the SMF.
+String Function GetShelterStatus() Global Native
+
+; Fase 18 (D323): puts another copy of the guide book, Notes for the Long
+; Winter, in the player's pack (on the main thread, a moment later).
+Function GiveGuide() Global Native
+
+; Conserto rodada 10 C (D343): the first-run messages show once per game. The
+; refusal turns them off in every game, until turned back on; it lives in the
+; player's file, outside the save. ResetIntroSeen shows them again in this
+; game (the book apart).
+Bool Function IntroRefused() Global Native
+Function SetIntroRefused(Bool a_refused) Global Native
+Function ResetIntroSeen() Global Native

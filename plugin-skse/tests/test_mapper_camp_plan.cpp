@@ -82,7 +82,11 @@ namespace
 LW_TEST(Mapper_CampCatalog_GeneratedShape)
 {
     const auto catalog = CampCatalog();
-    LW_CHECK_EQ(catalog.size(), std::size_t{ 14 });
+    // Fase 12 A (D238): + the campfire kit, the fifteenth line. Fase 12 C
+    // (D246): + the single-use tent, the sixteenth. Fase 12 D (D270): + the
+    // armorer's workbench, both ways - eighteen.
+    LW_CHECK_EQ(catalog.size(), std::size_t{ 18 });
+    int campfires = 0;
     std::set<std::uint32_t> ids;
     std::set<std::pair<int, int>> tents;
     std::set<std::pair<int, bool>> stations;
@@ -93,9 +97,13 @@ LW_TEST(Mapper_CampCatalog_GeneratedShape)
         LW_CHECK(entry.placed_local >= 0x800 && entry.placed_local <= 0xFFF);
         LW_CHECK(entry.weight > 0.0f);
         if (entry.kind == CampPieceKind::Tent) {
-            LW_CHECK(entry.permanent);
+            LW_CHECK(entry.permanent == (entry.grade != ShelterGrade::Improvisada));
             LW_CHECK(entry.grade != ShelterGrade::None);
             tents.insert({ static_cast<int>(entry.grade), static_cast<int>(entry.material) });
+        } else if (entry.kind == CampPieceKind::Campfire) {
+            LW_CHECK(!entry.permanent);
+            LW_CHECK(entry.station == StationKind::None);
+            ++campfires;
         } else {
             LW_CHECK(entry.kind == CampPieceKind::Station);
             LW_CHECK(entry.station != StationKind::None);
@@ -104,8 +112,9 @@ LW_TEST(Mapper_CampCatalog_GeneratedShape)
         LW_CHECK(FindCampKit(entry.kit_local) == &entry);
         LW_CHECK(FindCampPlaced(entry.placed_local) == &entry);
     }
-    LW_CHECK_EQ(tents.size(), std::size_t{ 6 });
-    LW_CHECK_EQ(stations.size(), std::size_t{ 8 });
+    LW_CHECK_EQ(tents.size(), std::size_t{ 7 });
+    LW_CHECK_EQ(stations.size(), std::size_t{ 10 }); // D270: 5 stations x 2
+    LW_CHECK_EQ(campfires, 1);
     LW_CHECK(FindCampKit(0x999) == nullptr);
 }
 
@@ -238,36 +247,44 @@ LW_TEST(Mapper_PlanMount_MaterialByModel_WarmIsATie)
     LW_CHECK(plan.tent->entry->material == ShelterMaterial::Encerada);
 }
 
-// Uma estacao de cada tipo; a permanente antes da descartavel, mesmo que a
-// permanente esteja com o seguidor e a descartavel com o jogador.
-LW_TEST(Mapper_PlanMount_StationsPermanentFirst)
+// Uma estacao de cada tipo; a descartavel antes da permanente (D188 - era a
+// permanente antes, ate a rodada 11-14), com quem quer que esteja.
+LW_TEST(Mapper_PlanMount_StationsSingleUseFirst)
 {
     const MapperParams params;
     MountRequest request;
-    request.kits = { { kKitAlchemyDisp, 0, 2 }, { kKitAlchemyPerm, 1, 1 }, { kKitCookingDisp, 0, 1 } };
+    // D240 (Fase 12 A): the field stations go up beside a pitched tent - the
+    // tent kit is in the request since then.
+    // Fase 12 F (D351): the medium tent, room for the two stations.
+    request.kits = { { kKitAlchemyDisp, 0, 2 }, { kKitAlchemyPerm, 1, 1 }, { kKitCookingDisp, 0, 1 },
+        { kKitAvancadaEncerada, 0, 1 } };
+    request.firewood = { { 0, 6 } }; // D196: the pot only goes over a campfire (D223: 6)
     const auto plan = PlanMount(request, params);
-    LW_CHECK(!plan.tent);
+    LW_CHECK(plan.tent.has_value());
     LW_CHECK_EQ(plan.stations.size(), std::size_t{ 2 });
-    LW_CHECK_EQ(plan.stations[0].entry->kit_local, kKitAlchemyPerm);
-    LW_CHECK_EQ(plan.stations[0].holder, 1);
+    if (plan.stations.size() < 2) {
+        return;
+    }
+    LW_CHECK_EQ(plan.stations[0].entry->kit_local, kKitAlchemyDisp);
+    LW_CHECK_EQ(plan.stations[0].holder, 0);
     LW_CHECK_EQ(plan.stations[1].entry->kit_local, kKitCookingDisp);
     LW_CHECK(plan.refusal == MountRefusal::None);
 }
 
-// A lenha e do grupo: 1 com o jogador e 2 com o seguidor fazem a fogueira, e
-// sai do jogador primeiro.
+// A lenha e do grupo: 1 com o jogador e 6 com o seguidor fazem a fogueira de
+// 6 (D223), e sai do jogador primeiro.
 LW_TEST(Mapper_PlanMount_FirewoodFromGroup)
 {
     const MapperParams params;
     MountRequest request;
-    request.firewood = { { 1, 2 }, { 0, 1 } };
+    request.firewood = { { 1, 6 }, { 0, 1 } };
     const auto plan = PlanMount(request, params);
     LW_CHECK(plan.campfire);
     LW_CHECK_EQ(plan.firewood_takes.size(), std::size_t{ 2 });
     LW_CHECK_EQ(plan.firewood_takes[0].holder, 0);
     LW_CHECK_EQ(plan.firewood_takes[0].count, 1);
     LW_CHECK_EQ(plan.firewood_takes[1].holder, 1);
-    LW_CHECK_EQ(plan.firewood_takes[1].count, 1);
+    LW_CHECK_EQ(plan.firewood_takes[1].count, 5);
 
     MapperParams none;
     none.fogueira_lenha = 0.0f; // lenha zero desliga a fogueira, nao a da de graca
@@ -290,26 +307,26 @@ LW_TEST(Mapper_Placement_Geometry)
     // Norte (0): a fogueira em +y, a raio + 1 m.
     auto fire = PlaceCampfire(0.0f, basica, params);
     LW_CHECK_NEAR(fire.dx, 0.0, 1e-3);
-    LW_CHECK_NEAR(fire.dy, 3.0 * units, 1e-3);
+    // Fase 12 C (D250): at the front of the canvas, 2.5 m, + 1 m.
+    LW_CHECK_NEAR(fire.dy, 3.5 * units, 1e-3);
     // Leste (pi/2): em +x.
     fire = PlaceCampfire(std::numbers::pi_v<float> / 2.0f, basica, params);
-    LW_CHECK_NEAR(fire.dx, 3.0 * units, 1e-2);
+    LW_CHECK_NEAR(fire.dx, 3.5 * units, 1e-2);
     LW_CHECK_NEAR(fire.dy, 0.0, 1e-2);
     // Sem tenda, a 1.5 m.
     fire = PlaceCampfire(0.0f, Shelter{}, params);
     LW_CHECK_NEAR(fire.dy, 1.5 * units, 1e-3);
 
-    // Estacoes: direita, esquerda, e a terceira atras da primeira.
     const auto s0 = PlaceStation(0.0f, 0, basica, params);
     const auto s1 = PlaceStation(0.0f, 1, basica, params);
     const auto s2 = PlaceStation(0.0f, 2, basica, params);
-    LW_CHECK_NEAR(s0.dx, 3.5 * units, 1e-3);
-    LW_CHECK_NEAR(s0.dy, 0.0, 1e-3);
-    LW_CHECK_NEAR(s1.dx, -3.5 * units, 1e-3);
-    LW_CHECK_NEAR(s2.dx, 3.5 * units, 1e-3);
-    LW_CHECK_NEAR(s2.dy, -1.5 * units, 1e-3);
-    // Virada para o centro: a direcao (sin a, cos a) aponta para a origem.
-    LW_CHECK_NEAR(std::sin(s0.angle_z) * s0.dx + std::cos(s0.angle_z) * s0.dy, -std::hypot(s0.dx, s0.dy), 1e-2);
+    LW_CHECK_NEAR(s0.dx, 4.6 * units, 1e-3);
+    LW_CHECK_NEAR(s1.dx, s0.dx, 1e-3);
+    LW_CHECK_NEAR(s2.dx, s0.dx, 1e-3);
+    LW_CHECK_NEAR(s0.dy - s1.dy, 2.1 * units, 1e-3);
+    LW_CHECK_NEAR(s1.dy - s2.dy, 2.1 * units, 1e-3);
+    LW_CHECK_NEAR(s0.angle_z, s1.angle_z, 1e-6);
+    LW_CHECK_NEAR(s2.angle_z, s1.angle_z, 1e-6);
 
     // Nada nasce dentro da tenda de nenhum grau.
     for (const auto grade : { ShelterGrade::Basica, ShelterGrade::Avancada, ShelterGrade::Especial }) {
@@ -341,8 +358,8 @@ LW_TEST(Mapper_PlanStrike_WhatComesBack)
     LW_CHECK_EQ(plan.back_to_player.size(), std::size_t{ 2 });
     LW_CHECK_EQ(plan.back_to_player[0].index, std::size_t{ 0 });
     LW_CHECK_EQ(plan.back_to_player[1].index, std::size_t{ 1 });
-    LW_CHECK_EQ(plan.left_behind.size(), std::size_t{ 1 });
-    LW_CHECK_EQ(plan.left_behind[0].index, std::size_t{ 2 });
+    LW_CHECK_EQ(plan.removed.size(), std::size_t{ 1 });
+    LW_CHECK_EQ(plan.removed[0].index, std::size_t{ 2 });
 
     LW_CHECK(CampTentNearby(placed, params));
     LW_CHECK(!CampTentNearby({ { kTentAvancadaEncerada, 20.0f * kUnitsPerMeter }, { kStationAlchemyPerm, 10.0f } }, params));

@@ -104,7 +104,8 @@ LW_TEST(Mapper_Perks_Sealing_ColdSideOnly)
     LW_CHECK_NEAR(Run(hot, m, t).input.clothing_sealing, base_hot, 1e-6);
 }
 
-// Gole Aquecido: only with a hot drink active.
+// Gole Aquecido: only with a hot drink active. D280 (Fase 15): the drink
+// has its own heat now, and the perk adds to it.
 LW_TEST(Mapper_Perks_WarmSip_OnlyWithAHotDrink)
 {
     const MapperParams m;
@@ -113,7 +114,7 @@ LW_TEST(Mapper_Perks_WarmSip_OnlyWithAHotDrink)
     h.perk.warm_sip = m.perk_survival_warm_sip;
     LW_CHECK_NEAR(Run(h, m, t).input.hot_drink_bonus, 0.0, 1e-6);
     h.hot_drink_active = true;
-    LW_CHECK_NEAR(Run(h, m, t).input.hot_drink_bonus, m.perk_survival_warm_sip, 1e-6);
+    LW_CHECK_NEAR(Run(h, m, t).input.hot_drink_bonus, m.bebida_calor + m.perk_survival_warm_sip, 1e-4);
 }
 
 // Fogueira Duradoura: insulation only with our campfire inside the camp
@@ -154,8 +155,7 @@ LW_TEST(Mapper_Perks_Rest_OnlyInCamp)
     LW_CHECK_NEAR(Run(h, m, t).input.clothing_sealing, base + m.perk_camping_rest, 1e-5);
 }
 
-// Abrigo Conjurado: magic only inside a conjured shelter - the conjured tent
-// within the radius of the shelter the actor is in.
+// The perk follows the same boundary as the field's thermal protection.
 LW_TEST(Mapper_Perks_Conjure_OnlyInsideAConjuredShelter)
 {
     const MapperParams m;
@@ -169,9 +169,11 @@ LW_TEST(Mapper_Perks_Conjure_OnlyInsideAConjuredShelter)
     Shelter tent;
     tent.grade = ShelterGrade::Basica;
     h.shelters = { { tent, 1.0f * kUnitsPerMeter } };
+    LW_CHECK_NEAR(perk_part(Run(h, m, t)), 0.0, 1e-5); // the actor is in a physical tent
+    const Shelter field{ ShelterGrade::Avancada, ShelterMaterial::Encerada, TentModel::Conjurado };
+    h.shelters.push_back({ field, 1.0f * kUnitsPerMeter });
     LW_CHECK_NEAR(perk_part(Run(h, m, t)), m.perk_camping_conjure, 1e-4);
-    // A shelter that is not the conjured one: the conjured tent far away.
-    h.conjured = { { ConjuredShelter::Menor, 500.0f * kUnitsPerMeter } };
+    h.shelters.back().distance_units = 500.0f * kUnitsPerMeter;
     LW_CHECK_NEAR(perk_part(Run(h, m, t)), 0.0, 1e-5);
 }
 

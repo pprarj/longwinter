@@ -26,29 +26,34 @@ namespace Longwinter::Apply
 
         float Clamp01(float v) { return std::clamp(Finite(v), 0.0f, 1.0f); }
 
+        // Two fractions on one value multiply: 1 - (1 - a)(1 - b).
+        float Compose(float a, float b)
+        {
+            return 1.0f - (1.0f - Clamp01(a)) * (1.0f - Clamp01(b));
+        }
+
         float PenaltyOf(Axis axis, const Consequences& c)
         {
             switch (axis) {
             case Axis::Health:
                 return c.frostbite_health_penalty;
+            // D257: the frostbitten body slows every regeneration, on top
+            // of the stage.
             case Axis::Magicka:
-                return c.magicka_regen_penalty;
+                return Compose(c.magicka_regen_penalty, c.frostbite.regen);
             case Axis::Stamina:
-                return c.stamina_regen_penalty;
+                return Compose(c.stamina_regen_penalty, c.frostbite.regen);
             case Axis::HealRate:
-                return c.health_regen_penalty;
+                return Compose(c.health_regen_penalty, c.frostbite.regen);
             case Axis::Speed:
-                {
-                    // D133: volume e lentidao termica no MESMO eixo, multiplicativa.
-                    const float v = Clamp01(c.volume.movimento);
-                    const float t = Clamp01(c.thermal_slowness);
-                    return 1.0f - (1.0f - v) * (1.0f - t);
-                }
+                // D257: frostbitten feet, a third factor.
+                return Compose(Compose(c.volume.movimento, c.thermal_slowness), c.frostbite.speed);
             case Axis::WeaponRight:
             case Axis::WeaponLeft:
                 return c.volume.velocidade_ataque_corpo_a_corpo;
             case Axis::Bow:
-                return c.volume.tempo_de_puxar_arco;
+                // D257: frostbitten hands draw the bow slower.
+                return Compose(c.volume.tempo_de_puxar_arco, c.frostbite.bow);
             default:
                 return 0.0f;
             }
@@ -71,9 +76,50 @@ namespace Longwinter::Apply
             case Axis::Bow:
                 return std::max(0.0f, Finite(params.arco_escala));
             default:
-                return 0.0f;
+                // D256: skill axes are in points; the step is passo_minimo points.
+                return IsSkillAxis(axis) ? 1.0f : 0.0f;
             }
         }
+    }
+
+    bool IsSkillAxis(Axis axis)
+    {
+        return axis >= Axis::OneHanded && axis <= Axis::Speech;
+    }
+
+    float SkillPoints(Axis axis, const Consequences& c)
+    {
+        const SkillPenalty& s = c.stage_skills;
+        const SkillPenalty& f = c.frostbite.skills;
+        switch (axis) {
+        case Axis::OneHanded:
+        case Axis::TwoHanded:
+        case Axis::Archery:
+        case Axis::Block:
+            return std::max(0.0f, Finite(s.combat) + Finite(f.combat));
+        case Axis::Alteration:
+        case Axis::Conjuration:
+        case Axis::Destruction:
+        case Axis::Illusion:
+        case Axis::Restoration:
+            return std::max(0.0f, Finite(s.magic) + Finite(f.magic));
+        case Axis::Lockpicking:
+        case Axis::Pickpocket:
+            return std::max(0.0f, Finite(s.thievery) + Finite(f.thievery));
+        case Axis::Sneak:
+            return std::max(0.0f, Finite(s.sneak) + Finite(f.sneak));
+        case Axis::Speech:
+            return std::max(0.0f, Finite(s.speech) + Finite(f.speech));
+        default:
+            return 0.0f;
+        }
+    }
+
+    float SkillTarget(float points, float without_ours)
+    {
+        const float p = std::max(0.0f, Finite(points));
+        const float room = std::max(0.0f, Finite(without_ours));
+        return -std::min(p, room);
     }
 
     const char* ToString(Axis axis)
@@ -95,6 +141,32 @@ namespace Longwinter::Apply
             return "bow";
         case Axis::HealRate:
             return "heal_rate";
+        case Axis::OneHanded:
+            return "one_handed";
+        case Axis::TwoHanded:
+            return "two_handed";
+        case Axis::Archery:
+            return "archery";
+        case Axis::Block:
+            return "block";
+        case Axis::Alteration:
+            return "alteration";
+        case Axis::Conjuration:
+            return "conjuration";
+        case Axis::Destruction:
+            return "destruction";
+        case Axis::Illusion:
+            return "illusion";
+        case Axis::Restoration:
+            return "restoration";
+        case Axis::Lockpicking:
+            return "lockpicking";
+        case Axis::Pickpocket:
+            return "pickpocket";
+        case Axis::Sneak:
+            return "sneak";
+        case Axis::Speech:
+            return "speech";
         default:
             return "?";
         }
@@ -102,6 +174,9 @@ namespace Longwinter::Apply
 
     float AxisTarget(Axis axis, const Consequences& consequences, const AxisReading& reading, const ConsequenceParams& params)
     {
+        if (IsSkillAxis(axis)) {
+            return SkillTarget(SkillPoints(axis, consequences), reading.current - reading.ours);
+        }
         const float penalty = Fraction(PenaltyOf(axis, consequences));
         if (penalty <= 0.0f) {
             return 0.0f;
@@ -203,9 +278,15 @@ namespace Longwinter::Apply
         switch (branch) {
         case RestoreBranch::Persisted:
         case RestoreBranch::Ambiguous:
+        case RestoreBranch::NotPersisted:
             return Finite(saved);
         default:
             return 0.0f;
         }
+    }
+
+    float ReappliedOnRestore(RestoreBranch branch, float saved)
+    {
+        return branch == RestoreBranch::NotPersisted ? Finite(saved) : 0.0f;
     }
 }

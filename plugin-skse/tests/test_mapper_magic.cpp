@@ -257,7 +257,10 @@ LW_TEST(Mapper_Magic_Skin_DressedForTheWeather_ChangesNothing)
 // severity, and clothing is not.
 LW_TEST(Mapper_Magic_Skin_RainDoesNotWeakenIt)
 {
-    const ThermalParams thermal;
+    // D262: this compares targets in a place deep enough for the extreme-cold
+    // rule; the comparison is of the plateau arithmetic, so the rule is off.
+    ThermalParams thermal;
+    thermal.extremo_inicio = -200.0f;
     const MapperParams params;
     const float degrees = TierDegrees(params.magia_pele, MagicTier::Aprendiz);
     const auto target = [&](ThermalInput input, float wetness) {
@@ -349,8 +352,10 @@ LW_TEST(Mapper_Magic_Cooling_Tiers_Hearth_Dressed)
         for (const auto tier : kTiers) {
             harvest.magic.cooling = tier;
             const auto with = Settle(harvest, level);
-            const float degrees = TierDegrees(params.magia_vento, tier);
-            LW_CHECK_NEAR(with.assembled.magic.cooling, degrees, 1e-5);
+            // D212: by the hearth the environment is the fire's ceiling, and
+            // the cooling never takes it below zero.
+            const float degrees = std::fmin(TierDegrees(params.magia_vento, tier), thermal.teto_fogo / Severity(level));
+            LW_CHECK_NEAR(with.assembled.magic.cooling, degrees, 1e-4);
             LW_CHECK_NEAR(without.target - with.target, degrees * Severity(level) * retained, 1e-3);
             LW_CHECK(with.target < previous);
             previous = with.target;
