@@ -105,6 +105,16 @@ namespace Longwinter::Engine::Thermal
         Letal      // Realista: mata
     };
 
+    // D134 - o que o frio faz, por nivel. Espelho do HeatRegime para o lado
+    // frio: Basico nunca mata por frio (Morte nao e letal), Realista mata.
+    // Intermediario segue o Basico aqui - a morte por frio e a mais cara das
+    // letalidades e fica so no ultimo nivel.
+    enum class ColdRegime
+    {
+        Ignorado, // Morte nao e letal neste nivel
+        Letal     // Morte e letal
+    };
+
     // Q34 - o conjunto de multiplicadores de um nivel de dificuldade.
     // `dano` e `calor` nao sao usados pelo Tick() (o nucleo nao aplica dano
     // nem mata ninguem); quem os consome e a camada de aplicacao (Apply/),
@@ -116,5 +126,6 @@ namespace Longwinter::Engine::Thermal
         float inercia = 1.0f;
         float dano = 1.0f;
         HeatRegime calor = HeatRegime::SoDesmaio;
+        ColdRegime frio = ColdRegime::Ignorado; // padrao = Intermediario, como o calor
     };
 }

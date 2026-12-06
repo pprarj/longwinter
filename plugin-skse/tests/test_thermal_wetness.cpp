@@ -52,12 +52,17 @@ LW_TEST(Wetness_AgravatesColdTarget_BeforeInertia)
 
     LW_CHECK(out_soaked.body_temp < out_dry.body_temp);
 
-    // Um tique de duracao nominal: fracao = taxa. Recupera o alvo seco do
-    // proprio resultado e confere o molhado contra alvo * (1 + w * Agravo).
+    // Um tique de duracao nominal: fracao = taxa (ou *3 agua_gelida, *6 frigid).
     const float taxa = params.taxa_esfriar;
     const float alvo_seco = dry.prev_body_temp + (out_dry.body_temp - dry.prev_body_temp) / taxa;
     const float alvo_molhado = alvo_seco * (1.0f + 1.0f * params.agravo_molhado);
-    const float expected_soaked = dry.prev_body_temp + (alvo_molhado - dry.prev_body_temp) * taxa;
+    const bool esfriando = alvo_molhado < dry.prev_body_temp;
+    const bool agua_gelida = soaked.wetness >= 0.50f && alvo_molhado < -35.0f && esfriando;
+    const bool frigid_swim = soaked.is_swimming && soaked.wetness >= 0.90f && soaked.ambient_temp < -15.0f && esfriando;
+    const bool frigid_margin = !soaked.is_swimming && soaked.wetness >= 0.90f && soaked.ambient_temp < -15.0f && esfriando && alvo_molhado < -35.0f;
+    const bool frigid = frigid_swim || frigid_margin;
+    const float taxa_soaked = frigid ? taxa * 6.0f : (agua_gelida ? taxa * 3.0f : taxa);
+    const float expected_soaked = dry.prev_body_temp + (alvo_molhado - dry.prev_body_temp) * taxa_soaked;
     LW_CHECK_NEAR(out_soaked.body_temp, expected_soaked, 0.01);
 }
 
@@ -168,6 +173,7 @@ LW_TEST(Wetness_ManyTicks_NeverOvershootsTarget_AnyWetness)
 LW_TEST(Wetness_DoesNotAgravateHeat_WhenNoInsulationInvolved)
 {
     ThermalParams params;
+    params.molhado_resfria_calor = 0.0f; // D336 cools the warm side on purpose; this checks the aggravation alone
 
     ThermalInput dry;
     dry.ambient_temp = 60.0f;

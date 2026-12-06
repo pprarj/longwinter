@@ -291,4 +291,31 @@ namespace Longwinter::Mapper
         totals.sealing = std::clamp(totals.sealing, 0.0f, 1.0f);
         return totals;
     }
+
+    std::array<bool, 4> CoveredZones(const std::vector<ClothingPiece>& pieces)
+    {
+        std::array<bool, 4> out{};
+        const Zone zones[] = { Zone::Head, Zone::Body, Zone::Hands, Zone::Feet };
+        for (std::size_t i = 0; i < 4; ++i) {
+            for (const auto& piece : pieces) {
+                if ((piece.slot_mask & ZoneMask(zones[i])) != 0) {
+                    out[i] = true;
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
+    PieceReading ReadPiece(const ClothingPiece& piece, const MapperParams& params)
+    {
+        PieceReading out;
+        out.values = ResolvePiece(piece, params).values;
+        for (const Zone zone : { Zone::Head, Zone::Body, Zone::Hands, Zone::Feet }) {
+            if ((piece.slot_mask & ZoneMask(zone)) != 0) {
+                out.covers = true;
+            }
+        }
+        return out;
+    }
 }

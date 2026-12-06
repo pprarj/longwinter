@@ -1,12 +1,41 @@
-﻿{
-  "name": "Camping",
-  "perkPointsGlobal": "Longwinter_CSF.esp|804",
-  "levelGlobal": "Longwinter_CSF.esp|805",
-  "progressGlobal": "Longwinter_CSF.esp|806",
-  "legendaryGlobal": "Longwinter_CSF.esp|807",
-  "perks": [
-    { "id": "Longwinter_CSF.esp|813", "ranks": 1 },
-    { "id": "Longwinter_CSF.esp|814", "ranks": 1 },
-    { "id": "Longwinter_CSF.esp|815", "ranks": 1 }
+{
+  "$schema": "https://raw.githubusercontent.com/Exit-9B/CustomSkills/main/docs/schema/CustomSkill.json",
+  "version": 1,
+  "skydome": {
+    "model": "Interface/INTPerkSkydome.nif",
+    "cameraRightPoint": 1
+  },
+  "showMenu": "Longwinter_CSF.esp|81E",
+  "perkPoints": "Longwinter_CSF.esp|806",
+  "skills": [
+    {
+      "id": "Longwinter_Camping",
+      "name": "Camping",
+      "description": "Pitching camp, lighting fires and sleeping in your tent teach you to camp well.",
+      "level": "Longwinter_CSF.esp|804",
+      "ratio": "Longwinter_CSF.esp|805",
+      "legendary": "Longwinter_CSF.esp|807",
+      "showLevelup": "Longwinter_CSF.esp|81C",
+      "nodes": [
+        {
+          "id": "LW_PerkCampingHearth",
+          "perk": "Longwinter_CSF.esp|813",
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "id": "LW_PerkCampingRest",
+          "perk": "Longwinter_CSF.esp|814",
+          "x": 1.0,
+          "y": 0.0
+        },
+        {
+          "id": "LW_PerkCampingConjure",
+          "perk": "Longwinter_CSF.esp|815",
+          "x": 2.0,
+          "y": 0.0
+        }
+      ]
+    }
   ]
 }

@@ -16,10 +16,14 @@
 
 #include <cstdint>
 
+namespace RE { class Actor; }
+
 namespace Longwinter::Runtime::Npcs
 {
     // One pass, after the player's own tick, inside the same cell window.
     void Update(float delta_seconds, std::uint64_t tick, Mapper::CellTemperatureState& cells);
+    void UpdateFalls(float frame_delta);
+    bool IsColdDown(const RE::Actor* actor);
 
     // A load or a new game: the actors carry whatever the save kept, and
     // this module remembers none of it.

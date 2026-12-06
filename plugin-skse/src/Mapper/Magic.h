@@ -35,6 +35,11 @@ namespace Longwinter::Mapper
     {
         MagicTier skin = MagicTier::None;    // Alteration: warmth against the cold
         MagicTier cooling = MagicTier::None; // Alteration: the cooling wind
+        MagicTier ward = MagicTier::None;    // Alteration: Rainward (D286)
+        // D290: the vanilla Resist Frost from potions and spells on the actor,
+        // in percent - the temporary modifier only (race and enchantments are
+        // permanent and stay out).
+        float resist_frost = 0.0f;
     };
 
     // The degrees of a tier; zero for None.
@@ -50,7 +55,66 @@ namespace Longwinter::Mapper
         // heat rule applied). The two limits are measured against it.
         float environment = 0.0f;
         float bonus = 0.0f; // skin - cooling: what goes into magic_bonus
+        // D114/D160: what the skin line could not spend on warming (the part
+        // the deficit cap threw away), >= 0. It dries the clothing as heat.
+        float skin_spare = 0.0f;
+        // D290: what the temporary Resist Frost added, >= 0, in the deficit
+        // the skin left.
+        float resist = 0.0f;
+        // D289: the extra the cooling wind took to hold the body, >= 0
+        // (filled by the Assemble, after every other term).
+        float hold = 0.0f;
     };
+
+    // D290: the degrees of a Resist Frost percent, capped.
+    float ResistFrostDegrees(float resist_percent, const MapperParams& params);
+
+    // D286: the share of the wetting Rainward stops, [0,1]; 0 when inactive.
+    float WardShare(const ActiveMagic& magic, const MapperParams& params);
+
+    // D289: with the cooling wind active, the extra degrees of magic_bonus
+    // to take off `input` (complete, prev_body_temp and delta filled) so the
+    // tick of the core does not carry the body above max(prev body, 0). Never
+    // more than the environment above zero - the wind still never chills
+    // (D097). 0 when the body is not rising, or the environment is not warm.
+    // D338: `hold_share` [0,1] of the rise is held (1 = D289, the body stops;
+    // less lets the body still rise, slower).
+    float CoolingHold(const Engine::Thermal::ThermalInput& input, const Engine::Thermal::ThermalParams& thermal, float hold_share = 1.0f);
+
+    // D287: Steam Dry - all the water off at once, the body paying
+    // magia_secar_custo degrees per full soak. Refused (nothing moves) in the
+    // water or with nothing to dry.
+    struct SteamDryResult
+    {
+        float body_temp = 0.0f;
+        float wetness = 0.0f;
+        float removed = 0.0f; // wetness taken off, >= 0
+        float cost = 0.0f;    // degrees the body paid, >= 0
+        const char* refused = nullptr; // "water", "dry" or nullptr
+    };
+    SteamDryResult SteamDry(float body_temp, float wetness, bool in_water, const MapperParams& params);
+    // What the player reads after a Steam Dry.
+    const char* SteamDryText(const SteamDryResult& result);
+
+    // D288: fire damage received dries - fogo_seca off the wetness, never
+    // below fogo_seca_piso; `since_last` real seconds since the last hit that
+    // counted, under fogo_seca_trava it is held; never in the water.
+    struct FireDryResult
+    {
+        float wetness = 0.0f;
+        float removed = 0.0f;
+        bool held = false;
+        bool in_water = false;
+        bool counted = false; // the hit restarts the lock
+    };
+    FireDryResult FireDry(float wetness, bool in_water, float since_last, const MapperParams& params);
+
+    // The environment the core computes, without the magic term: the core's
+    // first step plus the shelter's heat rule. Never crossed by magic (the
+    // skin fills at most the deficit, the wind removes at most the surplus),
+    // so its sign is the side the actor is on - the perks read it (D153).
+    float EnvironmentWithoutMagic(const Engine::Thermal::ThermalInput& input, const CellClimate& place,
+        const Engine::Thermal::ThermalParams& thermal);
 
     // What the lasting spells put into magic_bonus.
     //
@@ -85,12 +149,42 @@ namespace Longwinter::Mapper
         float body_temp = 0.0f;
         float exposure_debt = 0.0f;
         float applied = 0.0f; // degrees the body actually moved, >= 0
+        // D265: cast inside the recharge - nothing moved, nothing owed.
+        bool held = false;
     };
 
     // Soothe-like relief: lifts a cold body toward zero, never past it, and
     // the debt pays for it - `magia_alivio_rebote` per degree actually lifted.
     // A body already at or above zero is left alone, and owes nothing.
     Relief Soothe(float body_temp, float exposure_debt, MagicTier tier, const MapperParams& params);
+
+    // D265: Soothe through its recharge. `since_last` is the real seconds
+    // since the last relief that moved the body; under magia_alivio_recarga
+    // the cast is held (no lift, no debt). Recasting does not stack.
+    Relief SootheGated(float body_temp, float exposure_debt, MagicTier tier, float since_last, const MapperParams& params);
+
+    // D314: a Soothe cast now gives Illusion experience - the same window
+    // SootheGated relieves in. Inside the recharge the cast does nothing, and
+    // nothing is not a practice of the school.
+    bool SootheGivesXp(float since_last, const MapperParams& params);
+
+    // Conserto rodada 10 C (D346): a lasting spell of ours cast again while
+    // its effect is still on gives no experience - the D314 mechanism (the
+    // skill usage multiplier at 0) on the lines that are recast: the skin,
+    // the cooling wind and Rainward. The instant lines have their own rule
+    // (Soothe, D314) or nothing to repeat.
+    struct RecastXp
+    {
+        bool skin = true;
+        bool cooling = true;
+        bool ward = true;
+        bool operator==(const RecastXp&) const = default;
+    };
+    RecastXp RecastGivesXp(const ActiveMagic& active);
+
+    // D265: what the player reads after a relief - the lift is borrowed
+    // (the debt), or the spell is still recharging. nullptr: nothing to say.
+    const char* ReliefText(const Relief& relief);
 
     // Cold drink: lowers a hot body toward zero, never past it. No rebound:
     // it relieves the symptom, and the heat that caused it is still there.

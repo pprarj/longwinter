@@ -1,0 +1,280 @@
+// test_fase15.cpp
+// Longwinter - Fase 15: comida e bebida quente (D280-D284).
+//
+// The lists of what is hot (D281), the clock that renews and never stacks
+// (D282), the heat that only fills the cold the body misses and so never
+// leads to Exhaustion (D280), the Basic level (D282), Gole Aquecido with and
+// without the perk, the Warm Inside text and the reading line (D283), and the
+// .ini keys.
+
+#include "TestFramework.h"
+
+#include "Apply/Reading.h"
+#include "Engine/Thermal/StageTable.h"
+#include "Engine/Thermal/ThermalModel.h"
+#include "Mapper/Assemble.h"
+#include "Mapper/Food.h"
+#include "Mapper/Ini.h"
+
+#include <string>
+
+namespace
+{
+    namespace A = Longwinter::Apply;
+    namespace E = Longwinter::Engine::Thermal;
+    namespace M = Longwinter::Mapper;
+
+    // Outside in a snowstorm: the cold side (the perks bench uses the same).
+    M::Harvest Cold()
+    {
+        M::Harvest h;
+        h.cell.cell_id = 7;
+        h.cell.has_region_weather = true;
+        h.cell.region_snow_share = 0.8f;
+        h.cell.weather_snow = true;
+        h.cell.weather_wind_speed = 0.5f;
+        return h;
+    }
+
+    // Indoors next to a forge: the warm side.
+    M::Harvest Hot()
+    {
+        M::Harvest h;
+        h.cell.cell_id = 8;
+        h.cell.interior = true;
+        h.heat = { { M::HeatTier::Large, 40.0f }, { M::HeatTier::Large, 60.0f } };
+        return h;
+    }
+
+    M::Assembled Run(const M::Harvest& h, const M::MapperParams& m, const E::ThermalParams& t)
+    {
+        M::CellTemperatureState cells;
+        return M::Assemble(h, {}, cells, 3.0f, m, t);
+    }
+
+    E::ThermalInput Plain(float ambient, E::Difficulty level)
+    {
+        E::ThermalInput in;
+        in.ambient_temp = ambient;
+        in.difficulty = level;
+        return in;
+    }
+}
+
+LW_TEST(Fase15_List_DefaultsRead)
+{
+    const M::MapperParams m;
+    const M::HotList food = M::ParseHotList(m.comida_lista);
+    LW_CHECK_EQ(food.rejected, 0);
+    LW_CHECK_EQ(food.forms.size(), static_cast<std::size_t>(12));
+    bool soup = false;
+    bool ash_yam = false;
+    bool chowder = false;
+    for (const auto& ref : food.forms) {
+        soup = soup || (ref.plugin == "Skyrim.esm" && ref.local_id == 0x0F431E);
+        ash_yam = ash_yam || (ref.plugin == "Dragonborn.esm" && ref.local_id == 0x03CD5B);
+        chowder = chowder || (ref.plugin == "HearthFires.esm" && ref.local_id == 0x00353E);
+    }
+    LW_CHECK(soup);
+    LW_CHECK(ash_yam);
+    LW_CHECK(chowder);
+    const M::HotList drink = M::ParseHotList(m.bebida_lista);
+    LW_CHECK_EQ(drink.rejected, 0);
+    LW_CHECK_EQ(drink.forms.size(), static_cast<std::size_t>(1));
+    LW_CHECK(drink.forms[0].plugin == "Longwinter_Core.esp");
+    LW_CHECK_EQ(drink.forms[0].local_id, static_cast<std::uint32_t>(0x929));
+}
+
+LW_TEST(Fase15_List_BadEntryIsCounted)
+{
+    const M::HotList list = M::ParseHotList("Skyrim.esm|0F431E, nonsense, , HearthFires.esm|00353D");
+    LW_CHECK_EQ(list.forms.size(), static_cast<std::size_t>(2));
+    LW_CHECK_EQ(list.rejected, 1);
+    LW_CHECK_EQ(M::ParseHotList("").forms.size(), static_cast<std::size_t>(0));
+    LW_CHECK_EQ(M::ParseHotList("").rejected, 0);
+}
+
+// D282: eating again renews and never stacks; the cap is a parameter.
+LW_TEST(Fase15_Clock_RenewsAndNeverStacks)
+{
+    LW_CHECK_NEAR(M::RenewHotUntil(0.0f, 100.0f, 2.0f, 2.0f), 102.0, 1e-4);  // first meal
+    LW_CHECK_NEAR(M::RenewHotUntil(102.0f, 101.0f, 2.0f, 2.0f), 103.0, 1e-4); // 1 h left -> full again, not 3 h
+    LW_CHECK_NEAR(M::RenewHotUntil(102.0f, 101.0f, 2.0f, 4.0f), 104.0, 1e-4); // a higher cap lets it add up to it
+    LW_CHECK_NEAR(M::RenewHotUntil(104.0f, 101.0f, 2.0f, 4.0f), 105.0, 1e-4); // ... and no further
+    LW_CHECK_NEAR(M::RenewHotUntil(50.0f, 100.0f, 2.0f, 2.0f), 102.0, 1e-4);  // an old clock starts from now
+    LW_CHECK_NEAR(M::RenewHotUntil(0.0f, 100.0f, 2.0f, 1.0f), 102.0, 1e-4);   // a cap below the duration reads as it
+    LW_CHECK_NEAR(M::RenewHotUntil(42.0f, 100.0f, 0.0f, 2.0f), 42.0, 1e-6);   // no duration: the clock as it was
+    LW_CHECK_NEAR(M::HotHoursLeft(102.0f, 101.0f), 1.0, 1e-6);
+    LW_CHECK_NEAR(M::HotHoursLeft(100.0f, 101.0f), 0.0, 1e-6);
+}
+
+// D280: the food fills the cold, at its full value in a snowstorm.
+LW_TEST(Fase15_Food_WarmsTheCold)
+{
+    const M::MapperParams m;
+    const E::ThermalParams t;
+    M::Harvest h = Cold();
+    const M::Assembled before = Run(h, m, t);
+    LW_CHECK_NEAR(before.input.hot_food_bonus, 0.0, 1e-6);
+    h.hot_food_active = true;
+    const M::Assembled after = Run(h, m, t);
+    LW_CHECK_NEAR(after.input.hot_food_bonus, m.comida_calor, 1e-4);
+    LW_CHECK(E::EffectiveEnvironment(after.input, t) > E::EffectiveEnvironment(before.input, t));
+}
+
+// D280: on the warm side the food gives nothing.
+LW_TEST(Fase15_Food_NothingWhenWarm)
+{
+    const M::MapperParams m;
+    const E::ThermalParams t;
+    M::Harvest h = Hot();
+    h.hot_food_active = true;
+    h.hot_drink_active = true;
+    h.perk.warm_sip = m.perk_survival_warm_sip;
+    const M::Assembled a = Run(h, m, t);
+    LW_CHECK_NEAR(a.input.hot_food_bonus, 0.0, 1e-6);
+    LW_CHECK_NEAR(a.input.hot_drink_bonus, 0.0, 1e-6);
+}
+
+// D280: only the room the cold leaves, food first, then the drink; the
+// magic already filled counts; the severity is undone per degree.
+LW_TEST(Fase15_Food_FillsOnlyTheRoom)
+{
+    const E::ThermalParams t;
+    const M::CellClimate open;
+    E::ThermalInput in = Plain(-4.0f, E::Difficulty::Intermediario);
+    M::HotTaken taken = M::CapHotHeat(10.0f, 5.0f, in, open, t);
+    LW_CHECK_NEAR(taken.room, 4.0, 1e-4);
+    LW_CHECK_NEAR(taken.food, 4.0, 1e-4);
+    LW_CHECK_NEAR(taken.drink, 0.0, 1e-6);
+    in.magic_bonus = 2.0f;
+    taken = M::CapHotHeat(10.0f, 5.0f, in, open, t);
+    LW_CHECK_NEAR(taken.food, 2.0, 1e-4);
+    in = Plain(-12.0f, E::Difficulty::Intermediario);
+    taken = M::CapHotHeat(10.0f, 5.0f, in, open, t);
+    LW_CHECK_NEAR(taken.food, 10.0, 1e-4);
+    LW_CHECK_NEAR(taken.drink, 2.0, 1e-4);
+    // Realista: -14 x 1.4 = -19.6 of environment, 14 degrees of bonus.
+    in = Plain(-14.0f, E::Difficulty::Realista);
+    taken = M::CapHotHeat(10.0f, 5.0f, in, open, t);
+    LW_CHECK_NEAR(taken.room, 14.0, 1e-3);
+    LW_CHECK_NEAR(taken.food, 10.0, 1e-4);
+    LW_CHECK_NEAR(taken.drink, 4.0, 1e-3);
+}
+
+// D280 (rule of 11-18 for the fire, the same here): hot food and drink never
+// take the body to Exhaustion - the environment they leave is never above
+// neutral, and the settled body stays below Warm.
+LW_TEST(Fase15_Food_NeverLeadsToExhaustion)
+{
+    const E::ThermalParams t;
+    const M::CellClimate open;
+    for (const float ambient : { -30.0f, -12.0f, -6.0f, -1.0f }) {
+        E::ThermalInput in = Plain(ambient, E::Difficulty::Realista);
+        const M::HotTaken taken = M::CapHotHeat(50.0f, 50.0f, in, open, t);
+        in.hot_food_bonus = taken.food;
+        in.hot_drink_bonus = taken.drink;
+        LW_CHECK(E::EffectiveEnvironment(in, t) <= 1e-4f);
+        in.prev_body_temp = 0.0f;
+        in.delta_seconds = t.tique_segundos * 100000.0f;
+        const E::ThermalOutput settled = E::Tick(in, t);
+        LW_CHECK(settled.body_temp < E::kStageBorders[4]);
+        LW_CHECK(settled.stage != E::Stage::Exaustao);
+    }
+}
+
+// D282: nothing at the Basic level unless bNoBasico; nothing with the switch off.
+LW_TEST(Fase15_Basico_AndTheSwitch)
+{
+    const E::ThermalParams t;
+    M::MapperParams m;
+    M::Harvest h = Cold();
+    h.hot_food_active = true;
+    h.hot_drink_active = true;
+    LW_CHECK(M::HotCounts(E::Difficulty::Intermediario, m));
+    LW_CHECK(!M::HotCounts(E::Difficulty::Basico, m));
+    m.nivel = 0;
+    LW_CHECK_NEAR(Run(h, m, t).input.hot_food_bonus, 0.0, 1e-6);
+    LW_CHECK_NEAR(Run(h, m, t).input.hot_drink_bonus, 0.0, 1e-6);
+    m.comida_no_basico = true;
+    LW_CHECK(M::HotCounts(E::Difficulty::Basico, m));
+    LW_CHECK(Run(h, m, t).input.hot_food_bonus > 0.0f);
+    m = M::MapperParams{};
+    m.comida_ligado = false;
+    LW_CHECK_NEAR(Run(h, m, t).input.hot_food_bonus, 0.0, 1e-6);
+    LW_CHECK_NEAR(Run(h, m, t).input.hot_drink_bonus, 0.0, 1e-6);
+}
+
+// Gole Aquecido: the drink alone, the drink with the perk, the perk alone.
+LW_TEST(Fase15_WarmSip_WithAndWithoutThePerk)
+{
+    const M::MapperParams m;
+    const E::ThermalParams t;
+    M::Harvest h = Cold();
+    h.hot_drink_active = true;
+    LW_CHECK_NEAR(Run(h, m, t).input.hot_drink_bonus, m.bebida_calor, 1e-4);
+    h.perk.warm_sip = m.perk_survival_warm_sip;
+    LW_CHECK_NEAR(Run(h, m, t).input.hot_drink_bonus, m.bebida_calor + m.perk_survival_warm_sip, 1e-4);
+    h.hot_drink_active = false;
+    LW_CHECK_NEAR(Run(h, m, t).input.hot_drink_bonus, 0.0, 1e-6);
+}
+
+// D283: the Warm Inside text.
+LW_TEST(Fase15_WarmInsideText)
+{
+    LW_CHECK(M::WarmInsideText(0.0f, 0.0f, 10.0f, true).empty());
+    LW_CHECK_EQ(M::WarmInsideText(1.5f, 0.0f, 10.0f, true), std::string("Hot food: 1.5 h left. Warming you from the inside by 10."));
+    LW_CHECK_EQ(M::WarmInsideText(0.0f, 0.5f, 0.0f, true),
+        std::string("Hot drink: 30 min left. It only eases the cold, and you are not cold now."));
+    LW_CHECK_EQ(M::WarmInsideText(2.0f, 1.0f, 13.0f, false),
+        std::string("Hot food: 2.0 h left. Hot drink: 1.0 h left. It does nothing at this difficulty."));
+    LW_CHECK_EQ(M::HotHoursText(0.001f), std::string("1 min"));
+}
+
+// D283: the seventh line of the reading, only while one runs.
+LW_TEST(Fase15_Reading_WarmInsideLine)
+{
+    A::ReadingInput in;
+    const A::ThermometerParams thermometer;
+    LW_CHECK_EQ(A::ReadingLines(in, A::ReadingParams{}, thermometer).size(), static_cast<std::size_t>(A::kReadingLines));
+    in.hot_food_hours = 1.5f;
+    auto lines = A::ReadingLines(in, A::ReadingParams{}, thermometer);
+    LW_CHECK_EQ(lines.size(), static_cast<std::size_t>(A::kReadingLines + 1));
+    LW_CHECK_EQ(lines.back(), std::string("Warm inside: hot food, 1.5 h left."));
+    in.hot_drink_hours = 1.0f / 3.0f;
+    lines = A::ReadingLines(in, A::ReadingParams{}, thermometer);
+    LW_CHECK_EQ(lines.back(), std::string("Warm inside: hot food (1.5 h) and a hot drink (20 min)."));
+    in.hot_food_hours = 0.0f;
+    lines = A::ReadingLines(in, A::ReadingParams{}, thermometer);
+    LW_CHECK_EQ(lines.back(), std::string("Warm inside: a hot drink, 20 min left."));
+}
+
+LW_TEST(Fase15_Ini_Keys)
+{
+    const auto ini = M::Ini::Parse(
+        "[Comida]\nbLigado = 1\nbNoBasico = 1\nfComidaCalor = 12\nfComidaHoras = 3\nfComidaTetoHoras = 4\n"
+        "fBebidaCalor = 6\nfBebidaHoras = 1.5\nfBebidaTetoHoras = 2\n"
+        "sComidas = Skyrim.esm|0F431E\nsBebidas = Longwinter_Core.esp|000929, Skyrim.esm|0F4314\n");
+    M::MapperParams mapper;
+    E::ThermalParams thermal;
+    A::ConsequenceParams consequences;
+    M::DebugFlags debug;
+    A::VisualParams visual;
+    const auto result = M::ApplyIni(ini, mapper, thermal, consequences, debug, visual);
+    LW_CHECK_EQ(result.rejected, 0);
+    LW_CHECK(mapper.comida_no_basico);
+    LW_CHECK_NEAR(mapper.comida_calor, 12.0, 1e-6);
+    LW_CHECK_NEAR(mapper.comida_horas, 3.0, 1e-6);
+    LW_CHECK_NEAR(mapper.comida_teto_horas, 4.0, 1e-6);
+    LW_CHECK_NEAR(mapper.bebida_calor, 6.0, 1e-6);
+    LW_CHECK_NEAR(mapper.bebida_horas, 1.5, 1e-6);
+    LW_CHECK_NEAR(mapper.bebida_teto_horas, 2.0, 1e-6);
+    LW_CHECK_EQ(mapper.comida_lista, std::string("Skyrim.esm|0F431E"));
+    LW_CHECK_EQ(mapper.bebida_lista, std::string("Longwinter_Core.esp|000929, Skyrim.esm|0F4314"));
+
+    const auto bad = M::Ini::Parse("[Comida]\nsComidas = Skyrim.esm|0F431E, nonsense\n");
+    M::MapperParams kept;
+    const auto refused = M::ApplyIni(bad, kept, thermal, consequences, debug, visual);
+    LW_CHECK_EQ(refused.rejected, 1);
+    LW_CHECK_EQ(kept.comida_lista, M::MapperParams{}.comida_lista);
+}

@@ -1,6 +1,7 @@
 #include "Mapper/MagicCatalog.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace Longwinter::Mapper
 {
@@ -37,6 +38,10 @@ namespace Longwinter::Mapper
             return "Drink";
         case MagicLine::Shelter:
             return "Shelter";
+        case MagicLine::Ward:
+            return "Ward";
+        case MagicLine::Dry:
+            return "Dry";
         }
         return "?";
     }
@@ -97,7 +102,43 @@ namespace Longwinter::Mapper
                 out.skin = Higher(out.skin, entry->tier);
             } else if (entry->line == MagicLine::Wind) {
                 out.cooling = Higher(out.cooling, entry->tier);
+            } else if (entry->line == MagicLine::Ward) {
+                out.ward = Higher(out.ward, entry->tier);
             }
+        }
+        return out;
+    }
+
+    ShownValues ShownValuesOf(const MagicCatalogEntry& entry, const MapperParams& params, float timescale)
+    {
+        const auto finite = [](float v) { return std::isfinite(v) ? v : 0.0f; };
+        ShownValues out;
+        switch (entry.line) {
+        case MagicLine::Skin:
+            out.magnitude = TierDegrees(params.magia_pele, entry.tier);
+            break;
+        case MagicLine::Wind:
+            out.magnitude = TierDegrees(params.magia_vento, entry.tier);
+            break;
+        case MagicLine::Soothe:
+            out.magnitude = TierDegrees(params.magia_alivio, entry.tier);
+            break;
+        case MagicLine::Drink:
+            out.magnitude = std::max(0.0f, finite(params.magia_bebida));
+            break;
+        case MagicLine::Ward:
+            out.magnitude = std::round(std::clamp(finite(params.magia_protecao_agua), 0.0f, 1.0f) * 100.0f);
+            break;
+        case MagicLine::Dry:
+            out.magnitude = std::max(0.0f, finite(params.magia_secar_custo));
+            break;
+        case MagicLine::Shelter:
+            {
+                const float scale = (std::isfinite(timescale) && timescale > 0.0f) ? timescale : 20.0f;
+                const float hours = ConjuredShelterHours(ShelterKindOf(entry), params);
+                out.duration = static_cast<int>(std::lround(std::max(0.0f, finite(hours)) * 3600.0f / scale));
+            }
+            break;
         }
         return out;
     }

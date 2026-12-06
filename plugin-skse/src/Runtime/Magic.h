@@ -23,6 +23,7 @@
 
 namespace Longwinter::Runtime::Magic
 {
+    void ReconcileShelterEffects(const char* source);
     // kDataLoaded: resolve every effect and spell of the catalog in
     // Longwinter_Core.esp, and register the effect apply and spell cast sinks.
     void Initialize();
@@ -37,4 +38,22 @@ namespace Longwinter::Runtime::Magic
     // The instant relief the player cast since the last tick, in cast order.
     // Consumes it.
     std::vector<const Mapper::MagicCatalogEntry*> TakeRelief();
+
+    // D288 (Fase 16): the fire hits the player took since the last call
+    // (effects with the vanilla MagicDamageFire keyword), counted by the
+    // effect sink and spent by the tick.
+    int TakeFireHits();
+
+    // D292 (Fase 16): writes what the magic menu shows (MAG, TIME) on the
+    // effect of each spell of ours, from the .ini; logs only what changed.
+    void SyncShown(const Mapper::MapperParams& params);
+
+    // D314: the Soothe effects give Illusion experience (`on`) or not - the
+    // skill usage multiplier of their effects, back to the plugin's value when
+    // on. Logs only a change.
+    void SetSootheXp(bool on);
+
+    // Conserto rodada 10 C (D346): the lasting lines' multiplier, per line,
+    // from what is active on the player. Reset gives every line back.
+    void SetRecastXp(const Mapper::RecastXp& xp, const char* source);
 }

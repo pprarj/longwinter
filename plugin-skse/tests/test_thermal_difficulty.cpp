@@ -42,16 +42,19 @@ LW_TEST(DifficultyMultipliers_TableMatchesDocument)
     LW_CHECK_NEAR(basico.inercia, 1.5, 0.0001);
     LW_CHECK_NEAR(basico.dano, 0.5, 0.0001);
     LW_CHECK(basico.calor == HeatRegime::Ignorado);
+    LW_CHECK(basico.frio == ColdRegime::Ignorado);
 
     LW_CHECK_NEAR(intermediario.severidade_ambiente, 1.0, 0.0001);
     LW_CHECK_NEAR(intermediario.inercia, 1.0, 0.0001);
     LW_CHECK_NEAR(intermediario.dano, 1.0, 0.0001);
     LW_CHECK(intermediario.calor == HeatRegime::SoDesmaio);
+    LW_CHECK(intermediario.frio == ColdRegime::Ignorado);
 
     LW_CHECK_NEAR(realista.severidade_ambiente, 1.4, 0.0001);
     LW_CHECK_NEAR(realista.inercia, 0.7, 0.0001);
     LW_CHECK_NEAR(realista.dano, 1.5, 0.0001);
     LW_CHECK(realista.calor == HeatRegime::Letal);
+    LW_CHECK(realista.frio == ColdRegime::Letal);
 }
 
 // O invariante em si, amostrado num range de temperaturas ambiente (frio

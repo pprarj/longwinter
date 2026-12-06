@@ -29,7 +29,9 @@ namespace Longwinter::Mapper
         Wind,    // Alteration, lasting: the cooling wind
         Soothe,  // Illusion, instant: lifts a cold body, the debt pays
         Drink,   // Alteration, instant: lowers a hot body
-        Shelter  // Conjuration, instant: places a conjured shelter
+        Shelter, // Conjuration, instant: places a conjured shelter
+        Ward,    // Alteration, lasting: rain and snow soak more slowly (D286)
+        Dry      // Alteration, instant: the water off at once, paid in heat (D287)
     };
 
     const char* ToString(MagicLine line);
@@ -74,4 +76,16 @@ namespace Longwinter::Mapper
     // actor. The highest tier of each line counts; instant lines are ignored,
     // and so is a null entry.
     ActiveMagic ActiveMagicOf(std::span<const MagicCatalogEntry* const> active);
+
+    // D292 (Fase 16): what the magic menu shows in MAG and TIME, written on
+    // the effect of the spell from the .ini so the column is the number the
+    // model uses. magnitude < 0: none (the column keeps its dash); duration
+    // < 0: keep the record value. `timescale` turns the game hours of a
+    // shelter into the real seconds an effect counts.
+    struct ShownValues
+    {
+        float magnitude = -1.0f;
+        int duration = -1;
+    };
+    ShownValues ShownValuesOf(const MagicCatalogEntry& entry, const MapperParams& params, float timescale);
 }

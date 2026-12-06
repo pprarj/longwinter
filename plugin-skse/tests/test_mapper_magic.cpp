@@ -228,19 +228,20 @@ LW_TEST(Mapper_Magic_Skin_Tiers_ColdNoon_Naked)
 }
 
 // The consequence nobody notices reading the rule: someone already dressed for
-// the weather gains NOTHING from the skin. The winter set covers the whole
-// deficit of the cold sunny noon, the target is already zero, and it stays
-// zero. The skin is for whoever is under-dressed - or wet.
+// the weather gains NOTHING from the skin. Before D129 the winter set covered
+// the whole deficit of the cold sunny noon; with the 0.88 ceiling it leaves
+// ~-5, so the skin now closes that last bit instead of doing nothing.
 LW_TEST(Mapper_Magic_Skin_DressedForTheWeather_ChangesNothing)
 {
     for (const auto level : kLevels) {
         const auto without = Settle(Scene(ColdSunnyNoon(), true), level);
-        LW_CHECK_NEAR(without.target, 0.0, 1e-3);
+        LW_CHECK(without.target < 0.0f); // D129 ceiling keeps part of the cold even dressed
         auto harvest = Scene(ColdSunnyNoon(), true);
         harvest.magic.skin = MagicTier::Adepto;
         const auto with = Settle(harvest, level);
-        LW_CHECK(with.assembled.magic.skin > 0.0f); // the term is there...
-        LW_CHECK_NEAR(with.target, without.target, 1e-3); // ...and the target does not move
+        LW_CHECK(with.assembled.magic.skin > 0.0f);
+        LW_CHECK(with.target > without.target); // skin now closes the gap the ceiling leaves
+        LW_CHECK(with.target <= 0.0f);
     }
 }
 
@@ -256,19 +257,29 @@ LW_TEST(Mapper_Magic_Skin_DressedForTheWeather_ChangesNothing)
 // severity, and clothing is not.
 LW_TEST(Mapper_Magic_Skin_RainDoesNotWeakenIt)
 {
-    const ThermalParams thermal;
+    // D262: this compares targets in a place deep enough for the extreme-cold
+    // rule; the comparison is of the plateau arithmetic, so the rule is off.
+    ThermalParams thermal;
+    thermal.extremo_inicio = -200.0f;
     const MapperParams params;
     const float degrees = TierDegrees(params.magia_pele, MagicTier::Aprendiz);
     const auto target = [&](ThermalInput input, float wetness) {
         input.wetness = wetness;
-        input.prev_body_temp = -50.0f;
+        // From above: wet in the cold the body may not warm (D156), so a
+        // target is only read where the body falls onto it.
+        input.prev_body_temp = 100.0f;
         return ProjectSettled(input, Tick(input, thermal), thermal).body_temp;
     };
     for (const auto level : kLevels) {
-        const auto without = Settle(Scene(ColdSunnyNoon(), false), level).assembled.input;
+        // D160 (M5): without the general sun, so the place stays as deep in
+        // the cold as this comparison needs (the clothing must not reach the
+        // deficit cap).
+        MapperParams no_sun;
+        no_sun.sol_dia = 0.0f;
+        const auto without = Settle(Scene(ColdSunnyNoon(), false), level, no_sun).assembled.input;
         auto harvest = Scene(ColdSunnyNoon(), false);
         harvest.magic.skin = MagicTier::Aprendiz;
-        const auto with = Settle(harvest, level).assembled.input;
+        const auto with = Settle(harvest, level, no_sun).assembled.input;
         auto as_clothing = without;
         as_clothing.clothing_insulation += degrees;
         LW_CHECK(target(without, 1.0f) > -100.0f);
@@ -341,8 +352,10 @@ LW_TEST(Mapper_Magic_Cooling_Tiers_Hearth_Dressed)
         for (const auto tier : kTiers) {
             harvest.magic.cooling = tier;
             const auto with = Settle(harvest, level);
-            const float degrees = TierDegrees(params.magia_vento, tier);
-            LW_CHECK_NEAR(with.assembled.magic.cooling, degrees, 1e-5);
+            // D212: by the hearth the environment is the fire's ceiling, and
+            // the cooling never takes it below zero.
+            const float degrees = std::fmin(TierDegrees(params.magia_vento, tier), thermal.teto_fogo / Severity(level));
+            LW_CHECK_NEAR(with.assembled.magic.cooling, degrees, 1e-4);
             LW_CHECK_NEAR(without.target - with.target, degrees * Severity(level) * retained, 1e-3);
             LW_CHECK(with.target < previous);
             previous = with.target;

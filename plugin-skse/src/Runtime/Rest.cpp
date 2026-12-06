@@ -93,7 +93,9 @@ namespace Longwinter::Runtime::Rest
             }
             if (RE::PlayerCharacter* player = RE::PlayerCharacter::GetSingleton()) {
                 out.flag_sleeping = player->GetPlayerFlags().sleeping;
-                out.sit_state = static_cast<int>(player->GetSitSleepState());
+                // D203: ActorState through its run-time base, not the implicit this.
+                const RE::ActorState* state = player->AsActorState();
+                out.sit_state = state ? static_cast<int>(state->GetSitSleepState()) : -1;
                 out.hours = player->GetInfoRuntimeData().hoursToSleep;
             }
             return out;
@@ -131,6 +133,9 @@ namespace Longwinter::Runtime::Rest
                 const SleepSignals signals = ReadSleepSignals();
                 const int kind = SleepKind(signals);
                 F().started_kind = kind;
+                if (signals.hours == 0 && kind == 1) {
+                    spdlog::warn("REST hoursToSleep=0 at sleep start - engine may clear it after menu close");
+                }
                 LogSleepSignals("start", signals, kind);
                 return RE::BSEventNotifyControl::kContinue;
             }

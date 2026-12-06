@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Mapper/Weather.h"
+
 // MapperTypes.h
 // Longwinter - Mapper (camada pura de traducao, Fase 2)
 //
@@ -46,6 +48,9 @@ namespace Longwinter::Mapper
         std::vector<std::string> keyword_editor_ids;
         ArmorClass armor_class = ArmorClass::Unknown;
         std::uint32_t slot_mask = 0;
+        // Fase 13 (D255): the piece's name, for the Status page only; the
+        // model never reads it.
+        std::string name;
     };
 
     // O que a celula e o ceu dizem, sem nenhuma curadoria por celula.
@@ -53,6 +58,7 @@ namespace Longwinter::Mapper
     {
         std::uint32_t cell_id = 0; // chave do estado por celula
         bool interior = false;
+        bool hot_mine = false;
 
         // Interior: keywords da Location da celula, e depois de cada
         // Location-mae, em ordem - [0] e a propria, [1] a mae, e assim por
@@ -72,6 +78,9 @@ namespace Longwinter::Mapper
         // A fracao saiu de uma Region com flag Override (D042), e nao da
         // soma. Para o log e para o T012.
         bool region_override = false;
+        bool volcanic_region = false;
+        bool volcanic_water = false;
+        std::uint32_t water_type_id = 0; // tipo explicito da celula, se presente
         bool has_climate_weather = false;
         float climate_snow_share = 0.0f;
 
@@ -80,8 +89,35 @@ namespace Longwinter::Mapper
         bool weather_rain = false;
         bool weather_pleasant = false;
         float weather_wind_speed = 0.0f; // 0..1 (windSpeed / 255)
+        // D179: what the decision read, for the TICK line.
+        WeatherSample weather_now;
+        WeatherSample weather_last;
+        float weather_pct = -1.0f; // Sky::currentWeatherPct; -1 = not read
+        FallSource weather_fall = FallSource::None;
 
         float game_hour = 12.0f; // 0..24
+        float world_y = 0.0f;    // EXTERIOR_DATA.worldY - norte positivo
+
+        // D192: snow and ice on the ground around the actor - the share of
+        // the land samples whose texture material is snow or ice. has_ = at
+        // least one sample read land (open water, or a worldspace with no
+        // land, reads none, and then nothing is applied).
+        bool has_ground_snow = false;
+        float ground_snow = 0.0f;
+        int ground_samples = 0;
+
+        // D194: the cold sea around the actor. sea_share = the share of the
+        // same samples whose land lies under the worldspace's own water at
+        // its own height (the open sea, not a river, a marsh or a lake);
+        // has_sea = at least one sample read land height. floating_ice = the
+        // ice placed in the world near the actor (statics whose model sits
+        // under Landscape\Ice\: floes, icebergs, frozen marsh); has_ = the
+        // count was read.
+        bool has_sea = false;
+        float sea_share = 0.0f;
+        int sea_samples = 0;
+        bool has_floating_ice = false;
+        int floating_ice = 0;
     };
 
     // De onde saiu a temperatura da celula - vai para o log, e e o que o
@@ -93,7 +129,8 @@ namespace Longwinter::Mapper
         InteriorDefault,
         ExteriorRegion,
         ExteriorClimate,
-        ExteriorWeatherOnly
+        ExteriorWeatherOnly,
+        InteriorHotMine
     };
 
     const char* ToString(CellSource source);
@@ -117,6 +154,20 @@ namespace Longwinter::Mapper
         // Inside a shelter of any grade. The heat received is not scaled by
         // the level there (ShelterHeatOffset), so the Mapper needs to know.
         bool sheltered = false;
+        // D160 (M5): the air of the place - the climate's base with the
+        // night, before the weather terms and the caps (interior: the
+        // place). Snow wets by it (M4).
+        float air_temp = 0.0f;
+        float volcanic_region_heat = 0.0f;
+        float hot_spring_heat = 0.0f;
+        // D166: how mild the region is, [0, 1] (RegionMildness) - 0 in an
+        // interior and in a region at or over chuva_amena_fracao.
+        float mildness = 0.0f;
+        // What the sun added to the place on a clear day out in the open;
+        // 0 otherwise. A shelter shades it and puts its own in its place.
+        float sun_term = 0.0f;
+        bool night = false;       // the night hours, exterior
+        bool night_clear = false; // and a clear sky: the colder night
     };
 
     struct ClothingTotals

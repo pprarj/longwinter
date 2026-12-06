@@ -28,9 +28,49 @@ If the mod grows a dependency on another framework's scripts, that framework's
 
 ## The SKSE plugin
 
-`plugin-skse/` is empty until the mod needs native code. When it exists, it builds with
-CMake against CommonLibSSE-NG, and the build writes the `.dll` where you point it rather
-than into this repository - compiled output is not versioned here.
+`plugin-skse/` builds `Longwinter.dll` with CMake and Visual Studio 2022 against
+CommonLibSSE-NG, which is a git submodule:
+
+```
+git submodule update --init --recursive
+```
+
+The other libraries come from vcpkg in manifest mode (`plugin-skse/vcpkg.json`): DirectXTK
+(the temperature bar is drawn with it), rapidcsv and spdlog. Point `VCPKG_ROOT` at your vcpkg
+checkout. If you configure from a Visual Studio developer prompt, set `VCPKG_ROOT` **after**
+opening it: the prompt sets its own bundled vcpkg and overwrites a value set before.
+
+```
+cmake -S plugin-skse -B plugin-skse/build --preset vs2022-windows -DLONGWINTER_OUTPUT_FOLDER=
+cmake --build plugin-skse/build --config Release
+plugin-skse\build\Release\LongwinterTests.exe
+```
+
+**Where the `.dll` goes.** After the build, a copy step writes `Longwinter.dll` to
+`LONGWINTER_OUTPUT_FOLDER` (a CMake variable, or an environment variable of the same name).
+Left unset, it is `../../SKSE/Plugins` relative to `plugin-skse/` - the mod folder this
+repository sits in during development. **Set it empty, as above, to build without copying
+anywhere**: the `.dll` stays in `build/Release/`. Set it to a folder of your own to have
+each build land there.
+
+**Tests.** `LongwinterTests` builds the pure simulation core (thermal model, clothing,
+shelter, settings catalog, ini reader and writer) **without** CommonLibSSE-NG and runs in
+well under a second. A test that fails to compile for want of a game header is the
+intended behavior: what it tried to include does not belong in the core.
+
+**SKSE Menu Framework is optional.** `plugin-skse/extern/SKSEMenuFramework/` holds its
+consumer header (see the `README.txt` there for origin and license). It resolves every
+call at run time, so building needs no library from it, and at run time the settings
+pages appear in its Mod Control Panel only when the framework is installed. The SkyUI MCM
+and `Longwinter.ini` work without it.
+
+## Papyrus dependencies
+
+`LW_MCM.psc` extends SkyUI's `SKI_ConfigBase`: add the SkyUI SDK's `Scripts\Source` to the
+`-i=` list above to compile it. `LongwinterCastTime.psc` calls Lodestone: add Lodestone's
+`Scripts\Source` too. `LW_Settings.psc` and `Longwinter.psc` declare native functions that
+the plugin registers; they compile without it, and fail at run time if the plugin is not
+loaded.
 
 ## What the original development tree does differently, and why you do not need it
 

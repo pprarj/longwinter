@@ -82,19 +82,24 @@ LW_TEST(ClothingForm_InhabitedInterior_DressedStaysComfortable)
 }
 
 // Cold branch: the clothing never lifts the target above zero, never below
-// what the world alone gives, and below the deficit it is the plain sum.
+// what the world alone gives, and below the cap it is the plain sum;
+// above the cap the D129 ceiling keeps 12% of the cold (teto 0.88).
 LW_TEST(ClothingForm_Cold_WinsBackAtMostTheDeficit)
 {
-    const ThermalParams params;
+    ThermalParams params; params.isolamento_teto = 0.88f;
     for (const float env : { -200.0f, -143.55f, -64.0f, -30.0f, -0.5f }) {
         for (const float insulation : { 0.0f, 10.0f, 64.0f, 500.0f }) {
             const float target = ClothedTarget(env, insulation, params);
+            const float cap = -env * params.isolamento_teto;
+            const float blocked = std::min(insulation, cap);
             LW_CHECK(target <= 0.0f);
             LW_CHECK(target >= env);
-            if (insulation <= -env) {
+            LW_CHECK_NEAR(target, env + blocked, 1e-4);
+            if (insulation <= cap) {
                 LW_CHECK_NEAR(target, env + insulation, 1e-4);
             } else {
-                LW_CHECK_EQ(target, 0.0f);
+                LW_CHECK_NEAR(target, env + cap, 1e-4);
+                LW_CHECK(target < 0.0f);
             }
         }
     }
@@ -160,23 +165,19 @@ LW_TEST(ClothingForm_Heat_Degenerate)
     LW_CHECK_EQ(HeatRetention(0.0f, params), 0.0f);
 }
 
-// The difficulty reaches the heat received, not only the place. Before,
-// the place was all it scaled, and an inhabited interior (place = 0) came
-// out identical on the three levels, fire or no fire. Near the hearths the
-// three levels now differ, naked and dressed, in the order of severity.
-LW_TEST(ClothingForm_Interior_NearHearth_ThreeLevelsDiffer)
+// D212: the difficulty does NOT scale the fire (it did until this
+// round, which made the inn on Realista overheat). Near the
+// hearths the three levels give the same body, naked and dressed: the fire,
+// up to its ceiling, is the environment.
+LW_TEST(ClothingForm_Interior_NearHearth_ThreeLevelsSame)
 {
     const ThermalParams params;
     for (const float insulation : { 0.0f, 64.0f }) {
-        float previous = -1.0f;
         for (const auto level : kLevels) {
             const auto input = InhabitedInterior(insulation, level, true);
-            const float env = SumHeatSources(input.heat_sources, params)
-                * GetDifficultyMultipliers(level).severidade_ambiente;
+            const float env = FireWarmth(SumHeatSources(input.heat_sources, params), 0.0f, params);
             const auto out = Settle(input);
             LW_CHECK_NEAR(out.body_temp, std::fmin(100.0f, ClothedTarget(env, insulation, params)), 1e-3);
-            LW_CHECK(out.body_temp > previous + 1.0f);
-            previous = out.body_temp;
         }
     }
     // The race is part of what the body receives, and the difficulty scales

@@ -13,6 +13,7 @@
 #include "Mapper/MapperParams.h"
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -35,16 +36,29 @@ namespace Longwinter::Mapper
         std::string_view plugin;     // master que define o objeto
         HeatTier tier;
         std::string_view editor_id;  // so para log e para o T010
+        bool warms_hands = false;    // a stationary hearth, fire or equivalent
     };
 
     std::span<const HeatSeedEntry> HeatSeed();
 
-    // Uma fonte perto do ator, como o leitor a encontrou.
+    struct HandWarmingFire
+    {
+        std::uint32_t ref;
+        std::uint32_t base;
+        float real_distance_units;
+    };
+
+    // A fonte termica pode ter a distancia ajustada pela lona. O gesto
+    // usa a distancia real colhida no mesmo passe.
     struct NearbyHeat
     {
         HeatTier tier = HeatTier::Other;
         float distance_units = 0.0f; // unidades do jogo
+        std::optional<HandWarmingFire> hand_warming_fire;
     };
+
+    std::optional<HandWarmingFire> FindHandWarmingFire(std::span<const NearbyHeat> nearby, std::uint32_t current = 0);
+    bool HandWarmingInReach(const std::optional<HandWarmingFire>& fire);
 
     float HeatTierOutput(HeatTier tier, const MapperParams& params);
 

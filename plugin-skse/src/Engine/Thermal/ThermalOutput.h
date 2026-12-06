@@ -28,5 +28,21 @@ namespace Longwinter::Engine::Thermal
         VolumePenalty volume_penalty; // Q31/Q33, nunca pericia
 
         bool frostbite_marker = false; // Q29 - terminal, nao letal
+
+        // D160 - seams for the 1.0 package (frostbite, shivering, ice), read by
+        // nothing yet. `evaporative_cost` is what drying took from the
+        // environment this tick, before the difficulty (>= 0). `skin_wind` is
+        // the raw wind on the body, before the sealing (<= 0, wind_raw).
+        float evaporative_cost = 0.0f;
+        float skin_wind = 0.0f;
+
+        // D156 measured: true when the wet-cold hold kept the body from
+        // warming this tick (the warming side was due and was held).
+        bool wet_cold_held = false;
+
+        // D262: how much of the extreme-cold rule held this tick [0,1], and
+        // the multiplier it put on the cooling rate (1 = none).
+        float extreme_cold = 0.0f;
+        float extreme_brake = 1.0f;
     };
 }

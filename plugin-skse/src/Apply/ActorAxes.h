@@ -37,16 +37,68 @@ namespace Longwinter::Apply
     {
         Health,
         Magicka,
+        Stamina,
         Speed,
         WeaponRight,
         WeaponLeft,
         Bow,
+        HealRate, // D164
+        // D256: the skills, in skill points (the stage and frostbite).
+        OneHanded,
+        TwoHanded,
+        Archery,
+        Block,
+        Alteration,
+        Conjuration,
+        Destruction,
+        Illusion,
+        Restoration,
+        Lockpicking,
+        Pickpocket,
+        Sneak,
+        Speech,
         Count
     };
 
     inline constexpr std::size_t kAxisCount = static_cast<std::size_t>(Axis::Count);
 
     const char* ToString(Axis axis);
+
+    // D256: true for the skill axes (OneHanded to Speech).
+    bool IsSkillAxis(Axis axis);
+
+    // D256: the skill points the stage and frostbite take from a skill axis
+    // (0 on any other axis).
+    float SkillPoints(Axis axis, const Consequences& consequences);
+
+    // D256: the modifier that takes `points` from a skill that is worth
+    // `without_ours` before our modifier - never below zero, so a skill at 5
+    // loses 5 and not 30.
+    float SkillTarget(float points, float without_ours);
+
+    // D256: true for the skill axes (OneHanded to Speech).
+    bool IsSkillAxis(Axis axis);
+
+    // D256: the skill points the stage and frostbite take from a skill axis
+    // (0 on any other axis).
+    float SkillPoints(Axis axis, const Consequences& consequences);
+
+    // D256: the modifier that takes `points` from a skill that is worth
+    // `without_ours` before our modifier - never below zero, so a skill at 5
+    // loses 5 and not 30.
+    float SkillTarget(float points, float without_ours);
+
+    // D256: true for the skill axes (OneHanded to Speech).
+    bool IsSkillAxis(Axis axis);
+
+    // D256: the skill points the stage and frostbite take from a skill axis
+    // (0 on any other axis).
+    float SkillPoints(Axis axis, const Consequences& consequences);
+
+    // D256: the modifier that takes `points` from a skill that is worth
+    // `without_ours` before our modifier - never below zero, so a skill at 5
+    // loses 5 and not 30.
+    float SkillTarget(float points, float without_ours);
 
     // What the runtime read from the actor for one axis.
     struct AxisReading
@@ -70,7 +122,7 @@ namespace Longwinter::Apply
     {
         Nothing,      // nothing was saved: the ledger starts empty
         Persisted,    // the actor carries what we saved: keep the saved total
-        NotPersisted, // the actor carries nothing: start empty, the next tick reapplies
+        NotPersisted, // the actor lost ours: reapply the saved total at once (D201)
         Ambiguous     // someone else also writes the slot: the reading cannot decide
     };
 
@@ -100,11 +152,19 @@ namespace Longwinter::Apply
     // else's, and ours is gone (NotPersisted).
     RestoreBranch ClassifyRestore(float saved, float read, ModifierPersistence persistence);
 
-    // The total the ledger restarts with, for a branch. Ambiguous keeps the
+    // The total the ledger restarts with, for a branch. NotPersisted keeps
+    // the saved total too, because the load writes it back (D201,
+    // ReappliedOnRestore). Ambiguous keeps the
     // saved total: it only remains on an axis that persists or was never
     // measured, and there the reading gave no reason to think ours was lost.
     // Adopting 0 instead is not the safe side - on an axis that did persist
     // the actor keeps ours, and the next tick would apply the target again
     // on top of it.
     float RestoredTotal(RestoreBranch branch, float saved);
+
+    // D201: what the load writes back on the actor so the modifier is the
+    // one the save recorded - the saved total when the actor lost ours
+    // (NotPersisted), 0 otherwise. Before D201 the ledger restarted at 0 and
+    // the next tick (3 s later) reapplied it from the stage of that tick.
+    float ReappliedOnRestore(RestoreBranch branch, float saved);
 }

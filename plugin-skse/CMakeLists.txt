@@ -32,7 +32,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(
     Longwinter
-    VERSION 0.2.12
+    VERSION 1.0.2
     LANGUAGES CXX
 )
 
@@ -83,6 +83,14 @@ add_library(LongwinterApply STATIC
     src/Apply/NpcConsequences.cpp
     src/Apply/FollowerConsequences.cpp
     src/Apply/Visual.cpp
+    src/Apply/Thermometer.cpp
+    src/Apply/Reading.cpp
+    src/Apply/Frostbite.cpp
+    src/Apply/Faint.cpp
+    src/Apply/StageEffect.cpp
+    src/Apply/Markers.cpp
+    src/Apply/Intro.cpp
+    src/Apply/IntroMemory.cpp
 )
 target_compile_features(LongwinterApply PUBLIC cxx_std_23)
 target_link_libraries(LongwinterApply PUBLIC LongwinterEngine)
@@ -101,16 +109,29 @@ add_library(LongwinterMapper STATIC
     src/Mapper/Body.cpp
     src/Mapper/HeatSeed.cpp
     src/Mapper/Ini.cpp
+    src/Mapper/IniWriter.cpp
+    src/Mapper/SettingsCatalog.cpp
     src/Mapper/Assemble.cpp
+    src/Mapper/ExternalTent.cpp
+    src/Mapper/ExternalFire.cpp
     src/Mapper/Dump.cpp
     src/Mapper/Camp.cpp
     src/Mapper/CampPlan.cpp
+    src/Mapper/CampWheel.cpp
+    src/Mapper/Campfire.cpp
     src/Mapper/Rest.cpp
     src/Mapper/Magic.cpp
     src/Mapper/MagicCatalog.cpp
     src/Mapper/ActorTier.cpp
     src/Mapper/ActorRoster.cpp
     src/Mapper/WornArmor.cpp
+    src/Mapper/Contract.cpp
+    src/Mapper/Weather.cpp
+    src/Mapper/KeyNames.cpp
+    src/Mapper/Clock.cpp
+    src/Mapper/Food.cpp
+    src/Mapper/Skill.cpp
+    src/Mapper/LoadArm.cpp
 )
 target_compile_features(LongwinterMapper PUBLIC cxx_std_23)
 target_link_libraries(LongwinterMapper PUBLIC LongwinterEngine LongwinterApply)
@@ -136,16 +157,32 @@ add_executable(LongwinterTests
     tests/test_thermal_clothing_form.cpp
     tests/test_mapper_clothing.cpp
     tests/test_mapper_cell.cpp
+    tests/test_natural_heat.cpp
+    tests/test_lined_slope.cpp
+    tests/test_external_tents.cpp
+    tests/test_external_fires.cpp
+    tests/test_rodada11_x.cpp
+    tests/test_rodada11_y.cpp
+    tests/test_rodada11_z.cpp
+    tests/test_rodada11_z1.cpp
+    tests/test_rodada11_z2.cpp
+    tests/test_release_101.cpp
     tests/test_mapper_body.cpp
     tests/test_mapper_heat_ini.cpp
+    tests/test_mapper_perks.cpp
     tests/test_mapper_camp.cpp
     tests/test_mapper_camp_plan.cpp
+    tests/test_mapper_camp_site.cpp
     tests/test_rest.cpp
     tests/test_mapper_magic.cpp
     tests/test_mapper_magic_catalog.cpp
     tests/test_mapper_actor_tier.cpp
     tests/test_mapper_roster.cpp
     tests/test_mapper_worn_armor.cpp
+    tests/test_mapper_contract.cpp
+    tests/test_apply_thermometer.cpp
+    tests/test_mapper_ini_writer.cpp
+    tests/test_mapper_settings_catalog.cpp
     tests/test_apply_npc.cpp
     tests/test_apply_follower.cpp
     tests/test_apply_axes.cpp
@@ -153,12 +190,54 @@ add_executable(LongwinterTests
     tests/test_apply_debt.cpp
     tests/test_apply_ledger.cpp
     tests/test_apply_visual.cpp
+    tests/test_heat_wipe.cpp
+    tests/test_fase10_etapaA.cpp
+    tests/test_fase10_wet_cold.cpp
+    tests/test_fase10_umidade.cpp
+    tests/test_apply_faint.cpp
+    tests/test_conserto_1104.cpp
+    tests/test_conserto_1104_noite.cpp
+    tests/test_conserto_efeitos_nome.cpp
+    tests/test_fase10f_g.cpp
+    tests/test_fase10g_c.cpp
+    tests/test_conserto_1113.cpp
+    tests/test_conserto_1114.cpp
+    tests/test_conserto_frio_local.cpp
+    tests/test_conserto_rodada3.cpp
+    tests/test_conserto_rodada4.cpp
+    tests/test_conserto_rodada4b.cpp
+    tests/test_conserto_rodada5.cpp
+    tests/test_conserto_rodada5b.cpp
+    tests/test_conserto_rodada6.cpp
+    tests/test_conserto_rodada7.cpp
+    tests/test_fase12_a.cpp
+    tests/test_fase12_b.cpp
+    tests/test_fase12_c.cpp
+    tests/test_fase13.cpp
+    tests/test_fase14.cpp
+    tests/test_fase14_b.cpp
+    tests/test_fase12_d.cpp
+    tests/test_fase12_e.cpp
+    tests/test_fase12_f.cpp
+    tests/test_fase12_f2.cpp
+    tests/test_fase15.cpp
+    tests/test_fase16.cpp
+    tests/test_fase17.cpp
+    tests/test_conserto_r9a.cpp
+    tests/test_conserto_r9b.cpp
+    tests/test_fase18.cpp
+    tests/test_conserto_crash_carga.cpp
+    tests/test_conserto_r10a.cpp
+    tests/test_conserto_r10b.cpp
+    tests/test_conserto_r10c.cpp
+    tests/test_conserto_1_7_104.cpp
 )
 target_link_libraries(LongwinterTests PRIVATE LongwinterMapper)
 # The shipped INI template, so a test can hold it and the binding table in
 # sync (every key it documents must apply without rejection).
 target_compile_definitions(LongwinterTests PRIVATE
     LW_INI_TEMPLATE="${CMAKE_CURRENT_SOURCE_DIR}/../SKSE/Plugins/Longwinter.ini"
+    LW_INI_REAL="${CMAKE_CURRENT_SOURCE_DIR}/tests/data/Longwinter-installed.ini"
 )
 target_compile_features(LongwinterTests PRIVATE cxx_std_23)
 
@@ -191,21 +270,46 @@ add_commonlibsse_plugin(
     AUTHOR "Awrawra"
     SOURCES
         src/plugin.cpp
+        src/PluginDeclaration.cpp
         src/Runtime/Camp.cpp
+        src/Runtime/CampPersistence.cpp
         src/Runtime/Config.cpp
         src/Runtime/Consequences.cpp
+        src/Runtime/Contract.cpp
         src/Runtime/Magic.cpp
+        src/Runtime/Markers.cpp
         src/Runtime/Npcs.cpp
+        src/Runtime/Hud.cpp
         src/Runtime/Reader.cpp
+        src/Runtime/Rescue.cpp
         src/Runtime/Rest.cpp
+        src/Runtime/Settings.cpp
+        src/Runtime/SettingsPage.cpp
+        src/Runtime/CampWheel.cpp
+        src/Runtime/StageEffect.cpp
+        src/Runtime/Thermometer.cpp
+        src/Runtime/Skill.cpp
+        src/Runtime/Intro.cpp
         src/Runtime/Tick.cpp
+        src/Runtime/WalkingStick.cpp
+        src/Runtime/HotMeal.cpp
         src/Runtime/Visual.cpp
+        src/Runtime/HeatIdle.cpp
 )
+
+# The generated __LongwinterPlugin.cpp declares StructCompatibility::Independent only; the hand-written
+# src/PluginDeclaration.cpp adds the Address Library v5 bit (D159), so the generated unit leaves the
+# target - two definitions of SKSEPlugin_Version would not link.
+get_target_property(Longwinter_sources ${PROJECT_NAME} SOURCES)
+list(REMOVE_ITEM Longwinter_sources "${CMAKE_CURRENT_BINARY_DIR}/__${PROJECT_NAME}Plugin.cpp")
+set_target_properties(${PROJECT_NAME} PROPERTIES SOURCES "${Longwinter_sources}")
 
 target_compile_features(${PROJECT_NAME} PRIVATE cxx_std_23)
 
+find_package(directxtk CONFIG REQUIRED)
 target_link_libraries(${PROJECT_NAME} PRIVATE
     LongwinterMapper
+    Microsoft::DirectXTK
 )
 
 # ---------------------------------------------------------------------------
@@ -240,6 +344,11 @@ if(MSVC)
 endif()
 
 # Where the generated Version.h is found by #include "Version.h".
+# SKSE Menu Framework (D149): optional settings pages. Vendored consumer
+# header, resolved at run time - no import library (extern/SKSEMenuFramework/README.txt).
+target_include_directories(${PROJECT_NAME} PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/extern/SKSEMenuFramework"
+)
 target_include_directories(${PROJECT_NAME} PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}/generated"
 )

@@ -21,11 +21,14 @@ namespace
 
     // The Heljarchen basement forge, at the distances measured in game after
     // activating it: 60 at 0 m, 40 at 3.3 m. Nord, ambient 0.
+    // D212: a fire alone now stops at Quente (teto_fogo), so these cases,
+    // which measure the HEAT RATE, carry the forge's heat as a hot place of
+    // the same size instead - the environment, scaled by the level, is the
+    // one the forge gave before, and every timing below still holds.
     ThermalInput Forge(Difficulty level, float insulation, float sealing, float volume)
     {
         ThermalInput in;
-        in.ambient_temp = 0.0f;
-        in.heat_sources = { { 60.0f, 0.0f }, { 40.0f, 3.30f } };
+        in.ambient_temp = SumHeatSources({ { 60.0f, 0.0f }, { 40.0f, 3.30f } }, ThermalParams{});
         in.race = PlayableRace::Nord;
         in.difficulty = level;
         in.clothing_insulation = insulation;
