@@ -2,12 +2,14 @@
 
 A survival mod for Skyrim Special Edition. Original work, not a fork.
 
-> **This section is deliberately short and the author fills it before the repository goes
-> public.** One or two sentences: what the mod does, and for whom. Everything below
-> describes the code; this line says what the code is for.
+Longwinter adds a temperature and exposure system to Skyrim: insulation and wind as
+separate properties, wet clothing that loses warmth, recovery that takes as long as the
+exposure, and camps to stop and recover in. It carries on the legacy of Frostfall and
+Campfire with a new approach.
 
-**Status: early development.** Nothing here is released yet, and the layout below is in
-place before the first line of the mod exists.
+Download: https://www.nexusmods.com/skyrimspecialedition/mods/194929
+
+**Status: 1.0 released on [Nexus Mods](https://www.nexusmods.com/skyrimspecialedition/mods/194929).**
 
 ## License
 
@@ -23,7 +25,7 @@ This repository holds **source**. It is not a copy of the installed mod.
 
 ```
 Scripts/Source/     Papyrus source (.psc)
-plugin-skse/        the SKSE plugin (C++), if and when the mod grows one
+plugin-skse/        the SKSE plugin (C++)
 SKSE/Plugins/       configuration templates the build deploys
 ```
 
