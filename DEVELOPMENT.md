@@ -62,7 +62,9 @@ intended behavior: what it tried to include does not belong in the core.
 consumer header (see the `README.txt` there for origin and license). It resolves every
 call at run time, so building needs no library from it, and at run time the settings
 pages appear in its Mod Control Panel only when the framework is installed. The SkyUI MCM
-and `Longwinter.ini` work without it.
+and `Longwinter.user.ini` work without it. The packaged
+`Longwinter.example.ini` documents the keys. The runtime reads the personal
+file, or a preserved `Longwinter.ini` from a 1.0 installation until migrated.
 
 ## Papyrus dependencies
 

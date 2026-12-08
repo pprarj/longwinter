@@ -1,0 +1,23 @@
+# Longwinter natural heat catalog examples. Comments do not register any forms.
+# Put a UTF-8 .txt file in this folder. Quote the defining plugin filename.
+# Use a nonzero local hex FormID, without 0x or any load order prefix.
+#
+# REGN "Your Plugin.esp" LOCAL_HEX 65 97
+# WRLD "Your Plugin.esp" LOCAL_HEX 65 97
+# CLMT "Your Plugin.esp" LOCAL_HEX 65 97
+# Values add warmth to the exterior and replace the night drop, respectively.
+# The night drop applies at the usual in-game night hours. Both values are
+# between 0 and 150. When more than one matching definition is present,
+# region takes priority, then worldspace, then climate. The lowest matching
+# region FormID wins between regions. Matching profiles do not stack.
+#
+# WATR "Your Plugin.esp" LOCAL_HEX
+# STAT "Your Plugin.esp" LOCAL_HEX
+# ACTI "Your Plugin.esp" LOCAL_HEX
+# MSTT "Your Plugin.esp" LOCAL_HEX
+# Use these for physical lava water or lava objects. Exterior water requires
+# a visible surface above sampled land. An enabled, loaded object contributes
+# by proximity. Only the nearest sample contributes. Use fLava for strength
+# and fRaioBuscaMetros for range in [Calor]. Set fLava to zero to disable lava.
+# fEscalaCalorRegional in [Celula] scales profile values. Zero disables profiles.
+# Files are loaded at startup. The first valid line for a form wins.

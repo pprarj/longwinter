@@ -4,7 +4,7 @@
 // Longwinter - Runtime (D148)
 //
 // The settings bridge the in-game menus use (Fase 10F D1; the menus are D2):
-// reads and writes Longwinter.ini from inside the game, so no setting needs
+// reads the active preferences and writes Longwinter.user.ini, so no setting needs
 // the game closed. Exposed to Papyrus as Native Global functions of the
 // internal script LW_Settings - NOT the public contract Longwinter.psc,
 // which stays read-only (D140 P7).

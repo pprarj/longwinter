@@ -78,6 +78,18 @@ LW_TEST(Fase17_ReadSkill_AFreshSaveStartsAtTheStart)
     LW_CHECK_NEAR(M::ReadSkill(42.0f, 1.5f, 0.0f, m).ratio, 0.0, 1e-6);
 }
 
+LW_TEST(Fase17_PerkRequirementRespectsTheConfiguredSkillCap)
+{
+    M::MapperParams params;
+    LW_CHECK_EQ(M::PerkRequiredLevel(25, params), 25);
+    LW_CHECK_EQ(M::PerkRequiredLevel(75, params), 75);
+    params.pericia_nivel_maximo = 40;
+    LW_CHECK_EQ(M::PerkRequiredLevel(25, params), 25);
+    LW_CHECK_EQ(M::PerkRequiredLevel(50, params), 40);
+    params.pericia_nivel_inicial = 45;
+    LW_CHECK_EQ(M::PerkRequiredLevel(50, params), 46);
+}
+
 LW_TEST(Fase17_Advance_APointAtEachTwentyFive)
 {
     const M::MapperParams m;

@@ -32,7 +32,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(
     Longwinter
-    VERSION 1.0.2
+    VERSION 1.1.0
     LANGUAGES CXX
 )
 
@@ -113,6 +113,8 @@ add_library(LongwinterMapper STATIC
     src/Mapper/SettingsCatalog.cpp
     src/Mapper/Assemble.cpp
     src/Mapper/ExternalTent.cpp
+    src/Mapper/ExternalMagic.cpp
+    src/Mapper/NaturalHeat.cpp
     src/Mapper/ExternalFire.cpp
     src/Mapper/Dump.cpp
     src/Mapper/Camp.cpp
@@ -142,6 +144,7 @@ target_link_libraries(LongwinterMapper PUBLIC LongwinterEngine LongwinterApply)
 # phase document, as much the deliverable as the model itself.
 # ---------------------------------------------------------------------------
 add_executable(LongwinterTests
+    src/Runtime/PreferenceFiles.cpp
     tests/main.cpp
     tests/test_thermal_stages.cpp
     tests/test_thermal_inertia.cpp
@@ -182,6 +185,7 @@ add_executable(LongwinterTests
     tests/test_mapper_contract.cpp
     tests/test_apply_thermometer.cpp
     tests/test_mapper_ini_writer.cpp
+    tests/test_preference_files.cpp
     tests/test_mapper_settings_catalog.cpp
     tests/test_apply_npc.cpp
     tests/test_apply_follower.cpp
@@ -273,10 +277,14 @@ add_commonlibsse_plugin(
         src/PluginDeclaration.cpp
         src/Runtime/Camp.cpp
         src/Runtime/CampPersistence.cpp
+        src/Runtime/BedRest.cpp
         src/Runtime/Config.cpp
+        src/Runtime/PreferenceFiles.cpp
         src/Runtime/Consequences.cpp
         src/Runtime/Contract.cpp
         src/Runtime/Magic.cpp
+    src/Runtime/ExternalMagic.cpp
+    src/Runtime/NaturalHeat.cpp
         src/Runtime/Markers.cpp
         src/Runtime/Npcs.cpp
         src/Runtime/Hud.cpp

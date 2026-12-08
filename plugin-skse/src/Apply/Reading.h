@@ -22,6 +22,7 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -149,14 +150,18 @@ namespace Longwinter::Apply
         // clocks (0 = none). Either running adds a seventh line.
         float hot_food_hours = 0.0f;
         float hot_drink_hours = 0.0f;
+        float alcohol_hours = 0.0f;
+        std::optional<int> survival_perk_points;
+        std::optional<int> camping_perk_points;
+        std::optional<std::array<int, 3>> adjusted_perk_levels;
     };
 
     // Whether a wet body counts as freezing for the reading: wet at all and
     // the place below the core's wet-cold line (molhado_frio_limiar).
     bool WetFreezing(const Engine::Thermal::ThermalInput& input, const Engine::Thermal::ThermalParams& params);
 
-    // The six lines, in order, and a seventh while hot food or drink runs
-    // (D283). The body line uses the thermometer's own
+    // The six base lines, followed by active food and available perk points.
+    // The body line uses the thermometer's own
     // presentation (iThermometerMode), without the [sheltered] tag - the
     // shelter has its own line.
     inline constexpr std::size_t kReadingLines = 6;
@@ -168,7 +173,8 @@ namespace Longwinter::Apply
     std::string ReadingLogText(const std::vector<std::string>& lines);
 
     // One clothing piece as the Status page lists it.
-    std::string PieceLine(const std::string& name, float insulation, float sealing, const ReadingParams& params);
+    std::string PieceLine(const std::string& name, float insulation, float sealing, const ReadingParams& params,
+        bool outer_cloak = false);
 
     // --- The causes ---
 

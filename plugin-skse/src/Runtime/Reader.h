@@ -18,6 +18,7 @@
 #include "Mapper/ExternalFire.h"
 #include "Mapper/ExternalTent.h"
 #include "Mapper/MapperParams.h"
+#include "Runtime/RegionWeatherCache.h"
 
 #include <array>
 #include <cstdint>
@@ -84,17 +85,18 @@ namespace Longwinter::Runtime
         // D194: the ice placed near the actor, cached per 1024-unit square.
         void CountFloatingIce(RE::Actor* actor, const Mapper::MapperParams& params, Mapper::CellSnapshot& out);
         Share RegionSnowShare(RE::TESObjectCELL* cell);
-        void ReadClothing(RE::Actor* actor, std::vector<Mapper::ClothingPiece>& out);
-        void ReadClothingOnce(RE::Actor* actor, std::vector<Mapper::ClothingPiece>& out);
+        void ReadClothing(RE::Actor* actor, std::vector<Mapper::ClothingPiece>& out, bool no_init);
         // One body for both harvests. The clothing reader is chosen at
         // compile time, so the player's instance has no indirection in it.
-        template <bool kOnePassClothing>
+        template <bool kNoInventoryInit>
         Mapper::Harvest HarvestWith(RE::Actor* actor, const Mapper::MapperParams& params);
         void ReadHeat(RE::Actor* actor, const Mapper::MapperParams& params, std::vector<Mapper::NearbyHeat>& out,
             std::vector<Mapper::NearbyHeat>& external_fires,
             std::vector<Mapper::NearbyShelter>& shelters, std::vector<Mapper::PlacedPiece>& camp_pieces,
             std::vector<Mapper::ConjuredPiece>& conjured, float& campfire_distance,
-            std::optional<Mapper::GreaterCanvasHeat>& greater_canvas, bool& lesser_canvas);
+            std::optional<Mapper::GreaterCanvasHeat>& greater_canvas, bool& lesser_canvas,
+            std::optional<Mapper::LavaSource>& lava);
+        Mapper::NaturalHeatCatalog _natural_heat;
         Mapper::Shelter ReadExternalColdTent(RE::Actor* actor, bool exterior);
 
         struct ExternalTentBase
@@ -118,7 +120,7 @@ namespace Longwinter::Runtime
             bool warms_hands;
         };
         std::unordered_map<RE::FormID, HeatType> _seed;
-        std::unordered_map<RE::FormID, Share> _region_share_cache; // por celula exterior
+        std::unordered_map<RE::FormID, RegionWeatherCacheEntry> _region_share_cache; // by exterior cell
         std::array<RE::TESRegion*, 2> _volcanic_regions{};
         RE::TESWaterForm* _volcanic_water = nullptr;
         std::array<RE::TESObjectCELL*, 3> _hot_mines{};

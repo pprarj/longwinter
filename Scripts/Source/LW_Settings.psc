@@ -1,10 +1,10 @@
 Scriptname LW_Settings Hidden
-{Internal settings bridge of Longwinter: reads and writes Longwinter.ini through the DLL, so no setting needs the game closed. NOT part of the public contract - other mods read Longwinter.psc, which stays read-only.}
+{Internal settings bridge of Longwinter. The DLL reads the active preferences and writes Longwinter.user.ini. Other mods can read settings through Longwinter.psc.}
 
 ; Every function is answered by Longwinter.dll. Without the DLL they are
 ; unbound: the VM logs an error and returns the type's default.
 
-; Re-reads Longwinter.ini from disk. Call it when the menu opens, so an
+; Re-reads the active preferences from disk. Call it when the menu opens, so an
 ; edit made with the game running shows up. False if the file is missing.
 Bool Function Refresh() Global Native
 

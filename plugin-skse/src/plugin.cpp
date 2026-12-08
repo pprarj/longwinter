@@ -149,6 +149,7 @@ namespace
     {
         switch (a_message->type) {
         case SKSE::MessagingInterface::kDataLoaded: {
+            Longwinter::Runtime::Config::Get().MigrateLegacyPreferences();
             Longwinter::Runtime::Config::Get().ReloadIfChanged();
             const auto& visual = Longwinter::Runtime::Config::Get().Visual();
             Longwinter::Runtime::HeatIdle::ConfigureBoot(visual.sinal_calor_ligado, visual.sinal_calor_movimento_ligado);

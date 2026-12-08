@@ -134,6 +134,7 @@ namespace Longwinter::Mapper
         float exterior_ameno = 10.0f;           // regiao sem neve nenhuma na lista de tempos
         float calor_regiao_vulcanica = 34.0f;
         float calor_termas = 30.0f;
+        float escala_calor_regional = 1.0f;
         float agua_vulcanica = 35.0f;
         float exterior_amplitude_neve = 59.74f; // D040 (era 86, D023); fracao 1.0 -> 10 - 59.74 = -49.7
         float tempo_neve = -43.0f;
@@ -338,6 +339,7 @@ namespace Longwinter::Mapper
         // --- Fontes de calor: saida na distancia zero, por faixa ---
         // Smelter/Forja: calor alto (forja funde metal, mais que lenha) -> Large 60
         float calor_grande = 60.0f;
+        float calor_lava = 54.0f;
         float calor_medio = 40.0f;
         float calor_pequeno = 25.0f;
         float calor_outro = 15.0f;  // vapor dwemer, fendas - a faixa "outro" da semente
@@ -694,6 +696,7 @@ namespace Longwinter::Mapper
         // vanilla soups and stews, and our brew.
         std::string comida_lista = "Skyrim.esm|0EBA01, Skyrim.esm|0F4314, Skyrim.esm|0F4315, Skyrim.esm|0F431B, Skyrim.esm|0F431C, Skyrim.esm|0F431D, Skyrim.esm|0F431E, Skyrim.esm|0F4320, Skyrim.esm|0EBA02, HearthFires.esm|00353D, HearthFires.esm|00353E, Dragonborn.esm|03CD5B";
         std::string bebida_lista = "Longwinter_Core.esp|000929";
+        std::string alcool_lista;
         bool operator==(const MapperParams&) const = default;
     };
 

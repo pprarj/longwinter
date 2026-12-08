@@ -138,6 +138,71 @@ namespace Longwinter::Mapper
             return 0;
         }
 
+        constexpr std::array kZones{ Zone::Head, Zone::Body, Zone::Hands, Zone::Feet };
+
+        bool UpperAscii(char c) { return c >= 'A' && c <= 'Z'; }
+        bool LowerAscii(char c) { return c >= 'a' && c <= 'z'; }
+        bool AlphaAscii(char c) { return UpperAscii(c) || LowerAscii(c); }
+
+        char FoldPathChar(char c)
+        {
+            if (c == '\\') {
+                return '/';
+            }
+            return UpperAscii(c) ? static_cast<char>(c - 'A' + 'a') : c;
+        }
+
+        bool EqualFolded(std::string_view source, std::string_view lower)
+        {
+            return std::ranges::equal(source, lower, {}, FoldPathChar);
+        }
+
+        bool IsCloakWord(std::string_view word)
+        {
+            return EqualFolded(word, "cloak") || EqualFolded(word, "cape");
+        }
+
+        bool HasCloakToken(std::string_view text)
+        {
+            // Split at punctuation, digits and CamelCase boundaries, including
+            // the last capital of an acronym (LWCloak). Stormcloak is one word.
+            std::size_t begin = 0;
+            for (std::size_t i = 0; i < text.size(); ++i) {
+                if (!AlphaAscii(text[i])) {
+                    if (IsCloakWord(text.substr(begin, i - begin))) {
+                        return true;
+                    }
+                    begin = i + 1;
+                } else if (i > begin && UpperAscii(text[i]) &&
+                    (LowerAscii(text[i - 1]) || (i + 1 < text.size() && LowerAscii(text[i + 1])))) {
+                    if (IsCloakWord(text.substr(begin, i - begin))) {
+                        return true;
+                    }
+                    begin = i;
+                }
+            }
+            return IsCloakWord(text.substr(begin));
+        }
+
+        bool IsCloakModel(std::string_view path)
+        {
+            const auto file_begin = path.find_last_of("/\\");
+            const auto basename = file_begin == std::string_view::npos ? path : path.substr(file_begin + 1);
+            if (basename.size() <= 4 || !EqualFolded(basename.substr(basename.size() - 4), ".nif")) {
+                return false;
+            }
+            // These two ARMO world-model directories cover the measured sets
+            // even where the runtime provides no EditorID for an armor form.
+            if (EqualFolded(path.substr(0, 7), "meshes/")) {
+                path.remove_prefix(7);
+            }
+            constexpr std::string_view cloaks = "clothes/cloaksofskyrim/";
+            constexpr std::string_view capes = "clothes/volscloaks/";
+            return EqualFolded(path.substr(0, cloaks.size()), cloaks) ||
+                   EqualFolded(path.substr(0, capes.size()), capes) ||
+                   HasCloakToken(basename.substr(0, basename.size() - 4));
+        }
+
         float ZoneWeight(Zone zone, const MapperParams& params)
         {
             switch (zone) {
@@ -234,6 +299,26 @@ namespace Longwinter::Mapper
         Overrides().clear();
     }
 
+    bool IsCloakAccessory(std::uint32_t slots)
+    {
+        return slots != 0 && std::ranges::none_of(kZones, [slots](Zone zone) {
+            return (slots & ZoneMask(zone)) != 0;
+        });
+    }
+
+    bool IsOuterCloak(const ClothingPiece& piece, std::string_view editor_id,
+        std::string_view male_world_model, std::string_view female_world_model)
+    {
+        if (!IsCloakAccessory(piece.slot_mask)) {
+            return false;
+        }
+        if (std::ranges::find(piece.keyword_editor_ids, "LongwinterCloak") != piece.keyword_editor_ids.end()) {
+            return true;
+        }
+        return (piece.slot_mask & Slot::kCloakSlot) != 0 &&
+            (HasCloakToken(editor_id) || IsCloakModel(male_world_model) || IsCloakModel(female_world_model));
+    }
+
     ClothingTotals MapClothing(const std::vector<ClothingPiece>& pieces, const MapperParams& params)
     {
         ClothingTotals totals;
@@ -248,7 +333,8 @@ namespace Longwinter::Mapper
         // a cobrem. Duas pecas no mesmo slot nao somam isolamento: o jogo
         // nao deixa vestir, e mod de camada que deixa nao deve dobrar.
         std::vector<bool> covers_any(pieces.size(), false);
-        for (const Zone zone : { Zone::Head, Zone::Body, Zone::Hands, Zone::Feet }) {
+        float torso_sealing = 0.0f;
+        for (const Zone zone : kZones) {
             const std::uint32_t mask = ZoneMask(zone);
             int best = -1;
             for (std::size_t i = 0; i < pieces.size(); ++i) {
@@ -268,6 +354,31 @@ namespace Longwinter::Mapper
             totals.insulation += weight * values.insulation;
             totals.sealing += weight * values.sealing;
             totals.volume += weight * values.volume;
+            if (zone == Zone::Body) {
+                torso_sealing = values.sealing;
+            }
+        }
+
+        std::optional<std::size_t> cloak;
+        for (std::size_t i = 0; i < pieces.size(); ++i) {
+            if (!pieces[i].outer_cloak || covers_any[i] || pieces[i].slot_mask == 0) {
+                continue;
+            }
+            const auto& values = resolved[i].values;
+            if (!cloak || values.insulation > resolved[*cloak].values.insulation ||
+                (values.insulation == resolved[*cloak].values.insulation && values.sealing > resolved[*cloak].values.sealing)) {
+                cloak = i;
+            }
+        }
+        if (cloak) {
+            const auto& values = resolved[*cloak].values;
+            const float weight = 0.5f * params.peso_corpo;
+            const float insulation = weight * values.insulation;
+            const float sealing = weight * (1.0f - std::clamp(torso_sealing, 0.0f, 1.0f)) * values.sealing;
+            totals.insulation += insulation;
+            totals.sealing += sealing;
+            totals.outer_cloak = CloakContribution{ *cloak, insulation, sealing };
+            covers_any[*cloak] = true; // diagnostic counts include the selected layer
         }
 
         for (std::size_t i = 0; i < pieces.size(); ++i) {
@@ -295,10 +406,9 @@ namespace Longwinter::Mapper
     std::array<bool, 4> CoveredZones(const std::vector<ClothingPiece>& pieces)
     {
         std::array<bool, 4> out{};
-        const Zone zones[] = { Zone::Head, Zone::Body, Zone::Hands, Zone::Feet };
         for (std::size_t i = 0; i < 4; ++i) {
             for (const auto& piece : pieces) {
-                if ((piece.slot_mask & ZoneMask(zones[i])) != 0) {
+                if ((piece.slot_mask & ZoneMask(kZones[i])) != 0) {
                     out[i] = true;
                     break;
                 }
@@ -311,7 +421,7 @@ namespace Longwinter::Mapper
     {
         PieceReading out;
         out.values = ResolvePiece(piece, params).values;
-        for (const Zone zone : { Zone::Head, Zone::Body, Zone::Hands, Zone::Feet }) {
+        for (const Zone zone : kZones) {
             if ((piece.slot_mask & ZoneMask(zone)) != 0) {
                 out.covers = true;
             }

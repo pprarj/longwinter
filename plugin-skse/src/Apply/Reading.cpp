@@ -268,6 +268,18 @@ namespace Longwinter::Apply
             } else if (drink > 0.0f) {
                 lines.push_back(std::format("Warm inside: a hot drink, {} left.", HoursLeft(drink)));
             }
+            const float alcohol = (std::max)(0.0f, Finite(input.alcohol_hours, 0.0f));
+            if (drink == 0.0f && alcohol > 0.0f) {
+                lines.push_back(std::format("Alcohol warmth: {} left.", HoursLeft(alcohol)));
+            }
+        }
+        if (input.survival_perk_points && input.camping_perk_points) {
+            lines.push_back(std::format("Available perk points — {} Survival and {} Camping.",
+                *input.survival_perk_points, *input.camping_perk_points));
+        }
+        if (const auto& levels = input.adjusted_perk_levels) {
+            lines.push_back(std::format("Your settings change the perk levels in both trees to {}, {} and {}.",
+                (*levels)[0], (*levels)[1], (*levels)[2]));
         }
         return lines;
     }
@@ -296,11 +308,17 @@ namespace Longwinter::Apply
         return text;
     }
 
-    std::string PieceLine(const std::string& name, float insulation, float sealing, const ReadingParams& params)
+    std::string PieceLine(const std::string& name, float insulation, float sealing, const ReadingParams& params,
+        bool outer_cloak)
     {
         const float ins = std::max(0.0f, Finite(insulation, 0.0f));
         const float seal = std::clamp(Finite(sealing, 0.0f), 0.0f, 1.0f);
-        return std::format("{}: {}, {} ({}, {}%)", name.empty() ? std::string("(no name)") : name,
+        const std::string_view label = name.empty() ? "(no name)" : std::string_view(name);
+        if (outer_cloak) {
+            return std::format("{} (outer layer): +{} warmth, +{}% wind blocked",
+                label, std::lround(ins), std::lround(seal * 100.0f));
+        }
+        return std::format("{}: {}, {} ({}, {}%)", label,
             WarmthWords(WarmthBand(ins, params)), WindWords(WindBand(seal, params)), std::lround(ins),
             std::lround(seal * 100.0f));
     }

@@ -23,22 +23,32 @@
 #include "Mapper/CellClimate.h"
 #include "Mapper/MapperParams.h"
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace Longwinter::Mapper
 {
-    inline constexpr bool kWarmMealsInRelease = false;
-
     enum class HotKind
     {
         None,
         Food,
-        Drink
+        Drink,
+        Alcohol
     };
 
     const char* ToString(HotKind kind); // for the log
+
+    inline constexpr float kAlcoholWarmth = 2.0f;
+    inline constexpr float kAlcoholHours = 0.5f;
+    inline constexpr std::string_view kVanillaAlcohol =
+        "Skyrim.esm|107A8A, Skyrim.esm|0F693F, Skyrim.esm|0F257E, Skyrim.esm|0D055E, Skyrim.esm|0B91D7, Skyrim.esm|085368, "
+        "Skyrim.esm|065C39, Skyrim.esm|065C38, Skyrim.esm|065C37, Skyrim.esm|0555E8, Skyrim.esm|0C5349, Skyrim.esm|0C5348, "
+        "Skyrim.esm|09380D, Skyrim.esm|0508CA, Skyrim.esm|03133C, Skyrim.esm|03133B, Skyrim.esm|036D53, Skyrim.esm|034C5E, "
+        "Skyrim.esm|034C5D, Skyrim.esm|01895F, Skyrim.esm|02C35A, HearthFires.esm|003536, HearthFires.esm|003535, "
+        "Dragonborn.esm|03572F, Dragonborn.esm|0320DF, Dragonborn.esm|024E0B, Dragonborn.esm|0248CE, "
+        "Dragonborn.esm|0248CC, Dragonborn.esm|0207E6, Dragonborn.esm|0207E5";
 
     // A list of "Plugin|HEX" separated by commas. Blank entries are skipped;
     // an entry that does not read is counted in `rejected` and left out.
@@ -75,13 +85,13 @@ namespace Longwinter::Mapper
         float drink = 0.0f;
         float room = 0.0f;
     };
-    HotTaken CapHotHeat(float food, float drink, const Engine::Thermal::ThermalInput& input, const CellClimate& place,
+    HotTaken CapHotHeat(float food, float drink, Engine::Thermal::ThermalInput probe, const CellClimate& place,
         const Engine::Thermal::ThermalParams& thermal);
 
-    // "1.5 h" from one hour up, "20 min" below it (game time).
-    std::string HotHoursText(float hours);
+    // The Warm Inside tooltip names the active sources and applied warmth.
+    // The native effect owns the countdown. Empty when nothing runs.
+    std::string WarmInsideText(float food_hours_left, float drink_hours_left, std::optional<float> warming_now, bool counts,
+        float alcohol_hours_left = 0.0f);
 
-    // The text of the Warm Inside effect (D283): what is running, how long it
-    // has left, and what it does now. Empty when nothing runs.
-    std::string WarmInsideText(float food_hours_left, float drink_hours_left, float warming_now, bool counts);
+    float WarmInsideDisplaySeconds(float hours_left, float timescale);
 }

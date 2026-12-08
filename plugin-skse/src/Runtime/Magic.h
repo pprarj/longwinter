@@ -33,7 +33,7 @@ namespace Longwinter::Runtime::Magic
 
     // The lasting lines active on the actor: the highest tier of each line.
     // Dispelled and inactive effects do not count.
-    Mapper::ActiveMagic ReadActive(RE::Actor* actor);
+    Mapper::ActiveMagic ReadActive(RE::Actor* actor, Mapper::RecastXp& native_recast);
 
     // The instant relief the player cast since the last tick, in cast order.
     // Consumes it.

@@ -38,12 +38,13 @@ namespace Longwinter::Runtime::Thermometer
 
     // --- Fase 13 ---
 
-    // One worn piece that covers a zone, as the Status page lists it (D255).
+    // A worn piece covering a zone or the selected outer layer.
     struct PieceInfo
     {
         std::string name;
         float insulation = 0.0f;
         float sealing = 0.0f;
+        bool outer_cloak = false;
     };
 
     // What the last tick read, with the params it was read under, so a

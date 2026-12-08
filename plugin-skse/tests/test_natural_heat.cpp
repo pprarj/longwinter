@@ -8,7 +8,10 @@
 #include "Mapper/Assemble.h"
 #include "Mapper/Ini.h"
 
+#include <array>
+#include <cmath>
 #include <cstdio>
+#include <sstream>
 #include <utility>
 
 namespace
@@ -283,4 +286,163 @@ LW_TEST(NaturalHeat_Ini_ValuesAndDefaults)
     LW_CHECK_NEAR(swim.cell.volcanic_region_heat, 33.0f, 0.01f);
     LW_CHECK_NEAR(swim.cell.hot_spring_heat, 29.0f, 0.01f);
     LW_CHECK_NEAR(swim.input.ambient_temp, 37.0f, 0.01f);
+}
+
+LW_TEST(NaturalHeat_ExternalCatalog_ResolvedTypesAndPrecedence)
+{
+    using F = M::NaturalHeatForm;
+    M::NaturalHeatCatalog catalog;
+    std::istringstream rows(
+        "\xEF\xBB\xBF" "# Comment\r\n"
+        "WRLD \"Heat Test.esm\" 0012A0 65 97\n"
+        "REGN \"Heat Test.esm\" 22 20 30\n"
+        "REGN \"Heat Test.esm\" 21 25 35\n"
+        "CLMT \"Heat Test.esm\" 30 70 60\n"
+        "WATR \"Heat Test.esm\" 40\n"
+        "STAT \"Heat Test.esm\" 50\n"
+        "ACTI \"Heat Test.esm\" 51\n"
+        "MSTT \"Heat Test.esm\" 52\n"
+        "WRLD \"Missing.esm\" 123 80 40\n"
+        "WATR \"Missing.esm\" 41\n"
+        "REGN \"Heat Test.esm\" 21 80 90\n"
+        "STAT \"Heat Test.esm\" 40\n"
+        "CLMT \"Heat Test.esm\" 31 1 -1\n"
+        "WATR \"Heat Test.esm\" 43 trailing\n");
+    const auto count = catalog.Read(rows, [](F type, const std::string& plugin, std::uint32_t id)
+        -> M::NaturalHeatCatalog::Record {
+        if (plugin != "Heat Test.esm") {
+            return {};
+        }
+        if (id == 0x40 && type != F::Water) {
+            return { 0, true };
+        }
+        return { 0xA000000 | id, true };
+    });
+    LW_CHECK_EQ(count.total, 14);
+    LW_CHECK_EQ(count.resolved, 8);
+    LW_CHECK_EQ(count.rejected, 4);
+    const std::array regional_ids{ 0xA000022u, 0xA000021u };
+    const auto region = catalog.Profile(regional_ids, 0xA0012A0, 0xA000030);
+    const auto world = catalog.Profile({}, 0xA0012A0, 0xA000030);
+    const auto climate = catalog.Profile({}, 0, 0xA000030);
+    LW_CHECK(region && world && climate);
+    LW_CHECK_EQ(region->form, 0xA000021u);
+    LW_CHECK_NEAR(region->daylight, 25.0f, 0.01f);
+    LW_CHECK_NEAR(world->night_drop, 97.0f, 0.01f);
+    LW_CHECK_NEAR(climate->daylight, 70.0f, 0.01f);
+    LW_CHECK(!catalog.Profile({}, 0xA000123, 0));
+    LW_CHECK(catalog.IsLavaWater(0xA000040) && !catalog.IsLavaObject(0xA000040));
+    LW_CHECK(!catalog.IsLavaWater(0xA000041));
+    LW_CHECK(catalog.IsLavaObject(0xA000050) && catalog.IsLavaObject(0xA000051) && catalog.IsLavaObject(0xA000052));
+    std::printf("NaturalHeat catalog rows=%zu resolved=%zu missing=%zu rejected=%zu\n",
+        count.total, count.resolved, count.total - count.resolved - count.rejected, count.rejected);
+}
+
+LW_TEST(NaturalHeat_ExternalProfiles_AlikrColdharbourDeadlands)
+{
+    M::CellSnapshot desert;
+    desert.has_climate_weather = true;
+    desert.weather_pleasant = true;
+    desert.weather_wind_speed = 25.0f / 255.0f;
+    desert.game_hour = 12.0f;
+    const auto old_noon = M::DeriveCellClimate(desert, kMapper);
+    LW_CHECK(old_noon.source == M::CellSource::ExteriorClimate);
+    LW_CHECK_NEAR(old_noon.sun_term, 6.69281f, 0.0001f);
+    LW_CHECK_EQ(std::lround(old_noon.ambient_temp), 20);
+    desert.regional_warmth = M::RegionalWarmth{ 0xA200000, 65.0f, 97.0f };
+    const auto noon = M::DeriveCellClimate(desert, kMapper);
+    M::ActorThermalState comfort;
+    comfort.body_temp = 35.0f;
+    const auto light = Measure("Alikr noon Nord clothing", Traveler(desert, "NordRace", false), comfort);
+    const auto fur = Measure("Alikr noon Nord Fur", Traveler(desert, "NordRace", true), comfort);
+    LW_CHECK(noon.ambient_temp > 80.0f && fur.settled > light.settled);
+    desert.game_hour = 23.5f;
+    const auto night = M::DeriveCellClimate(desert, kMapper);
+    LW_CHECK_NEAR(night.ambient_temp, -19.0f, 0.01f);
+    LW_CHECK_NEAR(night.night_term, -97.0f, 0.01f);
+    LW_CHECK_NEAR(night.sun_term, 0.0f, 0.01f);
+    M::MapperParams custom;
+    E::ThermalParams thermal;
+    A::ConsequenceParams consequence;
+    M::DebugFlags debug;
+    A::VisualParams visual;
+    const auto applied = M::ApplyIni(M::Ini::Parse("[Celula]\nfEscalaCalorRegional=0\n[Calor]\nfLava=0\n"),
+        custom, thermal, consequence, debug, visual);
+    LW_CHECK_EQ(applied.applied, 2);
+    LW_CHECK_NEAR(custom.calor_lava, 0.0f, 0.01f);
+    LW_CHECK_NEAR(M::DeriveCellClimate(desert, custom).ambient_temp, -15.0f, 0.01f);
+    desert.interior = true;
+    LW_CHECK_NEAR(M::DeriveCellClimate(desert, kMapper).regional_heat, 0.0f, 0.01f);
+
+    M::CellSnapshot coldharbour;
+    coldharbour.has_region_weather = true;
+    coldharbour.weather_rain = true;
+    coldharbour.weather_wind_speed = 1.0f;
+    coldharbour.regional_warmth = M::RegionalWarmth{ 0xA002708, 86.0f, 0.0f };
+    const auto rain_start = M::DeriveCellClimate(coldharbour, kMapper, 0.0f);
+    const auto rain_steady = M::DeriveCellClimate(coldharbour, kMapper, 1.0f);
+    M::CellSnapshot deadlands;
+    deadlands.has_region_weather = true;
+    deadlands.weather_wind_speed = 24.0f / 255.0f;
+    deadlands.regional_warmth = M::RegionalWarmth{ 0xB0E1592, 65.0f, 0.0f };
+    const auto cloudy = M::DeriveCellClimate(deadlands, kMapper);
+    LW_CHECK(rain_start.ambient_temp > rain_steady.ambient_temp && rain_steady.ambient_temp > 0.0f);
+    LW_CHECK(cloudy.ambient_temp > 70.0f);
+    std::printf("NaturalHeat ambient historical/noon/night Alikr=%.5f/%.5f/%.2f, Coldharbour rain start/steady=%.2f/%.2f, Deadlands=%.2f\n",
+        old_noon.ambient_temp, noon.ambient_temp, night.ambient_temp, rain_start.ambient_temp,
+        rain_steady.ambient_temp, cloudy.ambient_temp);
+}
+
+LW_TEST(NaturalHeat_LocalLava_FalloffNearestAndOrdinaryFireCap)
+{
+    auto harvest = Traveler({}, "NordRace", true);
+    harvest.cell.cell_id = 0xB000028;
+    harvest.cell.regional_warmth = M::RegionalWarmth{ 0xB0E1592, 65.0f, 0.0f };
+    const float units = M::kUnitsPerMeter;
+    const float radius = kMapper.raio_busca_metros * units;
+    M::ConsiderLava(harvest.lava, 0x0414B86, radius + 0.01f, radius);
+    M::ConsiderLava(harvest.lava, 0x0414B85, -1, radius);
+    LW_CHECK(!harvest.lava);
+    M::ConsiderLava(harvest.lava, 0x0414B85, 3.0f * units, radius);
+    M::ConsiderLava(harvest.lava, 0x0414B86, units, radius);
+    M::ConsiderLava(harvest.lava, 0x0414B85, 2.0f * units, radius);
+    LW_CHECK(harvest.lava);
+    LW_CHECK_EQ(harvest.lava->form, 0x0414B86u);
+    const auto near_harvest = harvest;
+    M::CellTemperatureState cells;
+    const auto near = M::Assemble(harvest, {}, cells, 3.0f, kMapper, kThermal);
+    harvest.lava->distance_units = 7.0f * units;
+    const auto middle = M::Assemble(harvest, {}, cells, 3.0f, kMapper, kThermal);
+    harvest.lava.reset();
+    const auto far = M::Assemble(harvest, {}, cells, 3.0f, kMapper, kThermal);
+    LW_CHECK(near.place_ambient > middle.place_ambient && middle.place_ambient > far.place_ambient);
+    LW_CHECK_NEAR(near.place_ambient - far.place_ambient, near.lava_heat, 0.01f);
+    LW_CHECK_NEAR(far.place_ambient, far.cell.ambient_temp, 0.01f);
+    LW_CHECK(near.input.heat_sources.empty());
+    M::MapperParams disabled = kMapper;
+    disabled.calor_lava = 0.0f;
+    LW_CHECK_NEAR(M::Assemble(near_harvest, {}, cells, 3.0f, disabled, kThermal).place_ambient, far.place_ambient, 0.01f);
+    const auto lava = Measure("Deadlands close lava Nord Fur", near_harvest);
+    const auto away = Measure("Deadlands away from lava Nord Fur", harvest);
+    LW_CHECK(lava.faint && lava.settled > away.settled && lava.seconds_to_90 > 0.0f &&
+        lava.seconds_to_90 < away.seconds_to_90);
+    auto swimming = near_harvest;
+    swimming.activity.swimming = true;
+    swimming.over_lava_water = true;
+    const auto lava_water = M::Assemble(swimming, {}, cells, 3.0f, kMapper, kThermal);
+    LW_CHECK(!lava_water.water_temperature_limit && lava_water.input.ambient_temp > 90.0f);
+    LW_CHECK_NEAR(lava_water.input.wind_raw, 0.0f, 0.01f);
+    swimming.over_lava_water = false;
+    const auto regular_water = M::Assemble(swimming, {}, cells, 3.0f, kMapper, kThermal);
+    LW_CHECK(regular_water.water_temperature_limit && regular_water.input.ambient_temp < 0.0f);
+    LW_CHECK(lava_water.input.wetness == regular_water.input.wetness);
+    std::printf("NaturalHeat lava vs nearby ordinary water exposure=%.2f/%.2f\n",
+        lava_water.input.ambient_temp, regular_water.input.ambient_temp);
+
+    auto by_fire = Traveler(Mine(0x02C778, false), "NordRace", true);
+    by_fire.heat = {{ M::HeatTier::Large, 0.0f }, { M::HeatTier::Large, 0.0f }, { M::HeatTier::Large, 0.0f }};
+    const auto fire = Measure("Ordinary fire only", by_fire);
+    LW_CHECK(!fire.faint && fire.settled <= 45.01f);
+    std::printf("NaturalHeat lava local ambient 1m/7m/out=%.2f/%.2f/%.2f added=%.2f/%.2f/%.2f\n",
+        near.place_ambient, middle.place_ambient, far.place_ambient, near.lava_heat, middle.lava_heat, far.lava_heat);
 }

@@ -1,0 +1,32 @@
+# Longwinter external magic catalogs
+#
+# Save an editable UTF-8 .txt file alongside this example, one mapping per line.
+# Format: TYPE | Plugin Filename.ext | LOCAL_HEX_ID | line | tier
+# Use the plugin that defines the record. Replace LOCAL_HEX_ID with its nonzero
+# local hex ID: up to six digits,
+# up to three for light plugins. Do not include a load-order prefix or 0x.
+# Empty lines and lines beginning with # are ignored. These examples are inert.
+#
+# MGEF | Your Plugin.esp | LOCAL_HEX_ID | skin   | novice
+# SPEL | Your Plugin.esp | LOCAL_HEX_ID | wind   | adept
+# MGEF | Your Plugin.esp | LOCAL_HEX_ID | soothe | apprentice
+# SPEL | Your Plugin.esp | LOCAL_HEX_ID | drink  | apprentice
+# MGEF | Your Plugin.esp | LOCAL_HEX_ID | ward   | apprentice
+# MGEF | Your Plugin.esp | LOCAL_HEX_ID | dry    | novice
+#
+# skin: warmth against cold. wind: cooling in warm conditions.
+# soothe: instant cold relief, with Longwinter's recharge and exposure debt.
+# drink: instant cooling. ward: slows wetting. dry: removes water at a heat cost.
+# skin, wind and soothe take novice, apprentice or adept.
+# drink and ward use apprentice. dry uses novice.
+# The configured Longwinter effect sets the strength. External magnitude
+# does not scale it. A lasting effect lasts as long as its game effect.
+# Instant lines run when the effect reaches the player, once per application.
+#
+# MGEF matches every use of that effect. Lasting SPEL matches an active effect
+# from that exact spell. Instant SPEL requires a single effect unshared with
+# any other loaded spell, scroll, enchantment, potion or ingredient.
+# An explicit MGEF mapping wins over SPEL on that effect. Longwinter's own
+# entries win over external ones. Files are read in sorted filename order at
+# game startup; the first valid mapping for a record wins. Missing plugins
+# are skipped silently. See Longwinter.log for per-file resolution counts.

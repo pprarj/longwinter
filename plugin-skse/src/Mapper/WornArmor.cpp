@@ -16,6 +16,15 @@ namespace Longwinter::Mapper
                 kept.push_back(index);
             }
         }
+
+        void KeepOuterCloaks(const std::vector<InventoryArmor>& inventory, std::vector<std::size_t>& kept)
+        {
+            for (std::size_t i = 0; i < inventory.size(); ++i) {
+                if (inventory[i].worn && inventory[i].outer_cloak) {
+                    KeepOnce(kept, i);
+                }
+            }
+        }
     }
 
     std::vector<std::size_t> WornBySlotScan(const std::vector<InventoryArmor>& inventory)
@@ -30,6 +39,7 @@ namespace Longwinter::Mapper
                 }
             }
         }
+        KeepOuterCloaks(inventory, kept);
         return kept;
     }
 
@@ -54,6 +64,7 @@ namespace Longwinter::Mapper
                 KeepOnce(kept, *slot_owner);
             }
         }
+        KeepOuterCloaks(inventory, kept);
         return kept;
     }
 }

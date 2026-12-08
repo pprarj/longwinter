@@ -29,6 +29,7 @@ namespace Longwinter::Runtime::Skill
         struct State
         {
             std::array<TreeForms, kTrees> trees;
+            std::array<RE::TESGlobal*, Mapper::kPerksPerTree> requirements{};
             RE::TESGlobal* lock_mount = nullptr;
             RE::TESGlobal* lock_fire = nullptr;
             RE::TESGlobal* lock_sleep_day = nullptr;
@@ -108,6 +109,15 @@ namespace Longwinter::Runtime::Skill
             return Mapper::ReadSkill(Read(t.level, 0.0f), Read(t.ratio, 0.0f), Read(t.points, 0.0f), Config::Get().Mapper());
         }
 
+        void RefreshRequirements()
+        {
+            constexpr auto& levels = Mapper::kStandardPerkLevels;
+            const auto& params = Config::Get().Mapper();
+            for (std::size_t i = 0; i < levels.size(); ++i) {
+                Write(S().requirements[i], static_cast<float>(Mapper::PerkRequiredLevel(levels[i], params)));
+            }
+        }
+
         // Pays `grant` into the tree of `source`. The SKILL line goes to the
         // log when `log` is set or a level was gained.
         void Pay(Mapper::SkillSource source, const Mapper::SkillGrant& grant, float hours_now, bool log = true)
@@ -167,6 +177,7 @@ namespace Longwinter::Runtime::Skill
         // from the framework's CustomSkills.psc; the id is the JSON's name.
         void OpenMenu(Mapper::SkillTree tree)
         {
+            RefreshRequirements();
             auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
             const char* id = Tree(tree).skill_id;
             if (!vm) {
@@ -236,6 +247,7 @@ namespace Longwinter::Runtime::Skill
             if (!ready) {
                 return;
             }
+            RefreshRequirements();
             for (std::size_t i = 0; i < kTrees; ++i) {
                 auto& t = s.trees[i];
                 const Mapper::SkillLevel now = Level(t);
@@ -266,6 +278,7 @@ namespace Longwinter::Runtime::Skill
         constexpr const char* kCsf = LW_CSF_PLUGIN_NAME;
         const auto glob = [&](RE::FormID id) { return handler->LookupForm<RE::TESGlobal>(id, kCsf); };
         const auto perk = [&](RE::FormID id) { return handler->LookupForm<RE::BGSPerk>(id, kCsf); };
+        s.requirements = { glob(LW_GLOB_CSF_REQUIRED_25), glob(LW_GLOB_CSF_REQUIRED_50), glob(LW_GLOB_CSF_REQUIRED_75) };
         s.trees[0] = { glob(LW_GLOB_CSF_SURVIVAL_LEVEL), glob(LW_GLOB_CSF_SURVIVAL_PROGRESS), glob(LW_GLOB_CSF_SURVIVAL_PERKPOINTS),
             glob(LW_GLOB_CSF_SURVIVAL_LEGENDARY), glob(LW_GLOB_CSF_SURVIVAL_SHOWLEVELUP),
             { perk(LW_PERK_SURVIVALTENACITY), perk(LW_PERK_SURVIVALSEALING), perk(LW_PERK_SURVIVALWARMSIP) },
@@ -320,6 +333,14 @@ namespace Longwinter::Runtime::Skill
         s.told_once = false;
         s.cold_logged_minute = -1;
         spdlog::info("SKILL reset ({})", reason);
+    }
+
+    std::optional<int> AvailablePoints(Mapper::SkillTree tree)
+    {
+        if (!S().resolved || OffReason()) {
+            return std::nullopt;
+        }
+        return Level(Tree(tree)).points;
     }
 
     void OnTick(const Mapper::ColdExposure& cold, bool slept, bool in_tent, float hours_now)

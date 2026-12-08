@@ -17,6 +17,7 @@
 #include "Mapper/MapperTypes.h"
 
 #include <cstdint>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -79,6 +80,8 @@ namespace Longwinter::Mapper
     // Override nenhuma, soma todas, como antes. O wiki do Creation Kit so
     // documenta a prioridade ENTRE Regions com Override; onde nao ha, a soma
     // continua sendo a aproximacao. Lista sem chance nao conta.
+    // The weather selector substitutes a linked global for the fixed chance.
+    float RegionWeatherWeight(std::uint32_t fixed, std::optional<float> global);
     RegionShare CombineRegionWeather(const std::vector<RegionWeatherList>& lists);
 
     // A cautela da BACKLOG (temperatura de comodo por disputa): o ambiente

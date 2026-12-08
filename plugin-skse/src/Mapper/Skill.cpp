@@ -78,6 +78,11 @@ namespace Longwinter::Mapper
         return source == SkillSource::Cold ? SkillTree::Survival : SkillTree::Camping;
     }
 
+    int PerkRequiredLevel(int standard_level, const MapperParams& params)
+    {
+        return (std::min)(standard_level, TopLevel(params));
+    }
+
     SkillLevel ReadSkill(float level, float ratio, float points, const MapperParams& params)
     {
         SkillLevel out;

@@ -8,7 +8,7 @@
 // the save like the debt (D071). The tick reads the clocks into the harvest
 // and shows Warm Inside in Active Effects while one runs (D170, D177).
 
-#include <string>
+#include <optional>
 
 namespace RE
 {
@@ -24,13 +24,18 @@ namespace Longwinter::Runtime::HotMeal
     {
         bool food = false;
         bool drink = false;
+        bool alcohol = false;
         float food_left = 0.0f;  // game hours
         float drink_left = 0.0f; // game hours
+        float alcohol_left = 0.0f;
     };
 
     // The clocks against the calendar. Logs FOOD end when one runs out.
     Now Read();
 
-    // Carry Warm Inside with this text; an empty text drops it. Idempotent.
-    void Show(RE::PlayerCharacter* player, const std::string& text);
+    // Clear per-load observations and reconcile the saved clocks and ability.
+    void Reset();
+
+    // Reflect the saved clocks in a single timed display effect.
+    void RefreshDisplay(RE::PlayerCharacter* player, const Now& hot, std::optional<float> warmth, bool counts);
 }

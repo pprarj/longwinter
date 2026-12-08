@@ -104,8 +104,11 @@
 // dois relogios do save (hora de jogo do fim) e a bebida nossa.
 #define LW_HOT_SPELL 0x926
 #define LW_HOT_EFFECT 0x925
+#define LW_HOT_TIMED_SPELL 0x992
+#define LW_HOT_TIMED_EFFECT 0x991
 #define LW_GLOB_HOT_FOOD_UNTIL 0x927
 #define LW_GLOB_HOT_DRINK_UNTIL 0x928
+#define LW_GLOB_ALCOHOL_UNTIL 0x990
 #define LW_HOT_DRINK 0x929
 
 // CSF (Fase 8, D138): o plugin e os perks. So existe se o plugin CSF estiver carregado.
@@ -127,6 +130,9 @@
 #define LW_GLOB_CSF_CAMPING_SHOWLEVELUP 0x81C
 #define LW_GLOB_CSF_SURVIVAL_SHOWMENU 0x81D
 #define LW_GLOB_CSF_CAMPING_SHOWMENU 0x81E
+#define LW_GLOB_CSF_REQUIRED_25 0x822
+#define LW_GLOB_CSF_REQUIRED_50 0x823
+#define LW_GLOB_CSF_REQUIRED_75 0x824
 #define LW_PERK_SURVIVALTENACITY 0x810
 #define LW_PERK_SURVIVALSEALING 0x811
 #define LW_PERK_SURVIVALWARMSIP 0x812
@@ -187,6 +193,8 @@
 
 // Fase 12 F (D350): the invisible beds, the Codex art over them, the clutter.
 #define LW_CAMP_BED_MARKER_PLAYER 0x954
+#define LW_BED_REST_SIT 0x983
+#define LW_BED_REST_LIE 0x984
 #define LW_CAMP_BED_MARKER 0x955
 #define LW_CAMP_ART_BED_WAXED_PLAYER 0x956
 #define LW_CAMP_ART_BED_WAXED 0x957

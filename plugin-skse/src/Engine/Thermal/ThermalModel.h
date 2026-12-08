@@ -26,6 +26,7 @@ namespace Longwinter::Engine::Thermal
     // Q24/Q38: soma das fontes de calor com queda por raio. Exposta para
     // teste isolado; `Tick` a usa internamente como parcela de
     // Calor_recebido.
+    float HeatAtDistance(const ThermalHeatSource& source, const ThermalParams& params);
     float SumHeatSources(const ThermalHeatSources& sources, const ThermalParams& params);
     float EnvironmentalFireHeat(const ThermalInput& input, const ThermalParams& params);
 

@@ -14,6 +14,8 @@
 #include "Engine/Thermal/ThermalTypes.h"
 #include "Mapper/MapperParams.h"
 
+#include <array>
+
 namespace Longwinter::Mapper
 {
     enum class SkillTree : int
@@ -37,6 +39,8 @@ namespace Longwinter::Mapper
 
     // The perks each tree sells (D139: three, one rank each).
     inline constexpr int kPerksPerTree = 3;
+    inline constexpr std::array<int, kPerksPerTree> kStandardPerkLevels{ 25, 50, 75 };
+    int PerkRequiredLevel(int standard_level, const MapperParams& params);
 
     struct SkillLevel
     {

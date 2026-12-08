@@ -567,7 +567,8 @@ namespace Longwinter::Runtime::Visual
                 const auto* events = RE::UserEvents::GetSingleton();
                 if (button && events && button->GetUserEvent() == events->activate) {
                     auto& s = S();
-                    const bool stopped = button->IsDown() && StopWarmingHands(RE::PlayerCharacter::GetSingleton(), "activate");
+                    const bool stopped = button->IsDown() &&
+                        (Camp::QueueBedRestMenu() || StopWarmingHands(RE::PlayerCharacter::GetSingleton(), "activate"));
                     const auto device = static_cast<std::uint32_t>(button->GetDevice());
                     if (s.activate_press.Consume(device, button->GetIDCode(), button->IsDown(), button->IsPressed(), stopped)) {
                         return false;

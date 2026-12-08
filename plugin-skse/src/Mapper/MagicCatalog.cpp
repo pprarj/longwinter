@@ -91,19 +91,23 @@ namespace Longwinter::Mapper
         return entry.tier == MagicTier::None ? ConjuredShelter::Maior : ConjuredShelter::Menor;
     }
 
+    void AddActiveMagic(ActiveMagic& out, const MagicCatalogEntry& entry)
+    {
+        if (entry.line == MagicLine::Skin) {
+            out.skin = Higher(out.skin, entry.tier);
+        } else if (entry.line == MagicLine::Wind) {
+            out.cooling = Higher(out.cooling, entry.tier);
+        } else if (entry.line == MagicLine::Ward) {
+            out.ward = Higher(out.ward, entry.tier);
+        }
+    }
+
     ActiveMagic ActiveMagicOf(std::span<const MagicCatalogEntry* const> active)
     {
         ActiveMagic out;
-        for (const MagicCatalogEntry* entry : active) {
-            if (!entry) {
-                continue;
-            }
-            if (entry->line == MagicLine::Skin) {
-                out.skin = Higher(out.skin, entry->tier);
-            } else if (entry->line == MagicLine::Wind) {
-                out.cooling = Higher(out.cooling, entry->tier);
-            } else if (entry->line == MagicLine::Ward) {
-                out.ward = Higher(out.ward, entry->tier);
+        for (const auto* entry : active) {
+            if (entry) {
+                AddActiveMagic(out, *entry);
             }
         }
         return out;

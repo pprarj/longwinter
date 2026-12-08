@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <format>
 
 namespace Longwinter::Mapper
@@ -1089,9 +1090,18 @@ namespace Longwinter::Mapper
         }
     }
 
-    LaidPiece BedMarkerPose(const LaidPiece& bed, BedArt art)
+    LaidPiece BedMarkerPose(const LaidPiece& bed, BedArt art, bool player_sleep)
     {
-        const auto offset = BedMarkerOffsetOf(art);
+        auto offset = BedMarkerOffsetOf(art);
+        // Only the measured player sleep markers use these offsets. Camp
+        // layout, follower beds and old markers retain their original pose.
+        if (player_sleep && art == BedArt::Spectral) {
+            offset.forward -= 33.0f * bed.scale;
+            offset.up += 11.0f * bed.scale;
+        } else if (player_sleep && art == BedArt::Compact) {
+            offset.forward -= 55.0f * bed.scale;
+            offset.up += 17.0f * bed.scale;
+        }
         auto marker = bed;
         if (art == BedArt::Spectral && bed.support_z) {
             const auto target = SpectralPoint(SpectralFrameOf(bed), 0.0f, offset.forward, offset.up);
@@ -1107,6 +1117,28 @@ namespace Longwinter::Mapper
             marker.support_z = *bed.support_z - offset.forward * std::sin(bed.tilt.x) + offset.up;
         }
         return marker;
+    }
+
+    BedMarkerMatch MatchSpectralBedMarker(const LaidPiece& mat, const LaidPiece& marker, bool player_slot)
+    {
+        if (!mat.support_z || !marker.support_z) {
+            return BedMarkerMatch::Unknown;
+        }
+        const auto layout = BedMarkerPose(mat, BedArt::Spectral);
+        const auto distance = [&](const LaidPiece& expected) {
+            return std::hypot(marker.x - expected.x, marker.y - expected.y);
+        };
+        const auto close = [&](const LaidPiece& expected) {
+            return distance(expected) <= 19.0f && std::abs(*marker.support_z - *expected.support_z) <= 54.0f;
+        };
+        const bool layout_match = close(layout);
+        if (player_slot) {
+            const auto sleep = BedMarkerPose(mat, BedArt::Spectral, true);
+            if (close(sleep) && (!layout_match || distance(sleep) < distance(layout))) {
+                return BedMarkerMatch::PlayerSleep;
+            }
+        }
+        return layout_match ? BedMarkerMatch::Layout : BedMarkerMatch::Unknown;
     }
 
     LaidPiece AlchemyArtPose(const LaidPiece& bench)
@@ -1286,13 +1318,15 @@ namespace Longwinter::Mapper
             && (!slot.floor || (slot.support_z && art.support_z && std::abs(*slot.support_z - *art.support_z) <= 35.0f));
     }
 
-    bool FitsBedMarker(const LaidPiece& art, const LaidPiece& marker, BedArt kind)
+    bool FitsBedMarker(const LaidPiece& art, const LaidPiece& marker, BedArt kind, bool player_sleep)
     {
         if (!art.support_z || !marker.support_z) {
             return false;
         }
-        const auto expected = BedMarkerPose(art, kind);
-        return FitsBedArt(expected, marker) && std::abs(*marker.support_z - *expected.support_z) <= 35.0f;
+        const auto matches = [&](const LaidPiece& expected) {
+            return FitsBedArt(expected, marker) && std::abs(*marker.support_z - *expected.support_z) <= 35.0f;
+        };
+        return matches(BedMarkerPose(art, kind)) || (player_sleep && matches(BedMarkerPose(art, kind, true)));
     }
 
     std::optional<LaidPiece> LayoutLantern(const SiteAnchor& anchor, const MountPlan& plan, const MapperParams& params)
@@ -1509,6 +1543,11 @@ namespace Longwinter::Mapper
     {
         switch (choice) {
         case TentChoice::Sleep: return "sleep";
+        case TentChoice::Sit: return "sit";
+        case TentChoice::LieDown: return "lie_down";
+        case TentChoice::Dismiss: return "dismiss";
+        case TentChoice::GetUp: return "get_up";
+        case TentChoice::Stay: return "stay";
         case TentChoice::Strike: return "strike";
         case TentChoice::Leave: return "leave";
         }
@@ -1519,7 +1558,13 @@ namespace Longwinter::Mapper
     {
         switch (menu) {
         case CampMenu::Tent: return "tent";
+        case CampMenu::BedWithRest:
         case CampMenu::Bed: return "bed";
+        case CampMenu::ConjuredBed:
+        case CampMenu::ConjuredBedWithRest: return "conjured_bed";
+        case CampMenu::Sitting: return "bed_sitting";
+        case CampMenu::LyingDown: return "bed_lying";
+        case CampMenu::Sleeping: return "bed_sleeping";
         }
         return "?";
     }
@@ -1528,6 +1573,11 @@ namespace Longwinter::Mapper
     {
         switch (choice) {
         case TentChoice::Sleep: return "Sleep";
+        case TentChoice::Sit: return "Sit";
+        case TentChoice::LieDown: return "Lie down";
+        case TentChoice::Dismiss: return "Dismiss camp";
+        case TentChoice::GetUp: return "Get up";
+        case TentChoice::Stay: return "Stay";
         case TentChoice::Strike: return "Pack up"; // D189
         case TentChoice::Leave: return "Leave";
         }
@@ -1539,7 +1589,27 @@ namespace Longwinter::Mapper
         // D248: sleeping moved from the tent to the player's bedroll.
         static constexpr TentChoice kTent[] = { TentChoice::Strike, TentChoice::Leave };
         static constexpr TentChoice kBed[] = { TentChoice::Sleep, TentChoice::Strike, TentChoice::Leave };
-        return menu == CampMenu::Bed ? std::span<const TentChoice>(kBed) : std::span<const TentChoice>(kTent);
+        static constexpr TentChoice kBedWithRest[] = {
+            TentChoice::Sleep, TentChoice::Sit, TentChoice::LieDown, TentChoice::Strike, TentChoice::Leave
+        };
+        static constexpr TentChoice kConjured[] = { TentChoice::Sleep, TentChoice::Dismiss, TentChoice::Leave };
+        static constexpr TentChoice kConjuredWithRest[] = {
+            TentChoice::Sleep, TentChoice::Sit, TentChoice::LieDown, TentChoice::Dismiss, TentChoice::Leave
+        };
+        static constexpr TentChoice kSitting[] = { TentChoice::LieDown, TentChoice::GetUp, TentChoice::Stay };
+        static constexpr TentChoice kLying[] = { TentChoice::Sleep, TentChoice::Sit, TentChoice::GetUp, TentChoice::Stay };
+        static constexpr TentChoice kSleeping[] = { TentChoice::GetUp, TentChoice::Stay };
+        switch (menu) {
+        case CampMenu::Bed: return kBed;
+        case CampMenu::BedWithRest: return kBedWithRest;
+        case CampMenu::ConjuredBed: return kConjured;
+        case CampMenu::ConjuredBedWithRest: return kConjuredWithRest;
+        case CampMenu::Sitting: return kSitting;
+        case CampMenu::LyingDown: return kLying;
+        case CampMenu::Sleeping: return kSleeping;
+        case CampMenu::Tent: return kTent;
+        }
+        return {};
     }
 
     TentChoice CampMenuChoiceFromButton(CampMenu menu, int button)
@@ -1549,6 +1619,228 @@ namespace Longwinter::Mapper
             return TentChoice::Leave;
         }
         return choices[static_cast<std::size_t>(button)];
+    }
+
+    bool IsBedRestFollowUp(TentChoice choice)
+    {
+        return choice == TentChoice::Sit || choice == TentChoice::LieDown || choice == TentChoice::Sleep;
+    }
+
+    std::optional<CampMenu> PlayerBedMenu(bool conjured, bool poses_available, std::uint32_t target,
+        std::uint32_t occupied, bool sleeping, bool transitioning)
+    {
+        if (!target) {
+            return std::nullopt;
+        }
+        if (sleeping && target == occupied) {
+            return CampMenu::Sleeping;
+        }
+        if (occupied || transitioning) {
+            return std::nullopt;
+        }
+        if (conjured) {
+            return poses_available ? CampMenu::ConjuredBedWithRest : CampMenu::ConjuredBed;
+        }
+        return poses_available ? CampMenu::BedWithRest : CampMenu::Bed;
+    }
+
+    bool CanCreateCamp(CampCreation creation, bool physical_active, bool conjured_active)
+    {
+        switch (creation) {
+        case CampCreation::PhysicalTent: return !conjured_active;
+        case CampCreation::ConjuredShelter: return !physical_active;
+        case CampCreation::Other: return true;
+        }
+        return false;
+    }
+
+    namespace
+    {
+        LaidPiece RestPlacement(const LaidPiece& mat, BedArt art, TentChoice choice, float spectral_recline_y)
+        {
+            auto result = mat;
+            result.angle_z = std::remainder(mat.angle_z + std::numbers::pi_v<float>, 2.0f * std::numbers::pi_v<float>);
+            result.tilt = {};
+            if (mat.support_z) {
+                // Surface at the centre of the full, compact, and vanilla mats.
+                // Spectral art's render surface is 13.12 at the centre. Its
+                // collision top (5.76) bears placement but is below the fabric.
+                if (art == BedArt::Spectral) {
+                    const bool lying = choice == TentChoice::LieDown;
+                    const float height = lying ? 18.12f : 13.12f;
+                    const float forward = lying ? spectral_recline_y : 0.0f;
+                    const auto anchor = SpectralPoint(SpectralFrameOf(mat), 0.0f, forward * mat.scale, height * mat.scale);
+                    result.x = anchor[0];
+                    result.y = anchor[1];
+                    result.support_z = anchor[2];
+                } else {
+                    const float top = art == BedArt::Normal ? 18.22f : art == BedArt::Compact ? 15.49f : 9.73f;
+                    result.support_z = *mat.support_z + top * mat.scale;
+                    if (art == BedArt::Compact && choice == TentChoice::LieDown) {
+                        const auto anchor = SpectralPoint(SpectralFrameOf(mat), 0.0f, -19.0f * mat.scale, (top + 8.0f) * mat.scale);
+                        result.x = anchor[0];
+                        result.y = anchor[1];
+                        result.support_z = anchor[2];
+                    }
+                }
+            }
+            return result;
+        }
+    }
+
+    LaidPiece BedRestPlacement(const LaidPiece& mat, BedArt art, TentChoice choice)
+    {
+        return RestPlacement(mat, art, choice, -19.0f);
+    }
+
+    bool FitsBedRestPlacement(const LaidPiece& mat, const LaidPiece& marker, BedArt art)
+    {
+        if (!mat.support_z || !marker.support_z) {
+            return false;
+        }
+        const auto matches = [&](const LaidPiece& anchor) {
+            return std::hypot(marker.x - anchor.x, marker.y - anchor.y, *marker.support_z - *anchor.support_z) <= 3.0f &&
+                std::abs(std::remainder(marker.angle_z - anchor.angle_z, 6.2831853f)) <= 0.05f;
+        };
+        return matches(BedRestPlacement(mat, art, TentChoice::Sit)) ||
+            matches(BedRestPlacement(mat, art, TentChoice::LieDown)) ||
+            (art == BedArt::Spectral && matches(RestPlacement(mat, art, TentChoice::LieDown, 0.0f)));
+    }
+
+    BedSleepAction StepBedSleepHandoff(BedSleepProgress& progress, const BedSleepObservation& observation, float delta)
+    {
+        if (!observation.target_valid) {
+            return BedSleepAction::Fallback;
+        }
+        progress.elapsed += std::clamp(delta, 0.0f, 0.2f);
+        if (progress.attempted) {
+            if (observation.native_acknowledged) {
+                return BedSleepAction::Confirm;
+            }
+            return progress.elapsed >= 6.5f ? BedSleepAction::Fallback : BedSleepAction::Wait;
+        }
+        const float readiness_timeout = observation.recovered ? 2.5f : 1.2f;
+        if (progress.elapsed >= readiness_timeout) {
+            return BedSleepAction::Fallback;
+        }
+        const float frame = std::clamp(delta, 0.0f, 0.05f);
+        if (observation.recovered) {
+            progress.standing = observation.standing_after_recovery ? progress.standing + frame : 0.0f;
+            if (progress.standing < 0.25f) {
+                progress.stable = 0.0f;
+                return BedSleepAction::Wait;
+            }
+            if (!observation.controls_ready && observation.can_restore_camera && !progress.camera_requested) {
+                progress.camera_requested = true;
+                progress.stable = 0.0f;
+                return BedSleepAction::RestoreCamera;
+            }
+        }
+        progress.stable = observation.controls_ready ? progress.stable + frame : 0.0f;
+        if (progress.stable < 0.20f) {
+            return BedSleepAction::Wait;
+        }
+        progress.attempted = true;
+        progress.elapsed = 0.0f;
+        return BedSleepAction::Activate;
+    }
+
+    bool ConfirmsBedSleep(std::uint32_t destination, std::uint32_t occupied, bool sleeping_pose, bool sleeping_menu)
+    {
+        return destination && ((occupied == destination && sleeping_pose) ||
+            ((!occupied || occupied == destination) && sleeping_menu));
+    }
+
+    BedRestAction StepBedRest(BedRestPhase phase, const BedRestObservation& reading)
+    {
+        switch (phase) {
+        case BedRestPhase::Loading:
+            if (reading.stop || reading.elapsed >= 2.0f) {
+                return BedRestAction::Retire;
+            }
+            return reading.marker_ready ? BedRestAction::Enter : BedRestAction::Wait;
+        case BedRestPhase::Entering:
+            if (reading.occupied && (reading.seated || reading.elapsed >= 4.0f)) {
+                return reading.stop || !reading.seated ? BedRestAction::Leave : BedRestAction::Rest;
+            }
+            return reading.detached && reading.elapsed >= 4.0f ? BedRestAction::Retire : BedRestAction::Wait;
+        case BedRestPhase::Resting:
+            if (reading.detached) {
+                return BedRestAction::Retire;
+            }
+            return reading.stop && reading.occupied ? BedRestAction::Leave : BedRestAction::Wait;
+        case BedRestPhase::Leaving:
+            if (reading.detached) {
+                return BedRestAction::Retire;
+            }
+            return reading.occupied && reading.elapsed >= 4.0f ? BedRestAction::Recover : BedRestAction::Wait;
+        case BedRestPhase::Reloading:
+            if (reading.occupied && (reading.seated || reading.elapsed >= 2.0f)) {
+                return BedRestAction::Leave;
+            }
+            return reading.detached && reading.elapsed >= 2.0f ? BedRestAction::Retire : BedRestAction::Wait;
+        }
+        return BedRestAction::Wait;
+    }
+
+    bool BedRestCanReturnCamera(BedRestPhase phase, const BedRestObservation& reading,
+        bool same_camera, bool furniture_camera, bool looking)
+    {
+        return phase == BedRestPhase::Resting && reading.marker_ready && reading.occupied && reading.seated &&
+            !reading.stop && same_camera && furniture_camera && looking;
+    }
+
+    bool BedRestKeepEntryCamera(bool player_target, bool third_person, bool furniture_camera, bool carried_root_matches)
+    {
+        return player_target && (third_person || (furniture_camera && carried_root_matches));
+    }
+
+    std::uint32_t ObserveCampFurniture(std::uint32_t previous, std::uint32_t current, bool in_furniture_transition,
+        std::uint32_t accepted_sleep_entry)
+    {
+        if (current) {
+            return current;
+        }
+        if (!in_furniture_transition) {
+            return 0;
+        }
+        return accepted_sleep_entry ? accepted_sleep_entry : previous;
+    }
+
+    std::optional<TentChoice> BedRestAfterRelease(BedRestPhase phase, std::optional<TentChoice> requested,
+        bool furniture_clear)
+    {
+        return phase == BedRestPhase::Leaving && furniture_clear && requested && IsBedRestFollowUp(*requested) ?
+            requested : std::nullopt;
+    }
+
+    bool BedRestInUse(BedRestPhase phase, bool entry_accepted, bool exact, bool another, bool in_furniture_transition)
+    {
+        if (exact || another) {
+            return exact;
+        }
+        switch (phase) {
+        case BedRestPhase::Loading: return false;
+        case BedRestPhase::Entering: return entry_accepted;
+        case BedRestPhase::Resting:
+        case BedRestPhase::Leaving:
+        case BedRestPhase::Reloading: return in_furniture_transition;
+        }
+        return false;
+    }
+
+    bool CampRemovalTouchesUse(std::uint32_t furniture, std::uint32_t rest_tent,
+        std::span<const std::uint32_t> removing, std::span<const std::uint32_t> tents)
+    {
+        return (furniture && std::ranges::find(removing, furniture) != removing.end()) ||
+            (rest_tent && std::ranges::find(tents, rest_tent) != tents.end());
+    }
+
+    bool NoteDeferredCampExpiry(bool& already_deferred)
+    {
+        const bool first = !already_deferred;
+        already_deferred = true;
+        return first;
     }
 
     bool StrikeSpendsTent(const StrikePlan& plan)
@@ -1930,7 +2222,7 @@ namespace Longwinter::Mapper
     bool IsInsideSpectralCanopy(const std::array<float, 3>& feet)
     {
         // Scaled shell-local units. The real floor extends 0..467.65
-        // along the shell, ±270 across. Use the inner path below the veil.
+        // along the shell, Â±270 across. Use the inner path below the veil.
         return feet[1] > 0.0f && feet[1] < 467.65f && feet[2] >= -12.0f &&
             GreaterCanvasCoverage(feet[0], 234.0f - feet[1], feet[2]) > 0.0f;
     }

@@ -78,7 +78,6 @@ namespace Longwinter::Mapper
 
     // Every entry, grouped by page in page order.
     std::span<const SettingEntry> SettingsCatalog();
-    bool SettingAvailable(const SettingEntry& entry);
 
     std::span<const ExcludedSetting> ExcludedSettings();
 

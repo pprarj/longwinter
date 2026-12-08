@@ -2,6 +2,7 @@
 
 #include "Mapper/CampPluginIds.inc"
 #include "Runtime/Camp.h"
+#include "Runtime/ExternalMagic.h"
 #include "Runtime/Visual.h"
 
 #include <array>
@@ -18,8 +19,9 @@ namespace Longwinter::Runtime::Magic
         struct Forms
         {
             bool ready = false;
-            std::unordered_map<RE::FormID, const Mapper::MagicCatalogEntry*> by_effect;
-            std::unordered_map<RE::FormID, const Mapper::MagicCatalogEntry*> by_spell;
+            NativeMagicIndex by_effect;
+            NativeMagicIndex by_spell;
+            Mapper::ExternalMagicCatalog external;
             std::mutex relief_lock;
             std::vector<const Mapper::MagicCatalogEntry*> relief;
             // D288: the vanilla MagicDamageFire keyword, and the hits counted
@@ -105,10 +107,10 @@ namespace Longwinter::Runtime::Magic
                 }
                 const RE::FormID caster = a_event->object->GetFormID();
                 const auto it = forms.by_spell.find(a_event->spell);
-                if (it == forms.by_spell.end()) {
+                const auto* entry = it != forms.by_spell.end() ? it->second : forms.external.FindSpell(a_event->spell);
+                if (!entry) {
                     return RE::BSEventNotifyControl::kContinue;
                 }
-                const Mapper::MagicCatalogEntry* entry = it->second;
                 spdlog::info("MAGIC cast caster={:08X} spell={} form={:08X} line={} tier={}", caster, entry->editor_id,
                     a_event->spell, Mapper::ToString(entry->line), Mapper::ToString(entry->tier));
                 return RE::BSEventNotifyControl::kContinue;
@@ -147,7 +149,8 @@ namespace Longwinter::Runtime::Magic
                     return RE::BSEventNotifyControl::kContinue;
                 }
                 const auto it = forms.by_effect.find(a_event->magicEffect);
-                if (it == forms.by_effect.end()) {
+                const bool native = it != forms.by_effect.end();
+                if (!native) {
                     // D288: fire damage received dries - counted here, the
                     // wetness moves in the tick (lock, floor, water).
                     if (forms.fire_keyword) {
@@ -157,9 +160,11 @@ namespace Longwinter::Runtime::Magic
                             ++forms.fire_hits;
                         }
                     }
+                }
+                const auto* entry = native ? it->second : forms.external.FindApplied(a_event->magicEffect);
+                if (!entry) {
                     return RE::BSEventNotifyControl::kContinue;
                 }
-                const Mapper::MagicCatalogEntry* entry = it->second;
                 spdlog::info("MAGIC applied spell={} effect={:08X} line={} tier={}", entry->editor_id, a_event->magicEffect,
                     Mapper::ToString(entry->line), Mapper::ToString(entry->tier));
 
@@ -173,7 +178,7 @@ namespace Longwinter::Runtime::Magic
                     }
                     // The relief waits for the tick; the drinking animation
                     // plays when the effect lands, or it would come seconds late.
-                    if (entry->line == Mapper::MagicLine::Drink) {
+                    if (native && entry->line == Mapper::MagicLine::Drink) {
                         Visual::QueueDrink();
                     }
                     break;
@@ -202,7 +207,7 @@ namespace Longwinter::Runtime::Magic
                 case Mapper::MagicLine::Skin:
                 case Mapper::MagicLine::Wind:
                 case Mapper::MagicLine::Ward:
-                    {
+                    if (native) {
                         // D346: on at once, so a second cast before the next
                         // tick gives nothing either; the tick gives it back.
                         Mapper::RecastXp xp = forms.recast_on;
@@ -224,6 +229,11 @@ namespace Longwinter::Runtime::Magic
         forms.ready = false;
         forms.by_effect.clear();
         forms.by_spell.clear();
+        {
+            std::scoped_lock lock(forms.relief_lock);
+            forms.relief.clear();
+        }
+        forms.external = {};
         forms.spells.clear();
         forms.shown.clear();
         forms.soothe_xp.clear();
@@ -270,6 +280,9 @@ namespace Longwinter::Runtime::Magic
         spdlog::info("Magic: fire keyword MagicDamageFire {} - fire damage {} dry you.",
             forms.fire_keyword ? "found" : "NOT found", forms.fire_keyword ? "will" : "will not");
         forms.ready = missing == 0;
+        if (forms.ready) {
+            ReadExternalCatalogs(*handler, forms.by_effect, forms.by_spell, forms.external);
+        }
         spdlog::info("Magic: {} of {} spells resolved - {}.", Mapper::MagicCatalog().size() - missing,
             Mapper::MagicCatalog().size(), forms.ready ? "ready" : "DISABLED");
 
@@ -357,8 +370,9 @@ namespace Longwinter::Runtime::Magic
         }
     }
 
-    Mapper::ActiveMagic ReadActive(RE::Actor* actor)
+    Mapper::ActiveMagic ReadActive(RE::Actor* actor, Mapper::RecastXp& native_recast)
     {
+        native_recast = {};
         const auto& forms = F();
         if (!forms.ready || !actor) {
             return {};
@@ -372,7 +386,8 @@ namespace Longwinter::Runtime::Magic
             return {};
         }
         // The list is the game's, and is not kept between ticks.
-        std::vector<const Mapper::MagicCatalogEntry*> active;
+        Mapper::ActiveMagic out;
+        Mapper::ActiveMagic native;
         float resist_frost = 0.0f; // D290
         for (RE::ActiveEffect* effect : *list) {
             if (!effect || effect->flags.any(RE::ActiveEffect::Flag::kDispelled)
@@ -384,11 +399,15 @@ namespace Longwinter::Runtime::Magic
                 continue;
             }
             if (const auto it = forms.by_effect.find(base->GetFormID()); it != forms.by_effect.end()) {
-                active.push_back(it->second);
+                Mapper::AddActiveMagic(native, *it->second);
+                Mapper::AddActiveMagic(out, *it->second);
+            } else if (const auto* entry = forms.external.FindActive(base->GetFormID(),
+                           effect->spell ? effect->spell->GetFormID() : 0)) {
+                Mapper::AddActiveMagic(out, *entry);
             }
             resist_frost += TemporaryResistFrost(effect, base);
         }
-        Mapper::ActiveMagic out = Mapper::ActiveMagicOf(active);
+        native_recast = Mapper::RecastGivesXp(native);
         out.resist_frost = resist_frost;
         return out;
     }
