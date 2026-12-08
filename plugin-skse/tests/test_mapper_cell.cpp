@@ -11,6 +11,7 @@
 #include "Mapper/CellClimate.h"
 #include "Mapper/Clothing.h"
 #include "Mapper/HeatSeed.h"
+#include "Runtime/RegionWeatherCache.h"
 
 #include <cmath>
 #include <limits>
@@ -463,6 +464,44 @@ LW_TEST(Mapper_CellState_MovesOncePerTick_HoweverManyActorsShareTheCell)
 // manda a de maior prioridade entre elas; sem nenhuma, soma. Os numeros sao
 // os de Winterhold medidos no T012: Winterhold (prio 65) com 0.99 e
 // WeatherSnow (prio 60) com 0.45 somam 0.72.
+LW_TEST(Mapper_Cell_RegionalWeatherChanceUsesLiveGlobal)
+{
+    LW_CHECK(RegionWeatherWeight(35, std::nullopt) == 35.0f);
+    LW_CHECK(RegionWeatherWeight(35, 8.9f) == 8.0f);
+    LW_CHECK(RegionWeatherWeight(35, 125.99f) == 125.0f);
+    LW_CHECK(RegionWeatherWeight(35, 0.99f) == 0.0f);
+    LW_CHECK(RegionWeatherWeight(35, 0.0f) == 0.0f);
+    LW_CHECK(RegionWeatherWeight(35, -4.5f) == 0.0f);
+    LW_CHECK(RegionWeatherWeight(35, std::numeric_limits<float>::quiet_NaN()) == 0.0f);
+    LW_CHECK(RegionWeatherWeight(35, std::numeric_limits<float>::infinity()) == 0.0f);
+    LW_CHECK(RegionWeatherWeight(35, 4294967296.0f) == 0.0f);
+}
+
+LW_TEST(Mapper_Cell_RegionalWeatherCacheFollowsEffectiveWeights)
+{
+    constexpr std::uint32_t region = 0x02A72D;
+    float snow = 80.0f;
+    float clear = 35.0f;
+    Longwinter::Runtime::RegionWeatherCacheEntry cached;
+    LW_CHECK(!cached.ChangedRegion()); // static lists stay cached
+    cached.globals = { { region, &snow, 80.0f }, { region, &clear, 35.0f } };
+    LW_CHECK(!cached.ChangedRegion());
+    // A month boundary before the framework writes its globals changes nothing.
+    clear = 35.9f;
+    LW_CHECK(!cached.ChangedRegion());
+    // January -> July. One write can occur before the rest of the script runs.
+    snow = 0.0f;
+    LW_CHECK(cached.ChangedRegion().value_or(0) == region);
+    cached.globals[0].weight = RegionWeatherWeight(20, snow);
+    clear = 75.0f;
+    LW_CHECK(cached.ChangedRegion().value_or(0) == region);
+    cached.globals[1].weight = RegionWeatherWeight(35, clear);
+    LW_CHECK(!cached.ChangedRegion());
+    // An edit within July invalidates the same entry without a calendar change.
+    snow = 15.0f;
+    LW_CHECK(cached.ChangedRegion().value_or(0) == region);
+}
+
 LW_TEST(Mapper_Cell_RegionWeather_OverridePriorityElseSum_D042)
 {
     const RegionWeatherList winterhold{ false, 65, 100.0f, 99.0f };

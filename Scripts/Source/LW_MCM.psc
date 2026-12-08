@@ -1,5 +1,5 @@
 Scriptname LW_MCM extends SKI_ConfigBase
-{Longwinter MCM. Every option reads and writes Longwinter.ini through
+{Longwinter MCM. Every option reads the active preferences and writes Longwinter.user.ini through
  the DLL settings bridge (LW_Settings): a change is saved at once and
  the next tick already runs with it. The pages and keys come from the DLL's
  settings catalog, the same list the SKSE Menu Framework page shows.}
@@ -501,5 +501,5 @@ Event OnOptionHighlight(Int a_option)
 		SetInfoText(help)
 		Return
 	EndIf
-	SetInfoText(LW_Settings.EntryLabel(e) + ". Longwinter.ini [" + LW_Settings.EntrySection(e) + "] " + LW_Settings.EntryKey(e) + ", default " + LW_Settings.EntryDefault(e) + ".")
+	SetInfoText(LW_Settings.EntryLabel(e) + ". Longwinter.user.ini [" + LW_Settings.EntrySection(e) + "] " + LW_Settings.EntryKey(e) + ", default " + LW_Settings.EntryDefault(e) + ".")
 EndEvent

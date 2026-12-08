@@ -6,13 +6,9 @@
 // Which armors an actor wears, slot by slot - decided over a plain list the
 // runtime builds from the actor's inventory, in the inventory's own order.
 //
-// There are two readers, and they must agree. The player's asks the engine
-// once per biped slot (32 calls, each rebuilding the whole inventory): for
-// each slot, the first worn armor in inventory order that covers it, a piece
-// covering several slots kept once, at its first slot. The NPC's reads the
-// inventory once, because it runs for every actor near the player. The two
-// functions below are those two readings; the bench holds them equal, slot
-// by slot, on the same inventory.
+// Each biped slot goes to the first worn armor covering it. Keep a piece once
+// even if it wins several slots. Also keep every recognized outer cloak so
+// the mapper can compare layers when a mod allows overlapping worn slots.
 
 #include <cstddef>
 #include <cstdint>
@@ -24,12 +20,12 @@ namespace Longwinter::Mapper
     {
         std::uint32_t slot_mask = 0; // the biped slots the armor covers
         bool worn = false;           // count above zero and marked worn
+        bool outer_cloak = false;
     };
 
-    // The player's reading: slot by slot, as the engine's per-slot lookup
-    // answers it. Indices into `inventory`, in the order the pieces are kept.
+    // The reference scan uses the engine's per-slot order.
     std::vector<std::size_t> WornBySlotScan(const std::vector<InventoryArmor>& inventory);
 
-    // The NPC's reading: one pass over the inventory, same answer.
+    // The runtime's one-pass reading uses the same inventory order.
     std::vector<std::size_t> WornOnePass(const std::vector<InventoryArmor>& inventory);
 }

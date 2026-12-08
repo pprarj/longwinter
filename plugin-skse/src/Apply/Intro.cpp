@@ -42,7 +42,7 @@ namespace Longwinter::Apply
             "your clothes start to dry. A tent of your own does the same wherever you camp.",
             // Campfire
             "Your campfire is lit. Stand close to warm up and dry off. It burns for some hours and then goes "
-            "out. Put a cooking pot over it to cook.",
+            "out. Put a cooking pot over it to cook hot food and drinks that ease the cold for a while.",
             // Tent
             "Your camp is up. Time spent in it leaves you with Camp Comfort, and while it lasts you warm up "
             "faster. A fire and stations beside the tent add to it. Use Pack Up Camp, or activate the tent, "

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Mapper/NaturalHeat.h"
+
 #include "Mapper/Weather.h"
 
 // MapperTypes.h
@@ -11,6 +13,8 @@
 // isso o mapeador roda na suite de banco, junto do nucleo.
 
 #include <cstdint>
+#include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -40,6 +44,7 @@ namespace Longwinter::Mapper
         constexpr std::uint32_t kFeet = 1u << 7;
         constexpr std::uint32_t kCalves = 1u << 8;
         constexpr std::uint32_t kCirclet = 1u << 12;
+        constexpr std::uint32_t kCloakSlot = 1u << (46 - 30);
     }
 
     // Uma peca vestida.
@@ -51,6 +56,7 @@ namespace Longwinter::Mapper
         // Fase 13 (D255): the piece's name, for the Status page only; the
         // model never reads it.
         std::string name;
+        bool outer_cloak = false;
     };
 
     // O que a celula e o ceu dizem, sem nenhuma curadoria por celula.
@@ -78,6 +84,7 @@ namespace Longwinter::Mapper
         // A fracao saiu de uma Region com flag Override (D042), e nao da
         // soma. Para o log e para o T012.
         bool region_override = false;
+        std::optional<RegionalWarmth> regional_warmth;
         bool volcanic_region = false;
         bool volcanic_water = false;
         std::uint32_t water_type_id = 0; // tipo explicito da celula, se presente
@@ -160,6 +167,8 @@ namespace Longwinter::Mapper
         float air_temp = 0.0f;
         float volcanic_region_heat = 0.0f;
         float hot_spring_heat = 0.0f;
+        float regional_heat = 0.0f;
+        float night_term = 0.0f;
         // D166: how mild the region is, [0, 1] (RegionMildness) - 0 in an
         // interior and in a region at or over chuva_amena_fracao.
         float mildness = 0.0f;
@@ -170,6 +179,13 @@ namespace Longwinter::Mapper
         bool night_clear = false; // and a clear sky: the colder night
     };
 
+    struct CloakContribution
+    {
+        std::size_t piece_index;
+        float insulation;
+        float sealing;
+    };
+
     struct ClothingTotals
     {
         float insulation = 0.0f;
@@ -178,5 +194,6 @@ namespace Longwinter::Mapper
         int pieces_by_material = 0; // camada 1
         int pieces_by_class = 0;    // camada 2
         int pieces_neutral = 0;     // camada 3
+        std::optional<CloakContribution> outer_cloak;
     };
 }

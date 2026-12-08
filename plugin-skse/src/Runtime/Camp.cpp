@@ -1,4 +1,5 @@
 #include "Runtime/Camp.h"
+#include "Runtime/BedRest.h"
 #include "Runtime/WalkingStick.h"
 #include "Runtime/CampPersistence.h"
 #include "Runtime/Magic.h"
@@ -75,6 +76,8 @@ namespace Longwinter::Runtime::Camp
                     };
                     std::array<Bed, 4> beds{};
                 } bed_load;
+                bool expiry_deferred = false;
+                bool rollback_pending = false;
                 bool ready = false;
             };
             std::array<Conjured, 2> conjured{};
@@ -369,13 +372,63 @@ namespace Longwinter::Runtime::Camp
 
         float StoreRef(const RE::TESObjectREFR* ref);
         RE::TESObjectREFR* LoadRef(const RE::TESGlobal* global);
+        RE::TESObjectREFR* LoadOwnedRef(const RE::TESGlobal* global, const RE::TESBoundObject* base);
+        bool LiveCampRef(const RE::TESObjectREFR* ref);
+        const RE::TESObjectREFR* NativeBedArt(RE::TESObjectREFR& bed);
+
+        RE::FormID ActiveConjuredTent()
+        {
+            for (const auto& camp : F().conjured) {
+                const auto* tent = LoadOwnedRef(camp.tent_ref, camp.tent);
+                if (camp.ready && LiveCampRef(tent)) {
+                    return tent->GetFormID();
+                }
+            }
+            return 0;
+        }
+
+        RE::FormID ActivePhysicalTent()
+        {
+            const auto& [all, lock] = RE::TESForm::GetAllForms();
+            if (!all) {
+                return 0;
+            }
+            const RE::BSReadLockGuard guard{ lock.get() };
+            const auto& bases = F().tent_activators;
+            // Search persistent placed refs only at the spell commit. The
+            // registry includes tents in other cells and predates the co-save.
+            for (const auto& [id, form] : *all) {
+                if (!form || !form->IsDynamicForm() || form->GetFormType() != RE::FormType::Reference) {
+                    continue;
+                }
+                const auto* ref = form->As<RE::TESObjectREFR>();
+                const auto* base = LiveCampRef(ref) && ref->IsPersistent() ? ref->GetBaseObject() : nullptr;
+                if (base && bases.contains(base->GetFormID())) {
+                    return id;
+                }
+            }
+            return 0;
+        }
+
+        bool AllowPhysicalPitch(const Mapper::MountPlan& plan, const char* source)
+        {
+            const auto active = plan.tent ? ActiveConjuredTent() : 0;
+            if (Mapper::CanCreateCamp(plan.tent ? Mapper::CampCreation::PhysicalTent : Mapper::CampCreation::Other,
+                    false, active != 0)) {
+                return true;
+            }
+            spdlog::info("CAMP mount refused source={} reason=conjured_active tent={:08X}", source, active);
+            Notify("Dismiss your conjured shelter before pitching a tent.");
+            return false;
+        }
+
         int ConjuredBedRole(RE::TESObjectREFR* ref)
         {
             const auto& camp = F().conjured[static_cast<std::size_t>(Mapper::ConjuredShelter::Maior)];
-            if (!ref || !camp.bed || ref->GetBaseObject() != camp.bed) {
+            if (!LiveCampRef(ref) || !camp.bed || ref->GetBaseObject() != camp.bed) {
                 return 0;
             }
-            return ref == LoadRef(camp.bed_ref) ? 1 : 2;
+            return LiveCampRef(LoadOwnedRef(camp.tent_ref, camp.tent)) && ref == LoadOwnedRef(camp.bed_ref, camp.bed) ? 1 : 2;
         }
 
         void SetGlobal(RE::TESGlobal* global, float value);
@@ -1004,6 +1057,9 @@ namespace Longwinter::Runtime::Camp
             const auto& forms = F();
             const auto& mapper = Config::Get().Mapper();
             const auto& plan = g.plan;
+            if (!AllowPhysicalPitch(plan, source)) {
+                return;
+            }
             const auto lined_floor = (Mapper::HasLinedFloor(plan) || Mapper::HasFittedWaxedFloor(plan)) ? laid.front().floor : std::nullopt;
             const bool grounded = Mapper::HasLinedFloor(plan) && laid.front().grounded_lined;
             const bool lined = grounded || lined_floor.has_value();
@@ -1868,6 +1924,9 @@ namespace Longwinter::Runtime::Camp
                 LogAndNotifyRefusal(g, "BLUEPRINT", source);
                 return;
             }
+            if (!AllowPhysicalPitch(g.plan, source)) {
+                return;
+            }
             if (!g.plan.tent && !g.plan.campfire && g.plan.pot_fire && g.plan.stations.size() == 1) {
                 // D241: the pot alone goes on the fire nearby - there is no spot to choose.
                 spdlog::info("BLUEPRINT skipped source={} reason=pot_on_fire", source);
@@ -2246,12 +2305,66 @@ namespace Longwinter::Runtime::Camp
         // player's bedroll, so the hook below lets that one activation
         // through to the engine's bed. Main thread only, as the activation.
         RE::FormID g_bed_pass = 0;
+        RE::FormID g_logged_native_bed = 0;
         RE::FormID g_bed_menu = 0;
+        RE::FormID g_bed_rest_menu = 0;
+        RE::FormID g_last_player_furniture = 0;
+
+        struct FurnitureObservation
+        {
+            RE::FormID reported = 0;
+            RE::FormID exact = 0;
+            RE::SIT_SLEEP_STATE state = RE::SIT_SLEEP_STATE::kNormal;
+
+            bool Transitioning() const { return state != RE::SIT_SLEEP_STATE::kNormal; }
+        };
+
+        FurnitureObservation ObservePlayerFurniture(const RE::PlayerCharacter* player, RE::FormID accepted_sleep = 0)
+        {
+            FurnitureObservation result;
+            if (!player) {
+                return result;
+            }
+            const auto occupied = player->GetOccupiedFurniture().get();
+            const auto* state = player->AsActorState();
+            result.reported = occupied ? occupied->GetFormID() : 0;
+            result.state = state ? state->GetSitSleepState() : RE::SIT_SLEEP_STATE::kNormal;
+            const bool entering_sleep = result.state == RE::SIT_SLEEP_STATE::kWantToSleep ||
+                result.state == RE::SIT_SLEEP_STATE::kWaitingForSleepAnim;
+            result.exact = g_last_player_furniture = Mapper::ObserveCampFurniture(
+                g_last_player_furniture, result.reported, result.Transitioning(), entering_sleep ? accepted_sleep : 0);
+            return result;
+        }
 
         void OpenCampMenu(Mapper::CampMenu menu, RE::ObjectRefHandle handle);
-        int RemoveConjured(Mapper::ConjuredShelter kind, const char* reason);
-        int ConjuredBedRole(RE::TESObjectREFR* ref);
+        bool RemoveConjured(Mapper::ConjuredShelter kind, const char* reason);
         RE::TESObjectREFR* BedCamp(RE::TESObjectREFR* marker);
+        void AlignPlayerSleep(const RE::PlayerCharacter& player, RE::TESObjectREFR& bed);
+        void StartBedRest(RE::PlayerCharacter& player, RE::TESObjectREFR& bed, Mapper::TentChoice choice,
+            RE::TESObjectREFR* expected_owner = nullptr, RE::NiPointer<RE::NiNode> carried_camera = {});
+
+        bool IsOwnPlayerBed(RE::TESObjectREFR* bed)
+        {
+            return LiveCampRef(bed) && (IsPlayerBedBase(bed->GetBaseObject()) || ConjuredBedRole(bed) == 1);
+        }
+
+        bool SleepOnBed(RE::PlayerCharacter& player, RE::TESObjectREFR& bed, const char* source)
+        {
+            const auto before = ObservePlayerFurniture(&player);
+            if (!IsOwnPlayerBed(&bed) || before.exact || before.Transitioning() ||
+                BedRest::ReadUse(before.exact, before.Transitioning()).marker) {
+                return false;
+            }
+            AlignPlayerSleep(player, bed);
+            g_bed_pass = bed.GetFormID();
+            const bool ok = bed.ActivateRef(&player, 0, nullptr, 0, false);
+            g_bed_pass = 0;
+            const auto use = ObservePlayerFurniture(&player, ok ? bed.GetFormID() : 0);
+            spdlog::info("CAMP bed sleep source={} bed={:08X} activated={:d} furniture={:08X} reported={:08X} sit_state={}",
+                source, bed.GetFormID(), ok, use.exact, use.reported, static_cast<int>(use.state));
+            BedRest::LogFrame("sleep", player, bed);
+            return ok;
+        }
 
         // The two camp menus (D174, D248): the tent's (pack up, leave) and the
         // player's bedroll's (sleep, pack up, leave). The handle is the tent
@@ -2262,28 +2375,42 @@ namespace Longwinter::Runtime::Camp
             const auto ref = handle.get();
             spdlog::info("CAMP {} answer source={} choice={} ref={:08X}", Mapper::ToString(menu), source, Mapper::ToString(choice),
                 ref ? ref->GetFormID() : 0);
-            if (!player || !ref) {
+            if (!player || !LiveCampRef(ref.get())) {
                 return;
             }
+            const bool bed_menu = menu != Mapper::CampMenu::Tent;
             switch (choice) {
-            case Mapper::TentChoice::Sleep:
-            {
-                // Only the bedroll's menu sleeps, and on that bedroll.
-                if (menu != Mapper::CampMenu::Bed) {
-                    return;
+            case Mapper::TentChoice::Sit:
+            case Mapper::TentChoice::LieDown:
+                if (menu == Mapper::CampMenu::BedWithRest || menu == Mapper::CampMenu::ConjuredBedWithRest) {
+                    StartBedRest(*player, *ref, choice);
                 }
-                g_bed_pass = ref->GetFormID();
-                const bool ok = ref->ActivateRef(player, 0, nullptr, 0, false);
-                g_bed_pass = 0;
-                spdlog::info("CAMP bed sleep source={} bed={:08X} activated={:d}", source, ref->GetFormID(), ok);
                 return;
-            }
-            case Mapper::TentChoice::Strike:
-                if (ConjuredBedRole(ref.get()) == 1) {
-                    RemoveConjured(Mapper::ConjuredShelter::Maior, "bed");
+            case Mapper::TentChoice::Sleep:
+                if (bed_menu) {
+                    BedRest::CancelSleepHandoff();
+                    SleepOnBed(*player, *ref, source);
+                }
+                return;
+            case Mapper::TentChoice::GetUp:
+                if (menu == Mapper::CampMenu::Sleeping && IsOwnPlayerBed(ref.get())) {
+                    const auto use = ObservePlayerFurniture(player);
+                    if (use.exact == ref->GetFormID() && use.state == RE::SIT_SLEEP_STATE::kIsSleeping) {
+                        BedRest::LogFrame("native_get_up", *player, *ref);
+                        player->InitiateGetUpPackage();
+                        spdlog::info("CAMP bed get up source={} bed={:08X} state_after={}", source, ref->GetFormID(),
+                            static_cast<int>(ObservePlayerFurniture(player).state));
+                    }
+                }
+                return;
+            case Mapper::TentChoice::Dismiss:
+                if (ConjuredBedRole(ref.get()) == 1 && RemoveConjured(Mapper::ConjuredShelter::Maior, "bed")) {
                     Notify("You dismiss the conjured camp.");
-                } else {
-                    auto* camp = menu == Mapper::CampMenu::Bed ? BedCamp(ref.get()) : nullptr;
+                }
+                return;
+            case Mapper::TentChoice::Strike: {
+                if (!bed_menu || IsPlayerBedBase(ref->GetBaseObject())) {
+                    auto* camp = bed_menu ? BedCamp(ref.get()) : nullptr;
                     if (ref->GetBaseObject() == F().bed_marker_player && !camp) {
                         Notify("The camp for this bedroll could not be found.");
                         return;
@@ -2291,11 +2418,13 @@ namespace Longwinter::Runtime::Camp
                     if (std::string_view(source) == "debug") {
                         Strike(player, "debug", camp); // the harness cannot click the confirmation
                     } else {
-                        RequestStrike(player, menu == Mapper::CampMenu::Bed ? "bed" : "tent", camp);
+                        RequestStrike(player, bed_menu ? "bed" : "tent", camp);
                     }
                 }
                 return;
+            }
             case Mapper::TentChoice::Leave:
+            case Mapper::TentChoice::Stay:
                 return;
             }
         }
@@ -2330,27 +2459,40 @@ namespace Longwinter::Runtime::Camp
             if (!ref || ref->IsDisabled() || ref->IsMarkedForDeletion() || (menu == Mapper::CampMenu::Bed && g_bed_menu)) {
                 return;
             }
-            const bool conjured = menu == Mapper::CampMenu::Bed && ConjuredBedRole(ref.get()) == 1;
-            const RE::BSTSmartPointer<RE::IMessageBoxCallback> callback{ new CampMenuCallback(menu, handle) };
-            const char* text = menu == Mapper::CampMenu::Bed ? "Your bedroll." : "Your tent.";
-            if (conjured) {
-                text = "Your conjured bedroll.";
-                const bool queued = QueueBox(text, { "Sleep", "Dismiss camp", "Leave" }, callback);
-                if (queued) {
-                    g_bed_menu = ref->GetFormID();
-                    spdlog::info("MAGIC shelter bed menu ref={:08X}", ref->GetFormID());
+            const bool bed_menu = menu == Mapper::CampMenu::Bed;
+            const bool conjured = bed_menu && ConjuredBedRole(ref.get()) == 1;
+            const char* text = bed_menu ? "Your bedroll." : "Your tent.";
+            if (bed_menu) {
+                if (!IsOwnPlayerBed(ref.get())) {
+                    return;
                 }
-                return;
+                const auto use = ObservePlayerFurniture(RE::PlayerCharacter::GetSingleton());
+                const auto chosen = Mapper::PlayerBedMenu(conjured, BedRest::Available(), ref->GetFormID(), use.exact,
+                    use.state == RE::SIT_SLEEP_STATE::kIsSleeping, use.Transitioning());
+                if (!chosen || BedRest::ReadUse(use.exact, use.Transitioning()).marker) {
+                    return;
+                }
+                menu = *chosen;
+                if (menu == Mapper::CampMenu::Sleeping) {
+                    text = "You're lying on your bedroll.";
+                    if (const auto* player = RE::PlayerCharacter::GetSingleton()) {
+                        BedRest::LogFrame("native_menu", *player, *ref,
+                            Config::Get().Debug().dump_tick ? NativeBedArt(*ref) : nullptr);
+                    }
+                } else if (conjured) {
+                    text = "Your conjured bedroll.";
+                }
             }
+            const RE::BSTSmartPointer<RE::IMessageBoxCallback> callback{ new CampMenuCallback(menu, handle) };
             if (!QueueCampMenu(text, menu, callback)) {
                 spdlog::warn("CAMP {} menu failed ref={:08X}", Mapper::ToString(menu), ref->GetFormID());
                 return;
             }
-            if (menu == Mapper::CampMenu::Bed) {
+            if (bed_menu) {
                 g_bed_menu = ref->GetFormID();
             }
             spdlog::info("CAMP {} menu ref={:08X} choices={}", Mapper::ToString(menu), ref->GetFormID(),
-                menu == Mapper::CampMenu::Bed ? "Sleep / Pack up / Leave" : "Pack up / Leave");
+                Mapper::CampMenuChoices(menu).size());
         }
 
         // D248: the player's bedroll opens its menu instead of the bed. The
@@ -2702,7 +2844,11 @@ namespace Longwinter::Runtime::Camp
             RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* a_event, RE::BSTEventSource<RE::InputEvent*>*) override
             {
                 auto& b = BP();
-                if (!a_event || !b.active || b.confirming) {
+                if (!a_event) {
+                    return RE::BSEventNotifyControl::kContinue;
+                }
+                BedRest::ObserveInput(*a_event);
+                if (!b.active || b.confirming) {
                     return RE::BSEventNotifyControl::kContinue;
                 }
                 const auto& mapper = Config::Get().Mapper();
@@ -3015,49 +3161,90 @@ namespace Longwinter::Runtime::Camp
             return calendar ? calendar->GetHoursPassed() : std::numeric_limits<float>::quiet_NaN();
         }
 
-        // Deletes what the GLOBs point at, and clears them. Returns how many
-        // references it found.
-        int RemoveConjured(Mapper::ConjuredShelter kind, const char* reason)
+        bool MatchesSpectralBedRest(const Forms::Conjured& camp, RE::FormID marker);
+
+        // Resolve the exact owned references before changing any GLOB or ref.
+        bool RemoveConjured(Mapper::ConjuredShelter kind, const char* reason)
         {
             auto& c = ConjuredOf(kind);
             if (!c.ready) {
-                return 0;
+                return false;
             }
-            if (kind == Mapper::ConjuredShelter::Maior) {
+            const bool greater = kind == Mapper::ConjuredShelter::Maior;
+            const auto& f = F();
+            const std::array expected{ f.barrier[greater ? 1 : 0], f.conjured_art_bed, f.conjured_art_bed,
+                f.conjured_art_bed, f.conjured_art_bed, c.bed, c.bed, c.bed, f.conjured_art_table, f.conjured_station };
+            std::array<std::pair<RE::TESGlobal*, RE::NiPointer<RE::TESObjectREFR>>, 3 + expected.size()> plan{};
+            std::size_t count = 0;
+            const auto collect = [&](RE::TESGlobal* global, const RE::TESBoundObject* base) {
+                plan[count++] = { global, RE::NiPointer<RE::TESObjectREFR>{ LoadOwnedRef(global, base) } };
+            };
+            collect(c.tent_ref, c.tent);
+            collect(c.bed_ref, c.bed);
+            collect(c.fire_ref, f.campfire);
+            for (std::size_t i = 0; i < c.pieces.size() && i < expected.size(); ++i) {
+                collect(c.pieces[i], expected[i]);
+            }
+
+            const auto use = ObservePlayerFurniture(RE::PlayerCharacter::GetSingleton());
+            std::array<std::uint32_t, plan.size()> live{};
+            for (std::size_t i = 0; i < count; ++i) {
+                if (LiveCampRef(plan[i].second.get())) {
+                    live[i] = plan[i].second->GetFormID();
+                }
+            }
+            const auto pose = BedRest::ReadUse(use.exact, use.Transitioning());
+            const auto pose_tent = pose.tent ? pose.tent :
+                greater && MatchesSpectralBedRest(c, pose.marker) ? live[0] : 0;
+            const std::array tent_ids{ live[0] };
+            if (Mapper::CampRemovalTouchesUse(use.exact, pose_tent, live, tent_ids)) {
+                const std::string_view why(reason);
+                if (why == "expired") {
+                    if (Mapper::NoteDeferredCampExpiry(c.expiry_deferred)) {
+                        spdlog::info("MAGIC shelter expiry deferred kind={} furniture={:08X} reported={:08X} sit_state={} pose={:08X}",
+                            Mapper::ToString(kind), use.exact, use.reported, static_cast<int>(use.state), pose.marker);
+                    }
+                } else if (why == "rollback_incomplete") {
+                    if (!c.rollback_pending) {
+                        spdlog::warn("MAGIC shelter rollback deferred kind={} furniture={:08X}",
+                            Mapper::ToString(kind), use.exact);
+                    }
+                    c.rollback_pending = true;
+                } else if (why != "legacy_two_active") {
+                    spdlog::info("MAGIC shelter removal refused kind={} reason={} furniture={:08X} reported={:08X} sit_state={} pose={:08X}",
+                        Mapper::ToString(kind), reason, use.exact, use.reported, static_cast<int>(use.state), pose.marker);
+                    Notify("Get up before dismissing this conjured camp.");
+                }
+                return false;
+            }
+
+            if (greater) {
                 ClearLegacySnowProbe(reason);
             }
             int removed = 0;
             c.barrier_root = nullptr;
             c.bed_load = {};
-            const auto remove = [&](RE::TESGlobal* global, const RE::TESBoundObject* expected) {
-                if (RE::TESObjectREFR* ref = LoadOwnedRef(global, expected)) {
+            c.expiry_deferred = false;
+            c.rollback_pending = false;
+            for (std::size_t i = 0; i < count; ++i) {
+                const auto& [global, ref] = plan[i];
+                if (ref) {
                     ref->Disable();
                     ref->SetDelete(true);
                     ++removed;
-                } else if (auto* stale = LoadRef(global)) {
+                } else if (const auto* stale = LoadRef(global)) {
                     spdlog::warn("MAGIC shelter ignored stale ref={:08X} glob={:08X} reason={}",
                         stale->GetFormID(), global->GetFormID(), reason);
                 }
                 SetGlobal(global, 0.0f);
-            };
-            const bool greater = kind == Mapper::ConjuredShelter::Maior;
-            const auto& f = F();
-            remove(c.tent_ref, c.tent);
-            remove(c.bed_ref, c.bed);
-            remove(c.fire_ref, f.campfire);
-            // LayoutConjured stores barrier, four bed artworks, three spare
-            // usable beds, then the alchemy table artwork and station.
-            const std::array expected{ f.barrier[greater ? 1 : 0], f.conjured_art_bed, f.conjured_art_bed,
-                f.conjured_art_bed, f.conjured_art_bed, c.bed, c.bed, c.bed, f.conjured_art_table, f.conjured_station };
-            for (std::size_t i = 0; i < c.pieces.size() && i < expected.size(); ++i) {
-                remove(c.pieces[i], expected[i]);
             }
             SetGlobal(c.placed_at, 0.0f);
             if (std::string_view(reason) != "clear_stale") {
                 Magic::ReconcileShelterEffects(reason);
             }
-            spdlog::info("MAGIC shelter removed kind={} reason={} refs={}", Mapper::ToString(kind), reason, removed);
-            return removed;
+            spdlog::info("MAGIC shelter removed kind={} reason={} refs={} furniture={:08X} reported={:08X} sit_state={}",
+                Mapper::ToString(kind), reason, removed, use.exact, use.reported, static_cast<int>(use.state));
+            return true;
         }
 
         // Fase 12 F2 (D355): the barrier walks through - its collision bodies
@@ -3219,7 +3406,16 @@ namespace Longwinter::Runtime::Camp
                     occupied[i] |= use.get() == beds[i].marker;
                 }
             };
-            mark(RE::PlayerCharacter::GetSingleton());
+            const auto player_use = ObservePlayerFurniture(RE::PlayerCharacter::GetSingleton());
+            for (std::size_t i = 0; i < occupied.size(); ++i) {
+                occupied[i] = player_use.exact && beds[i].marker && player_use.exact == beds[i].marker->GetFormID();
+            }
+            const auto pose = BedRest::ReadUse(player_use.exact, player_use.Transitioning());
+            if (pose.marker) {
+                const auto& camp = ConjuredOf(Mapper::ConjuredShelter::Maior);
+                const auto* shell = LoadOwnedRef(camp.tent_ref, camp.tent);
+                occupied[0] |= pose.tent ? shell && shell->GetFormID() == pose.tent : MatchesSpectralBedRest(camp, pose.marker);
+            }
             lists.ForEachHighActor([&](RE::Actor* actor) {
                 mark(actor);
                 return RE::BSContainer::ForEachResult::kContinue;
@@ -3256,6 +3452,8 @@ namespace Longwinter::Runtime::Camp
             ref.SetAngle(angle);
             ref.Update3DPosition(true);
         }
+
+        Mapper::LaidPiece BedPose(const RE::TESObjectREFR* ref);
 
         void SeatLoadedSpectralBeds(Forms::Conjured& camp)
         {
@@ -3317,11 +3515,9 @@ namespace Longwinter::Runtime::Camp
                 const auto& nominal = layout[i];
                 const auto prior = pair.art->GetPosition();
                 const auto prior_marker = pair.marker->GetPosition();
-                const auto expected_marker = Mapper::BedMarkerPose(nominal, Mapper::BedArt::Spectral);
+                const auto marker_match = Mapper::MatchSpectralBedMarker(nominal, BedPose(pair.marker), i == 0);
                 if (std::hypot(prior.x - nominal.x, prior.y - nominal.y) > 14.0f ||
-                    std::hypot(prior_marker.x - expected_marker.x, prior_marker.y - expected_marker.y) > 19.0f ||
-                    std::abs(prior.z - *nominal.support_z) > 54.0f ||
-                    std::abs(prior_marker.z - *expected_marker.support_z) > 54.0f) {
+                    std::abs(prior.z - *nominal.support_z) > 54.0f || marker_match == Mapper::BedMarkerMatch::Unknown) {
                     bed.done = true;
                     spdlog::info("MAGIC bed support tent={:08X} slot={} result=unrecognized_pose", loaded.shell, i);
                     continue;
@@ -3355,7 +3551,8 @@ namespace Longwinter::Runtime::Camp
                 float marker_z = prior_marker.z;
                 bool marker_synced = false;
                 if (fit) {
-                    const auto marker = Mapper::BedMarkerPose(fit->art, Mapper::BedArt::Spectral);
+                    const auto marker = Mapper::BedMarkerPose(fit->art, Mapper::BedArt::Spectral,
+                        marker_match == Mapper::BedMarkerMatch::PlayerSleep);
                     SetSpectralBedPose(*pair.art, fit->art);
                     SetSpectralBedPose(*pair.marker, marker);
                     marker_z = *marker.support_z;
@@ -3578,12 +3775,14 @@ namespace Longwinter::Runtime::Camp
             return;
         }
         const auto other = kind == Mapper::ConjuredShelter::Menor ? Mapper::ConjuredShelter::Maior : Mapper::ConjuredShelter::Menor;
-        if (LoadRef(c.tent_ref)) {
-            RemoveConjured(kind, "dismissed");
-            Notify("You dismiss the conjured shelter.");
+        if (LiveCampRef(LoadOwnedRef(c.tent_ref, c.tent))) {
+            if (RemoveConjured(kind, "dismissed")) {
+                Notify("You dismiss the conjured shelter.");
+            }
             return;
         }
-        if (LoadRef(ConjuredOf(other).tent_ref)) {
+        const auto& other_camp = ConjuredOf(other);
+        if (LiveCampRef(LoadOwnedRef(other_camp.tent_ref, other_camp.tent))) {
             Notify("Dismiss your active conjured shelter first.");
             spdlog::info("MAGIC shelter refused kind={} source={} reason=another_active", Mapper::ToString(kind), source);
             return;
@@ -3653,7 +3852,16 @@ namespace Longwinter::Runtime::Camp
             break;
         }
         const auto& tent_piece = lay.shell;
-        RemoveConjured(kind, "clear_stale");
+        const auto physical = ActivePhysicalTent();
+        if (!Mapper::CanCreateCamp(Mapper::CampCreation::ConjuredShelter, physical != 0, false)) {
+            spdlog::info("MAGIC shelter refused kind={} source={} reason=physical_active tent={:08X}",
+                Mapper::ToString(kind), source, physical);
+            Notify("Pack up your tent before conjuring a shelter.");
+            return;
+        }
+        if (!RemoveConjured(kind, "clear_stale")) {
+            return;
+        }
 
         auto& forms = F();
         // Persistent, all of them: the deadline can fall with the player far
@@ -3766,6 +3974,10 @@ namespace Longwinter::Runtime::Camp
         }
         for (const Mapper::ConjuredShelter kind : { Mapper::ConjuredShelter::Menor, Mapper::ConjuredShelter::Maior }) {
             auto& c = ConjuredOf(kind);
+            if (c.rollback_pending) {
+                RemoveConjured(kind, "rollback_incomplete");
+                continue;
+            }
             if (!c.ready || !c.tent_ref || c.tent_ref->value < 1.0f) {
                 continue; // nothing conjured
             }
@@ -3775,12 +3987,17 @@ namespace Longwinter::Runtime::Camp
                 continue; // no clock this tick is not a deadline
             }
             if (Mapper::ConjuredShelterExpired(kind, c.placed_at->value, now, mapper)) {
-                spdlog::info("MAGIC shelter expired kind={} placed_hours={:.3f} now_hours={:.3f}", Mapper::ToString(kind),
-                    c.placed_at->value, now);
-                RemoveConjured(kind, "expired");
-                Notify(kind == Mapper::ConjuredShelter::Maior ? "Your conjured camp fades." : "Your conjured shelter fades.");
-            } else if (kind == Mapper::ConjuredShelter::Maior) {
-                SeatLoadedSpectralBeds(c);
+                const float placed = c.placed_at->value;
+                if (RemoveConjured(kind, "expired")) {
+                    spdlog::info("MAGIC shelter expired kind={} placed_hours={:.3f} now_hours={:.3f}",
+                        Mapper::ToString(kind), placed, now);
+                    Notify(kind == Mapper::ConjuredShelter::Maior ? "Your conjured camp fades." : "Your conjured shelter fades.");
+                }
+            } else {
+                c.expiry_deferred = false;
+                if (kind == Mapper::ConjuredShelter::Maior) {
+                    SeatLoadedSpectralBeds(c);
+                }
             }
         }
         Magic::ReconcileShelterEffects("tick");
@@ -3881,7 +4098,27 @@ namespace Longwinter::Runtime::Camp
             piece.angle_z = angle.z;
             piece.tilt = { angle.x, angle.y };
             piece.support_z = pos.z;
+            piece.scale = ref->GetScale();
             return piece;
+        }
+
+        bool MatchesBedRestAnchor(const RE::TESObjectREFR* marker, const RE::TESObjectREFR* mat, Mapper::BedArt kind)
+        {
+            if (!LiveCampRef(marker) || !LiveCampRef(mat) || marker->GetWorldspace() != mat->GetWorldspace() ||
+                (!marker->GetWorldspace() && marker->GetParentCell() != mat->GetParentCell())) {
+                return false;
+            }
+            return Mapper::FitsBedRestPlacement(BedPose(mat), BedPose(marker), kind);
+        }
+
+        bool MatchesSpectralBedRest(const Forms::Conjured& camp, RE::FormID marker)
+        {
+            if (!marker) {
+                return false;
+            }
+            const auto pair = GreaterBedPair(camp, 0);
+            const auto* helper = RE::TESForm::LookupByID<RE::TESObjectREFR>(marker);
+            return MatchesBedRestAnchor(helper, pair.art, Mapper::BedArt::Spectral);
         }
 
         struct BedSlot
@@ -3891,7 +4128,8 @@ namespace Longwinter::Runtime::Camp
             Mapper::BedArt kind;
         };
 
-        std::optional<BedSlot> FindBedSlot(RE::TESObjectREFR* tent, const RE::TESObjectREFR* ref, bool marker)
+        std::optional<BedSlot> FindBedSlot(RE::TESObjectREFR* tent, const RE::TESObjectREFR* ref, bool marker,
+            const Mapper::LaidPiece* trial_pose = nullptr)
         {
             if (!LiveCampRef(tent) || !LiveCampRef(ref) || tent->GetWorldspace() != ref->GetWorldspace()) {
                 return std::nullopt;
@@ -3915,7 +4153,7 @@ namespace Longwinter::Runtime::Camp
             Mapper::MountPlan plan;
             plan.tent = { entry, 0 };
             plan.tent_model = model;
-            const auto pose = BedPose(ref);
+            const auto pose = trial_pose ? *trial_pose : BedPose(ref);
             const bool grounded = base == f.grounded_lined_tent;
             const auto floor = (Mapper::HasLinedFloor(plan) || Mapper::HasFittedWaxedFloor(plan)) && !grounded
                 ? std::optional{ Mapper::LinedFloorFromRef(at.x, at.y, at.z, angle.x, angle.y, angle.z, original_size) } : std::nullopt;
@@ -3933,12 +4171,16 @@ namespace Longwinter::Runtime::Camp
                     if (grounded) {
                         slot.tilt = pose.tilt; // marker and its own bed share the locally surveyed tilt
                     }
-                    slot = Mapper::BedMarkerPose(slot, kind);
                     const auto* expected_base = kind == Mapper::BedArt::Vanilla
                         ? (own ? f.camp_bed_player : f.camp_bed) : (own ? f.bed_marker_player : f.bed_marker);
                     if (ref->GetBaseObject() != expected_base) {
                         continue;
                     }
+                    if (Mapper::FitsBedArt(Mapper::BedMarkerPose(slot, kind), pose) ||
+                        (own && kind == Mapper::BedArt::Compact && Mapper::FitsBedArt(Mapper::BedMarkerPose(slot, kind, true), pose))) {
+                        return BedSlot{ tent, static_cast<std::uint32_t>(slot.index), kind };
+                    }
+                    continue;
                 } else if (kind == Mapper::BedArt::Vanilla ||
                     ref->GetBaseObject() != f.bed_art[BedArtIndex(entry->material == Mapper::ShelterMaterial::Forrada,
                         kind == Mapper::BedArt::Compact, own)]) {
@@ -3971,7 +4213,7 @@ namespace Longwinter::Runtime::Camp
             const auto matches = [&](RE::TESObjectREFR* marker, const BedSlot& expected) {
                 const auto candidate = FindBedSlot(expected.tent, marker, true);
                 return candidate && candidate->slot == expected.slot
-                    && Mapper::FitsBedMarker(BedPose(art), BedPose(marker), expected.kind);
+                    && Mapper::FitsBedMarker(BedPose(art), BedPose(marker), expected.kind, expected.slot == 0);
             };
             if (const auto link = CampPersistence::FindBed(art_id)) {
                 auto* tent = RE::TESForm::LookupByID<RE::TESObjectREFR>(link->tent);
@@ -4018,6 +4260,43 @@ namespace Longwinter::Runtime::Camp
             }
             return nullptr;
         }
+
+        const RE::TESObjectREFR* NativeBedArt(RE::TESObjectREFR& bed)
+        {
+            if (ConjuredBedRole(&bed) == 1) {
+                const auto pair = GreaterBedPair(ConjuredOf(Mapper::ConjuredShelter::Maior), 0);
+                return pair.marker == &bed ? pair.art : nullptr;
+            }
+            if (bed.GetBaseObject() == F().camp_bed_player) {
+                return &bed;
+            }
+            if (const auto link = CampPersistence::FindMarker(bed.GetFormID()); link && link->slot == 0) {
+                auto* tent = RE::TESForm::LookupByID<RE::TESObjectREFR>(link->tent);
+                auto* art = RE::TESForm::LookupByID<RE::TESObjectREFR>(link->art);
+                const auto marker_slot = FindBedSlot(tent, &bed, true);
+                const auto art_slot = FindBedSlot(tent, art, false);
+                if (marker_slot && art_slot && marker_slot->slot == 0 && art_slot->slot == 0 &&
+                    Mapper::FitsBedMarker(BedPose(art), BedPose(&bed), art_slot->kind, true)) {
+                    return art;
+                }
+            }
+            const auto slot = FindLegacyBedSlot(&bed, true);
+            if (!slot || slot->slot != 0) {
+                return nullptr;
+            }
+            const RE::TESObjectREFR* found = nullptr;
+            for (auto* candidate : RefsNear(&bed, kBedRouteUnits, F().bed_art_bases, kBedCellScan)) {
+                const auto owner = FindLegacyBedSlot(candidate, false);
+                if (owner && owner->tent == slot->tent && owner->slot == 0 &&
+                    Mapper::FitsBedMarker(BedPose(candidate), BedPose(&bed), slot->kind, true)) {
+                    if (found && found != candidate) {
+                        return nullptr;
+                    }
+                    found = candidate;
+                }
+            }
+            return found;
+        }
     }
 
     namespace
@@ -4033,8 +4312,8 @@ namespace Longwinter::Runtime::Camp
             return { point.x, point.y, point.z };
         }
 
-        bool SpectralSightClear(RE::bhkWorld& world, const RE::NiPoint3& origin, const RE::NiPoint3& target,
-            const RE::PlayerCharacter* player, const RE::TESObjectREFR* art)
+        bool CampSightClear(RE::bhkWorld& world, const RE::NiPoint3& origin, const RE::NiPoint3& target,
+            const RE::PlayerCharacter* player, const RE::TESObjectREFR* art, const RE::TESObjectREFR* marker = nullptr)
         {
             const float scale = RE::bhkWorld::GetWorldScale();
             RE::bhkPickData pick;
@@ -4050,10 +4329,157 @@ namespace Longwinter::Runtime::Camp
                     return false;
                 }
                 const auto* ref = RE::TESHavokUtilities::FindCollidableRef(*hit.rootCollidable);
-                return ref != player && ref != art;
+                return !ref || (ref != player && ref != art && ref != marker);
             };
             // The floor, frame, terrain and all other refs still block LOS.
             return hits.hits.empty() ? !blocks(pick.rayOutput) : !std::ranges::any_of(hits.hits, blocks);
+        }
+
+        void AlignPlayerSleep(const RE::PlayerCharacter& player, RE::TESObjectREFR& bed)
+        {
+            const bool spectral = ConjuredBedRole(&bed) == 1;
+            const auto slot = spectral ? std::nullopt : FindBedSlot(BedCamp(&bed), &bed, true);
+            if (!spectral && (!slot || slot->slot != 0 || slot->kind != Mapper::BedArt::Compact)) {
+                return;
+            }
+            const auto* art = NativeBedArt(bed);
+            const auto* cell = bed.GetParentCell();
+            auto* actors = RE::ProcessLists::GetSingleton();
+            auto* world = cell && cell->IsAttached() ? cell->GetbhkWorld() : nullptr;
+            if (!actors || !world || !LayeredBedLive(art, world) || !bed.Is3DLoaded() || !art->Is3DLoaded() ||
+                art->GetWorldspace() != bed.GetWorldspace() || player.GetWorldspace() != bed.GetWorldspace() ||
+                (cell->IsInteriorCell() && (art->GetParentCell() != cell || player.GetParentCell() != cell))) {
+                return;
+            }
+
+            const auto kind = spectral ? Mapper::BedArt::Spectral : Mapper::BedArt::Compact;
+            const auto mat = BedPose(art);
+            const auto current = BedPose(&bed);
+            const auto original = Mapper::BedMarkerPose(mat, kind);
+            if (!Mapper::FitsBedMarker(mat, current, kind) || std::abs(*current.support_z - *original.support_z) > 8.0f) {
+                return; // already calibrated, or the older marker has a different support
+            }
+            const auto adjusted = Mapper::BedMarkerPose(mat, kind, true);
+            const auto at = bed.GetPosition();
+            const RE::NiPoint3 delta{ adjusted.x - original.x, adjusted.y - original.y, *adjusted.support_z - *original.support_z };
+            const auto target = at + delta;
+            const auto grid = [](float coordinate) { return std::floor(coordinate / 4096.0f); };
+            if (bed.GetWorldspace() && (grid(at.x) != grid(target.x) || grid(at.y) != grid(target.y))) {
+                return;
+            }
+            if (slot) {
+                auto trial = current;
+                trial.x = target.x;
+                trial.y = target.y;
+                trial.support_z = target.z;
+                const auto resolved = FindBedSlot(slot->tent, &bed, true, &trial);
+                if (!resolved || resolved->slot != 0) {
+                    return;
+                }
+            }
+            const RE::NiPoint3 chest{ 0.0f, 0.0f, 30.0f };
+            if (!CampSightClear(*world, at + chest, target + chest, &player, art, &bed)) {
+                return;
+            }
+            bool occupied = false;
+            actors->ForAllActors([&](RE::Actor* actor) {
+                occupied = actor && actor->GetOccupiedFurniture().get().get() == &bed;
+                return occupied ? RE::BSContainer::ForEachResult::kStop : RE::BSContainer::ForEachResult::kContinue;
+            });
+            if (occupied) {
+                return;
+            }
+            bed.SetPosition(target);
+            bed.Update3DPosition(true);
+            spdlog::info("CAMP bed sleep calibrated bed={:08X} art={:08X} family={} delta=({:.2f},{:.2f},{:.2f})",
+                bed.GetFormID(), art->GetFormID(), Mapper::ToString(kind), delta.x, delta.y, delta.z);
+        }
+
+        void StartBedRest(RE::PlayerCharacter& player, RE::TESObjectREFR& bed, Mapper::TentChoice choice,
+            RE::TESObjectREFR* expected_owner, RE::NiPointer<RE::NiNode> carried_camera)
+        {
+            const auto refuse = [&](const char* reason) {
+                spdlog::info("CAMP bed pose refused bed={:08X} reason={}", bed.GetFormID(), reason);
+                Notify("There is no clear space to use this bedroll right now.");
+            };
+            if (!IsOwnPlayerBed(&bed)) {
+                return refuse("wrong_bed");
+            }
+            RE::TESObjectREFR* tent = nullptr;
+            auto* art = &bed;
+            Mapper::BedArt kind = Mapper::BedArt::Vanilla;
+            if (ConjuredBedRole(&bed) == 1) {
+                const auto& camp = ConjuredOf(Mapper::ConjuredShelter::Maior);
+                const auto pair = GreaterBedPair(camp, 0);
+                tent = LoadOwnedRef(camp.tent_ref, camp.tent);
+                if (pair.marker != &bed || !LiveCampRef(pair.art)) {
+                    return refuse("spectral_pair_missing");
+                }
+                art = pair.art;
+                kind = Mapper::BedArt::Spectral;
+            } else {
+                tent = BedCamp(&bed);
+                const auto slot = FindBedSlot(tent, &bed, true);
+                if (!slot || slot->slot != 0) {
+                    return refuse("owner_missing");
+                }
+                kind = slot->kind;
+            }
+            if (!LiveCampRef(tent) || !tent->Is3DLoaded() || (expected_owner && tent != expected_owner)) {
+                return refuse("owner_missing");
+            }
+            if (kind != Mapper::BedArt::Vanilla && kind != Mapper::BedArt::Spectral) {
+                const auto matches = [&](RE::TESObjectREFR* candidate) {
+                    const auto visible = FindBedSlot(tent, candidate, false);
+                    return visible && visible->slot == 0 &&
+                        Mapper::FitsBedMarker(BedPose(candidate), BedPose(&bed), kind, true);
+                };
+                art = nullptr;
+                if (const auto link = CampPersistence::FindMarker(bed.GetFormID())) {
+                    auto* saved = RE::TESForm::LookupByID<RE::TESObjectREFR>(link->art);
+                    if (link->tent == tent->GetFormID() && link->slot == 0 && matches(saved)) {
+                        art = saved;
+                    }
+                }
+                if (!art) {
+                    for (auto* candidate : RefsNear(&bed, kBedRouteUnits, F().bed_art_bases, kBedCellScan)) {
+                        if (matches(candidate)) {
+                            if (art && art != candidate) {
+                                return refuse("ambiguous_art");
+                            }
+                            art = candidate;
+                        }
+                    }
+                }
+            }
+
+            auto* cell = player.GetParentCell();
+            auto* world = cell && cell->IsAttached() ? cell->GetbhkWorld() : nullptr;
+            if (!LiveCampRef(art) || !art->Is3DLoaded() || !world || player.GetWorldspace() != art->GetWorldspace() ||
+                (cell->IsInteriorCell() && art->GetParentCell() != cell)) {
+                return refuse("space_unavailable");
+            }
+            const auto mat = BedPose(art);
+            const auto pose = Mapper::BedRestPlacement(mat, kind, choice);
+            const RE::NiPoint3 center{ pose.x, pose.y, *pose.support_z };
+            RE::NiPoint3 eye{}, direction{};
+            player.GetEyeVector(eye, direction, false);
+            // Both the approach from the player and the vanilla front entry
+            // stay clear at body height. The latter remains on the mat.
+            const auto front = Mapper::AheadOf(pose.x, pose.y, pose.angle_z, 64.0f * mat.scale);
+            const RE::NiPoint3 chest{center.x, center.y, center.z + 30.0f};
+            const RE::NiPoint3 entry{front.x, front.y, chest.z};
+            if (!(player.GetPosition().GetDistance(center) <= 160.0f) ||
+                !CampSightClear(*world, eye, entry, &player, art) ||
+                !CampSightClear(*world, entry, chest, &player, art)) {
+                return refuse("blocked_approach");
+            }
+            if (!BedRest::Start(player, bed, *tent, *art, pose, choice, std::move(carried_camera))) {
+                refuse("player_busy");
+            } else {
+                spdlog::info("CAMP bed pose surface bed={:08X} art={:08X} family={} mat_z={:.2f} anchor_z={:.2f}",
+                    bed.GetFormID(), art->GetFormID(), Mapper::ToString(kind), *mat.support_z, *pose.support_z);
+            }
         }
 
         struct SpectralAimRead
@@ -4153,7 +4579,7 @@ namespace Longwinter::Runtime::Camp
             if (!found) {
                 return refuse(hit_volume ? "eye_reach" : "camera_miss");
             }
-            if (!SpectralSightClear(*world, sight.origin, sight.origin + direction * best, player, found->pair.art)) {
+            if (!CampSightClear(*world, sight.origin, sight.origin + direction * best, player, found->pair.art)) {
                 return refuse("occluded");
             }
             return found;
@@ -4164,6 +4590,89 @@ namespace Longwinter::Runtime::Camp
     {
         const auto aim = FindSpectralAim(player, sight);
         return aim ? (aim->slot == 0 ? "YOUR CONJURED BEDROLL" : "CONJURED BEDROLL") : nullptr;
+    }
+
+    bool QueueBedRestMenu()
+    {
+        const auto menu = BedRest::ActiveMenu();
+        auto* ui = RE::UI::GetSingleton();
+        const auto* controls = RE::ControlMap::GetSingleton();
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!ui || ui->GameIsPaused() || !controls || !controls->IsActivateControlsEnabled() || !tasks) {
+            return false;
+        }
+        if (!menu) {
+            // A sleep mod can consume Activate at the input handler before
+            // TESFurniture::Activate. Only claim the occupied bed or its art.
+            const auto use = ObservePlayerFurniture(RE::PlayerCharacter::GetSingleton());
+            if (!use.exact || use.state != RE::SIT_SLEEP_STATE::kIsSleeping) {
+                return false;
+            }
+            const auto* crosshair = RE::CrosshairPickData::GetSingleton();
+            const auto target = crosshair ? crosshair->GetActiveTarget().get() : RE::NiPointer<RE::TESObjectREFR>{};
+            auto* bed = RE::TESForm::LookupByID<RE::TESObjectREFR>(use.exact);
+            if (!LiveCampRef(target.get()) || !IsOwnPlayerBed(bed)) {
+                return false;
+            }
+            if (target.get() != bed) {
+                if (ConjuredBedRole(bed) == 1) {
+                    const auto pair = GreaterBedPair(ConjuredOf(Mapper::ConjuredShelter::Maior), 0);
+                    if (pair.marker != bed || pair.art != target.get()) {
+                        return false;
+                    }
+                } else {
+                    const auto* base = target->GetBaseObject();
+                    if (!base || !F().bed_art_bases.contains(base->GetFormID())) {
+                        return false;
+                    }
+                    const char* route = "occupied_bed";
+                    if (ResolvePhysicalBed(target.get(), route) != bed) {
+                        return false;
+                    }
+                }
+            }
+            const auto handle = bed->CreateRefHandle();
+            tasks->AddTask([handle]() {
+                const auto ref = handle.get();
+                const auto use = ObservePlayerFurniture(RE::PlayerCharacter::GetSingleton());
+                if (ref && use.exact == ref->GetFormID() && use.state == RE::SIT_SLEEP_STATE::kIsSleeping) {
+                    OpenCampMenu(Mapper::CampMenu::Bed, handle);
+                }
+            });
+            return true;
+        }
+        const auto [marker, kind] = *menu;
+        if (g_bed_rest_menu != marker) {
+            g_bed_rest_menu = marker;
+            tasks->AddTask([marker, kind]() {
+                struct RestMenu final : RE::IMessageBoxCallback
+                {
+                    RestMenu(RE::FormID id, Mapper::CampMenu menu) : marker(id), kind(menu) {}
+                    RE::FormID marker;
+                    Mapper::CampMenu kind;
+                    void Run(std::uint8_t button) override
+                    {
+                        if (const auto* tasks = SKSE::GetTaskInterface()) {
+                            tasks->AddTask([id = marker, choice = Mapper::CampMenuChoiceFromButton(kind, button)]() {
+                                if (g_bed_rest_menu == id) {
+                                    g_bed_rest_menu = 0;
+                                    BedRest::Choose(id, choice);
+                                }
+                            });
+                        }
+                    }
+                };
+                const auto active = BedRest::ActiveMenu();
+                if (!active || active->marker != marker || active->kind != kind || g_bed_rest_menu != marker ||
+                    !QueueCampMenu("Resting on your bedroll.", kind,
+                        RE::BSTSmartPointer<RE::IMessageBoxCallback>{ new RestMenu(marker, kind) })) {
+                    if (g_bed_rest_menu == marker) {
+                        g_bed_rest_menu = 0;
+                    }
+                }
+            });
+        }
+        return true;
     }
 
     bool QueueSpectralBedActivation(RE::PlayerCharacter* player, const SpectralBedSight& sight)
@@ -4685,6 +5194,14 @@ namespace Longwinter::Runtime::Camp
     {
         g_bed_menu = 0;
         g_bed_pass = 0;
+        g_logged_native_bed = 0;
+        g_bed_rest_menu = 0;
+        g_last_player_furniture = 0;
+        BedRest::Load();
+        for (auto& conjured : F().conjured) {
+            conjured.expiry_deferred = false;
+            conjured.rollback_pending = false;
+        }
         auto& forms = F();
         g_pending_benches.clear();
         g_scan_saved_benches = true;
@@ -5171,6 +5688,9 @@ namespace Longwinter::Runtime::Camp
                 LogAndNotifyRefusal(g, "CAMP mount", source);
                 return;
             }
+            if (!AllowPhysicalPitch(g.plan, source)) {
+                return;
+            }
             const RE::NiPoint3 at = player->GetPosition();
             const Mapper::SiteAnchor anchor{ at.x, at.y, player->GetAngleZ() };
             auto laid = Mapper::LayoutBlueprint(anchor, g.plan, Config::Get().Mapper());
@@ -5195,6 +5715,36 @@ namespace Longwinter::Runtime::Camp
         auto& b = BP();
         if (!player) {
             return;
+        }
+        // Keep the exact ref through a frame where the engine reports only a
+        // non-normal furniture state, including the exit animation.
+        const auto furniture = ObservePlayerFurniture(player);
+        const auto sleeping = furniture.state == RE::SIT_SLEEP_STATE::kIsSleeping ? furniture.exact : 0;
+        if (sleeping != g_logged_native_bed && Config::Get().Debug().dump_tick) {
+            g_logged_native_bed = sleeping;
+            auto* bed = sleeping ? RE::TESForm::LookupByID<RE::TESObjectREFR>(sleeping) : nullptr;
+            if (IsOwnPlayerBed(bed)) {
+                BedRest::LogFrame("native_sleep", *player, *bed, NativeBedArt(*bed));
+            }
+        }
+        if (const auto next = BedRest::TakeContinuation()) {
+            const auto bed = next->bed.get();
+            const auto tent = next->tent.get();
+            const bool live = LiveCampRef(bed.get()) && LiveCampRef(tent.get());
+            if (next->choice == Mapper::TentChoice::Sleep) {
+                bool accepted = false;
+                if (live) {
+                    auto* owner = ConjuredBedRole(bed.get()) == 1 ?
+                        LoadOwnedRef(ConjuredOf(Mapper::ConjuredShelter::Maior).tent_ref,
+                            ConjuredOf(Mapper::ConjuredShelter::Maior).tent) : BedCamp(bed.get());
+                    if (owner == tent.get()) {
+                        accepted = SleepOnBed(*player, *bed, "pose");
+                    }
+                }
+                BedRest::ReportSleepActivation(bed ? bed->GetFormID() : 0, accepted);
+            } else if (live) {
+                StartBedRest(*player, *bed, next->choice, tent.get(), next->camera);
+            }
         }
         if (!g_input_sink_registered) {
             if (auto* devices = RE::BSInputDeviceManager::GetSingleton()) {
@@ -5430,6 +5980,80 @@ namespace Longwinter::Runtime::Camp
         const auto lantern_refs = LanternsNear(center, mapper.acampamento_raio_metros);
         const auto stand_refs = StandsNear(center, mapper.acampamento_raio_metros);
 
+        const auto use = ObservePlayerFurniture(player);
+        auto pose = BedRest::ReadUse(use.exact, use.Transitioning());
+        if (use.exact || pose.marker) {
+            std::vector<std::uint32_t> removal_ids;
+            std::vector<std::uint32_t> tent_ids;
+            const auto planned = [&](const auto& items) {
+                for (const auto& item : items) {
+                    auto* ref = placed.refs[item.index];
+                    if (LiveCampRef(ref)) {
+                        removal_ids.push_back(ref->GetFormID());
+                        if (item.entry->kind == Mapper::CampPieceKind::Tent) {
+                            tent_ids.push_back(ref->GetFormID());
+                        }
+                    }
+                }
+            };
+            planned(plan.back_to_player);
+            planned(plan.removed);
+            const auto tent_in_plan = [&](const RE::TESObjectREFR* tent) {
+                return LiveCampRef(tent) && std::ranges::find(tent_ids, tent->GetFormID()) != tent_ids.end();
+            };
+            for (const auto& [bed, tent] : beds_to_check) {
+                if (tent_in_plan(tent) && LiveCampRef(bed)) {
+                    removal_ids.push_back(bed->GetFormID());
+                }
+            }
+
+            // The active furniture may be indexed across a cell boundary.
+            // Resolve its own tent by the saved bed link or the legacy layout,
+            // independently of the candidate list returned by the scan.
+            auto* furniture = use.exact ? RE::TESForm::LookupByID<RE::TESObjectREFR>(use.exact) : nullptr;
+            if (LiveCampRef(furniture) &&
+                (IsPlayerBedBase(furniture->GetBaseObject()) || IsCompanionBedBase(furniture->GetBaseObject())) &&
+                tent_in_plan(BedCamp(furniture))) {
+                removal_ids.push_back(use.exact);
+            }
+
+            // The existing co-save stores only the auxiliary ref. Recover its
+            // exact mat anchor until the pose finishes getting up after load.
+            if (pose.marker && !pose.tent) {
+                const auto* marker = RE::TESForm::LookupByID<RE::TESObjectREFR>(pose.marker);
+                const auto matches = [&](RE::TESObjectREFR* mat, RE::TESObjectREFR* tent, bool art) {
+                    if (!LiveCampRef(mat) || !tent_in_plan(tent)) {
+                        return false;
+                    }
+                    const auto slot = FindBedSlot(tent, mat, !art);
+                    if (!slot || slot->slot != 0 || (!art && slot->kind != Mapper::BedArt::Vanilla)) {
+                        return false;
+                    }
+                    return MatchesBedRestAnchor(marker, mat, slot->kind);
+                };
+                for (const auto& [art, tent] : bed_art_to_check) {
+                    if (matches(art, tent, true)) {
+                        pose.tent = tent->GetFormID();
+                        break;
+                    }
+                }
+                if (!pose.tent) {
+                    for (const auto& [bed, tent] : beds_to_check) {
+                        if (matches(bed, tent, false)) {
+                            pose.tent = tent->GetFormID();
+                            break;
+                        }
+                    }
+                }
+            }
+            if (Mapper::CampRemovalTouchesUse(use.exact, pose.tent, removal_ids, tent_ids)) {
+                spdlog::info("CAMP strike refused source={} reason=furniture_in_use furniture={:08X} reported={:08X} sit_state={} pose={:08X} pose_tent={:08X}",
+                    source, use.exact, use.reported, static_cast<int>(use.state), pose.marker, pose.tent);
+                Notify("Get up before packing up this camp.");
+                return;
+            }
+        }
+
         std::unordered_set<RE::TESObjectREFR*> removed_tents;
         std::string ids;
         int returned = 0;
@@ -5498,9 +6122,9 @@ namespace Longwinter::Runtime::Camp
             }
         }
         spdlog::info("CAMP strike art removed={}", art);
-        spdlog::info("CAMP strike source={} back={} [{}] removed={} [{}] left={} beds={} lanterns={}", source,
-            returned, ids.empty() ? "-" : ids, plan.removed.size(), removed_ids.empty() ? "-" : removed_ids,
-            left, beds, lanterns);
+        spdlog::info("CAMP strike source={} back={} [{}] removed={} [{}] left={} beds={} lanterns={} furniture={:08X} reported={:08X} sit_state={}",
+            source, returned, ids.empty() ? "-" : ids, plan.removed.size(), removed_ids.empty() ? "-" : removed_ids,
+            left, beds, lanterns, use.exact, use.reported, static_cast<int>(use.state));
         Notify("You pack up camp.");
     }
 

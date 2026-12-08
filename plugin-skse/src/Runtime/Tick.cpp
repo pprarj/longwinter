@@ -11,6 +11,7 @@
 #include "Mapper/Dump.h"
 #include "Mapper/Food.h"
 #include "Runtime/Camp.h"
+#include "Runtime/BedRest.h"
 #include "Runtime/Config.h"
 #include "Runtime/HeatIdle.h"
 #include "Runtime/Consequences.h"
@@ -158,6 +159,7 @@ namespace Longwinter::Runtime::Tick
             const HotMeal::Now hot = HotMeal::Read();
             harvest.hot_food_active = hot.food;
             harvest.hot_drink_active = hot.drink;
+            harvest.alcohol_active = hot.alcohol;
             // Fase 5: the conjured shelters expire in GAME hours (D099), and
             // the instant spells move the carried state before anything
             // reads it - the rest and the debt below read the body of the
@@ -176,7 +178,7 @@ namespace Longwinter::Runtime::Tick
             const bool in_water = harvest.activity.swimming || (std::isfinite(harvest.water_depth) && harvest.water_depth > 0.0f);
             ApplyRelief(state.player, mapper, g_relief_since, in_water);
             Magic::SetSootheXp(Mapper::SootheGivesXp(g_relief_since, mapper));
-            Magic::SetRecastXp(Mapper::RecastGivesXp(harvest.magic), "tick"); // D346
+            Magic::SetRecastXp(harvest.native_magic_recast, "tick"); // D346
             // D288: fire damage received dries, one hit per lock.
             if (const int hits = Magic::TakeFireHits(); hits > 0) {
                 const float wet_before = state.player.wetness;
@@ -241,11 +243,8 @@ namespace Longwinter::Runtime::Tick
             state.player = Mapper::Advance(assembled, output);
             // Fase 15 (D283): Warm Inside in Active Effects while hot food or
             // drink runs, under the stage effect switch ([Visual] bEfeitoEstagio).
-            HotMeal::Show(player, Config::Get().Visual().efeito_estagio_ligado
-                    ? Mapper::WarmInsideText(hot.food_left, hot.drink_left,
-                          assembled.input.hot_food_bonus + assembled.input.hot_drink_bonus,
-                          Mapper::HotCounts(assembled.input.difficulty, mapper))
-                    : std::string{});
+            HotMeal::RefreshDisplay(player, hot, assembled.input.hot_food_bonus + assembled.input.hot_drink_bonus,
+                Mapper::HotCounts(assembled.input.difficulty, mapper));
             Consequences::PersistThermal(state.player.body_temp, state.player.wetness, state.player.rain_seconds, state.player.water_share);
             // D160: the level of the clothing's water, told when it worsens
             // and when the clothing is dry again - behind the same switch as
@@ -321,8 +320,25 @@ namespace Longwinter::Runtime::Tick
                 reading.fire_heat = Engine::Thermal::EnvironmentalFireHeat(assembled.input, thermal);
                 reading.hot_food_hours = hot.food_left; // D283
                 reading.hot_drink_hours = hot.drink_left;
+                reading.alcohol_hours = hot.alcohol_left;
+                reading.survival_perk_points = Skill::AvailablePoints(Mapper::SkillTree::Survival);
+                reading.camping_perk_points = Skill::AvailablePoints(Mapper::SkillTree::Camping);
+                if (reading.survival_perk_points && reading.camping_perk_points) {
+                    auto required = Mapper::kStandardPerkLevels;
+                    for (int& level : required) {
+                        level = Mapper::PerkRequiredLevel(level, mapper);
+                    }
+                    if (required != Mapper::kStandardPerkLevels) {
+                        reading.adjusted_perk_levels = required;
+                    }
+                }
                 std::vector<Thermometer::PieceInfo> pieces;
-                for (const auto& piece : harvest.clothing) {
+                for (std::size_t i = 0; i < harvest.clothing.size(); ++i) {
+                    const auto& piece = harvest.clothing[i];
+                    if (const auto& cloak = assembled.clothing.outer_cloak; cloak && cloak->piece_index == i) {
+                        pieces.push_back({ piece.name, cloak->insulation, cloak->sealing, true });
+                        continue;
+                    }
                     const Mapper::PieceReading read = Mapper::ReadPiece(piece, mapper);
                     if (read.covers) {
                         pieces.push_back({ piece.name, read.values.insulation, read.values.sealing });
@@ -538,6 +554,7 @@ namespace Longwinter::Runtime::Tick
             }
 
             // Fase 10G (D155): the blueprint follows every frame, not every tick.
+            BedRest::Update(player, frame_delta);
             Camp::UpdateBlueprint(player, frame_delta);
             // D158: the faint sequence runs on frames (fall, black, move, wake).
             Npcs::UpdateFalls(frame_delta);
@@ -683,10 +700,7 @@ namespace Longwinter::Runtime::Tick
         Thermometer::Reset(reason);
         Intro::Reset(reason);
         Config::Get().ReloadIfChanged();
-        if (!Mapper::kWarmMealsInRelease) {
-            HotMeal::Read();
-            HotMeal::Show(RE::PlayerCharacter::GetSingleton(), "");
-        }
+        HotMeal::Reset();
         state.armed = true;
         spdlog::info("Tick: state reset ({}), armed.", reason);
     }

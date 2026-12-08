@@ -3,18 +3,18 @@
 // Config.h
 // Longwinter - Runtime (Fase 2)
 //
-// Le Data/SKSE/Plugins/Longwinter.ini e aplica sobre os padroes. O arquivo e
-// relido quando a data de modificacao muda - o harness liga o despejo de
-// tique sem reiniciar o jogo.
+// Applies the active personal or legacy preferences over the DLL defaults.
+// The tick detects changes to the selected file without restarting the game.
 
 #include "Apply/ConsequenceParams.h"
 #include "Apply/Visual.h"
 #include "Engine/Thermal/ThermalParams.h"
 #include "Mapper/Ini.h"
 #include "Mapper/MapperParams.h"
+#include "Runtime/PreferenceFiles.h"
 
 #include <atomic>
-#include <filesystem>
+#include <optional>
 #include <string>
 
 namespace Longwinter::Runtime
@@ -23,6 +23,7 @@ namespace Longwinter::Runtime
     {
     public:
         static Config& Get();
+        void MigrateLegacyPreferences();
 
         // true se (re)carregou nesta chamada.
         bool ReloadIfChanged();
@@ -31,7 +32,6 @@ namespace Longwinter::Runtime
         // did not move (the settings bridge just wrote it, D148).
         void RequestReload() { _force.store(true); }
 
-        const std::filesystem::path& Path() const { return _path; }
 
         const Mapper::MapperParams& Mapper() const { return _mapper; }
         const Engine::Thermal::ThermalParams& Thermal() const { return _thermal; }
@@ -42,10 +42,8 @@ namespace Longwinter::Runtime
     private:
         Config() = default;
 
-        std::filesystem::path _path{ "Data/SKSE/Plugins/Longwinter.ini" };
-        std::filesystem::file_time_type _stamp{};
-        bool _seen_file = false;
-        bool _logged_missing = false;
+        std::optional<PreferenceStamp> _stamp;
+        std::optional<PreferenceStamp> _unreadable;
         std::atomic<bool> _force{ false };
         std::string _last_marca;
 

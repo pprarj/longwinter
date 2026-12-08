@@ -84,6 +84,9 @@ namespace Longwinter::Mapper
         // Same rule as Ini::Parse: "[name]" with at least one character.
         std::optional<std::string_view> SectionOf(std::string_view body)
         {
+            if (body.starts_with("\xEF\xBB\xBF")) {
+                body.remove_prefix(3);
+            }
             const auto line = Active(body);
             if (line.size() >= 3 && line.front() == '[' && line.back() == ']') {
                 return Trim(line.substr(1, line.size() - 2));

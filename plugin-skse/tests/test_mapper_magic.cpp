@@ -14,6 +14,10 @@
 
 #include "TestFramework.h"
 
+#include "Mapper/ExternalMagic.h"
+
+#include <sstream>
+
 #include "Apply/ConsequenceParams.h"
 #include "Apply/Consequences.h"
 #include "Engine/Thermal/DifficultyTable.h"
@@ -531,4 +535,92 @@ LW_TEST(Mapper_Magic_ConjuredShelter_Deadline)
     LW_CHECK(ConjuredShelterExpired(ConjuredShelter::Maior, placed, placed + 8.0f, params));
     LW_CHECK(ConjuredShelterExpired(ConjuredShelter::Maior, std::numeric_limits<float>::quiet_NaN(), placed, params));
     LW_CHECK(ConjuredShelterExpired(ConjuredShelter::Menor, placed, std::numeric_limits<float>::infinity(), params));
+}
+
+
+LW_TEST(ExternalMagicCatalog_ParseResolveAndPrecedence)
+{
+    namespace M = Longwinter::Mapper;
+    M::ExternalMagicCatalog catalog;
+    std::istringstream input(
+        "\xEF\xBB\xBF# comment\r\n"
+        " MGEF | Other Magic.ESL | 0a1 | skin | novice \r\n"
+        "SPEL|Other Magic.ESL|a2|wind|adept\n"
+        "MGEF|Other Magic.ESL|a1|ward|apprentice\n"
+        "MGEF|Absent.esp|800|soothe|apprentice\n"
+        "SPEL|Longwinter_Core.esp|861|skin|novice\n"
+        "SPEL|Other Magic.ESL|a4|drink|apprentice\n"
+        "SPEL|Other Magic.ESL|a5|dry|novice\n"
+        "MGEF|Other Magic.ESL|0x800|skin|novice\n"
+        "SPEL|Other Magic.ESL|a7|shelter|adept\n"
+        "MGEF|../Path.esp|800|skin|novice\n"
+        "MGEF|Other Magic.ESL|a8|ward|adept\n"
+        "MGEF|Other Magic.ESL|a9|skin|novice|extra\n"
+        "MGEF|Other Magic.ESL|abc|skin\n"
+        "MGEF|Other Magic.ESL|000000|skin|novice\n");
+    const auto report = catalog.Read(input, [](const M::ExternalMagicRow& row) -> M::ExternalMagicTarget {
+        using R = M::ExternalMagicResolution;
+        if (row.plugin == "Absent.esp") {
+            return { R::MissingPlugin };
+        }
+        if (row.plugin == "Longwinter_Core.esp") {
+            LW_CHECK(M::FindMagicBySpell(row.local) != nullptr);
+            return { R::Internal };
+        }
+        if (row.local == 0xA4) {
+            return { R::AmbiguousEffect };
+        }
+        LW_CHECK(row.plugin == "Other Magic.ESL");
+        return { R::Found, 0xFE123000 | row.local, row.local == 0xA5 ? 0xFE1230A6u : 0u };
+    });
+    LW_CHECK(report.total == 14);
+    LW_CHECK(report.resolved == 3);
+    LW_CHECK(report.missing_plugins == 1);
+    LW_CHECK(report.rejected == 10);
+    LW_CHECK(report.first_rejected_line == 4);
+    const auto* exact = catalog.FindActive(0xFE1230A1, 0xFE1230A2);
+    const auto* fallback = catalog.FindActive(7, 0xFE1230A2);
+    LW_CHECK(exact && exact->line == M::MagicLine::Skin);
+    LW_CHECK(fallback && fallback->line == M::MagicLine::Wind);
+    LW_CHECK(catalog.FindActive(7, 0xFE1230A3) == nullptr);
+    LW_CHECK(catalog.FindApplied(0xFE1230A2) == nullptr);
+    LW_CHECK(catalog.FindApplied(0xFE1230A6) && catalog.FindApplied(0xFE1230A6)->line == M::MagicLine::Dry);
+}
+
+LW_TEST(ExternalMagicCatalog_UsesAllSixExistingThermalLines)
+{
+    namespace M = Longwinter::Mapper;
+    M::ExternalMagicCatalog catalog;
+    std::istringstream input(
+        "MGEF|Fixture.esp|1|skin|adept\n"
+        "SPEL|Fixture.esp|2|wind|novice\n"
+        "MGEF|Fixture.esp|3|ward|apprentice\n"
+        "MGEF|Fixture.esp|4|soothe|apprentice\n"
+        "SPEL|Fixture.esp|5|drink|apprentice\n"
+        "MGEF|Fixture.esp|6|dry|novice\n");
+    const auto stats = catalog.Read(input, [](const M::ExternalMagicRow& row) -> M::ExternalMagicTarget {
+        return { M::ExternalMagicResolution::Found, row.local, row.local == 5 ? 7u : 0u };
+    });
+    LW_CHECK(stats.resolved == 6);
+    const M::MagicCatalogEntry* lasting[] = { catalog.FindActive(1, 0), catalog.FindActive(0, 2),
+        catalog.FindActive(3, 0), catalog.FindActive(4, 0) };
+    const auto active = M::ActiveMagicOf(lasting);
+    const M::MapperParams params;
+    LW_CHECK(active.skin == M::MagicTier::Adepto);
+    LW_CHECK(active.cooling == M::MagicTier::Novato);
+    LW_CHECK(M::WardShare(active, params) > 0.0f);
+
+    const auto* soothe = catalog.FindApplied(4);
+    const auto* drink = catalog.FindApplied(7);
+    const auto* dry = catalog.FindApplied(6);
+    LW_CHECK(soothe && soothe->line == M::MagicLine::Soothe);
+    LW_CHECK(drink && drink->line == M::MagicLine::Drink);
+    LW_CHECK(dry && dry->line == M::MagicLine::Dry);
+    if (soothe) {
+        LW_CHECK(M::SootheGated(-50.0f, 0.0f, soothe->tier, 10000.0f, params).applied > 0.0f);
+        LW_CHECK(M::SootheGated(-50.0f, 0.0f, soothe->tier, 0.0f, params).held);
+    }
+    LW_CHECK(M::ColdDrink(50.0f, 0.0f, params).applied > 0.0f);
+    LW_CHECK(M::SteamDry(0.0f, 0.8f, false, params).removed > 0.0f);
+    LW_CHECK(M::SteamDry(0.0f, 0.8f, true, params).removed == 0.0f);
 }

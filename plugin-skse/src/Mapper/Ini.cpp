@@ -86,6 +86,7 @@ namespace Longwinter::Mapper
             { "Celula", "fExteriorAmeno", &MP::exterior_ameno },
             { "Celula", "fCalorRegiaoVulcanica", &MP::calor_regiao_vulcanica },
             { "Celula", "fCalorTermas", &MP::calor_termas },
+            { "Celula", "fEscalaCalorRegional", &MP::escala_calor_regional },
             { "Celula", "fAguaVulcanica", &MP::agua_vulcanica },
             { "Celula", "fExteriorAmplitudeNeve", &MP::exterior_amplitude_neve },
             { "Celula", "fTempoNeve", &MP::tempo_neve },
@@ -156,6 +157,7 @@ namespace Longwinter::Mapper
             { "Atividade", "fCombate", &MP::atividade_combate },
             { "Atividade", "fNadar", &MP::atividade_nadar },
             { "Calor", "fGrande", &MP::calor_grande },
+            { "Calor", "fLava", &MP::calor_lava },
             { "Calor", "fMedio", &MP::calor_medio },
             { "Calor", "fPequeno", &MP::calor_pequeno },
             { "Calor", "fOutro", &MP::calor_outro },
@@ -503,6 +505,9 @@ namespace Longwinter::Mapper
     Ini Ini::Parse(std::string_view text)
     {
         Ini ini;
+        if (text.starts_with("\xEF\xBB\xBF")) {
+            text.remove_prefix(3);
+        }
         std::string section;
         while (!text.empty()) {
             const auto eol = text.find('\n');
@@ -936,6 +941,14 @@ namespace Longwinter::Mapper
         if (const auto value = ini.Get("Comida", "sBebidas")) {
             if (ParseHotList(*value).rejected == 0) {
                 mapper.bebida_lista = *value;
+                ++result.applied;
+            } else {
+                ++result.rejected;
+            }
+        }
+        if (const auto value = ini.Get("Comida", "sBebidasAlcoolicas")) {
+            if (ParseHotList(*value).rejected == 0) {
+                mapper.alcool_lista = *value;
                 ++result.applied;
             } else {
                 ++result.rejected;

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace Longwinter::Mapper
 {
@@ -74,6 +75,17 @@ namespace Longwinter::Mapper
             open_ambient = under_shelter ? terrain_air(open_ambient) : place.ambient_temp;
             out.ground_iced = ground_share;
         }
+        // Local lava uses the heat-source falloff but heats the ambient air.
+        // Keep this outside the per-cell cache and capped fire contribution.
+        if (harvest.lava && std::isfinite(harvest.lava->distance_units) && harvest.lava->distance_units >= 0.0f) {
+            const float meters = harvest.lava->distance_units / kUnitsPerMeter;
+            if (meters <= mapper.raio_busca_metros) {
+                const float strength = std::isfinite(mapper.calor_lava) ? std::clamp(mapper.calor_lava, 0.0f, 150.0f) : 0.0f;
+                out.lava_heat = HeatAtDistance({ strength, meters }, thermal);
+                place.ambient_temp += out.lava_heat;
+                open_ambient += out.lava_heat;
+            }
+        }
         out.place_ambient = place.ambient_temp;
         out.sheltered = ApplyShelter(place, out.shelter, in.difficulty, mapper);
         if (!harvest.cell.interior && open_ambient < 0.0f &&
@@ -104,7 +116,8 @@ namespace Longwinter::Mapper
         const bool water_contact = harvest.activity.swimming ||
             (!harvest.cell.interior && harvest.near_water && state.wetness >= 0.50f &&
                 (in_water || state.water_share > 0.0f));
-        if (water_contact) {
+        const bool lava_water = harvest.over_lava_water && out.lava_heat > 0.0f;
+        if (water_contact && !lava_water) {
             const float region_share_geo = harvest.cell.has_region_weather ? harvest.cell.region_snow_share
                 : harvest.cell.has_climate_weather                           ? harvest.cell.climate_snow_share
                                                                               : 0.0f;
@@ -113,9 +126,9 @@ namespace Longwinter::Mapper
                 : mapper.agua_base + region_share_geo * mapper.agua_amplitude_neve + SeaColdFloor(harvest.cell.world_y);
             out.water_temperature_limit = agua_floor;
             in.ambient_temp = std::min(in.ambient_temp, agua_floor);
-            if (harvest.activity.swimming) {
-                in.wind_raw = 0.0f;
-            }
+        }
+        if (harvest.activity.swimming) {
+            in.wind_raw = 0.0f;
         }
 
         // --- Roupa + perks de sobrevivencia (Fase 8, D136) ---
@@ -161,7 +174,7 @@ namespace Longwinter::Mapper
         env.exposed_snow = !harvest.cell.interior && harvest.cell.weather_snow;
         env.heat_received = SumHeatSources(in.heat_sources, thermal);
         env.ambient_temp = in.ambient_temp; // D157: the place after shelter and water
-        env.air_temp = out.cell.air_temp;
+        env.air_temp = out.cell.air_temp + out.lava_heat;
         env.is_interior = harvest.cell.interior;
         env.wind_speed = (harvest.cell.interior || under_shelter) ? 0.0f : harvest.cell.weather_wind_speed;
         env.sunny_day = out.cell.sunny_day && !under_shelter;
@@ -215,10 +228,16 @@ namespace Longwinter::Mapper
         // only with a hot drink running). Nothing at the Basic level, where
         // heat has no influence, unless [Comida] bNoBasico. ABOVE the shelter
         // offset, which reads every heat term ---
-        if (HotCounts(in.difficulty, mapper)) {
+        auto external_fires = BuildHeatSources(harvest.external_fires, mapper);
+        if ((harvest.hot_food_active || harvest.hot_drink_active || harvest.alcohol_active) && HotCounts(in.difficulty, mapper)) {
             const float food = harvest.hot_food_active ? perk(mapper.comida_calor) : 0.0f;
-            const float drink = harvest.hot_drink_active ? perk(mapper.bebida_calor) + perk(harvest.perk.warm_sip) : 0.0f;
-            const HotTaken taken = CapHotHeat(food, drink, in, out.sheltered, thermal);
+            float drink = harvest.alcohol_active ? kAlcoholWarmth : 0.0f;
+            if (harvest.hot_drink_active) {
+                drink = perk(mapper.bebida_calor) + perk(harvest.perk.warm_sip);
+            }
+            ThermalInput probe = in;
+            probe.external_fire_sources = external_fires;
+            const HotTaken taken = CapHotHeat(food, drink, std::move(probe), out.sheltered, thermal);
             in.hot_food_bonus = taken.food;
             in.hot_drink_bonus = taken.drink;
         }
@@ -285,7 +304,7 @@ namespace Longwinter::Mapper
             in.external_cold_ambient_gain = std::max(0.0f, cover.ambient_temp - place.ambient_temp);
             in.external_cold_wind_gain = std::max(0.0f, cover.wind_raw - place.wind_raw);
         }
-        in.external_fire_sources = BuildHeatSources(harvest.external_fires, mapper);
+        in.external_fire_sources = std::move(external_fires);
         const float fire_heat = EnvironmentalFireHeat(in, thermal);
         const auto read_air = [fire_heat, &thermal](float air) {
             return air + FireWarmth(fire_heat, air, thermal);

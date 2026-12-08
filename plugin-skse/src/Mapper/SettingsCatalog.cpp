@@ -1,7 +1,6 @@
 #include "Mapper/SettingsCatalog.h"
 #include "Apply/Visual.h"
 #include "Mapper/KeyNames.h"
-#include "Mapper/Food.h"
 
 #include <array>
 #include <cctype>
@@ -347,6 +346,7 @@ namespace Longwinter::Mapper
             F(kWeather, "Celula", "fExteriorAmeno", "Mild exterior", "10", -50.0f, 50.0f, 1.0f, 0),
             F(kWeather, "Celula", "fCalorRegiaoVulcanica", "Volcanic region warmth", "34", 0.0f, 100.0f, 1.0f, 0),
             F(kWeather, "Celula", "fCalorTermas", "Hot spring air warmth", "30", 0.0f, 100.0f, 1.0f, 0),
+            F(kWeather, "Celula", "fEscalaCalorRegional", "Regional heat multiplier", "1", 0.0f, 2.0f, 0.05f, 0),
             F(kWeather, "Celula", "fAguaVulcanica", "Volcanic water temperature", "35", 0.0f, 80.0f, 1.0f, 0),
             F(kWeather, "Celula", "fExteriorAmplitudeNeve", "Cold per snow share", "59.74", 0.0f, 120.0f, 0.5f, 2),
             F(kWeather, "Celula", "fTempoNeve", "Snowy weather", "-43", -100.0f, 20.0f, 1.0f, 0),
@@ -425,6 +425,7 @@ namespace Longwinter::Mapper
             F(kActivity, "Atividade", "fCombate", "Fighting warmth", "8", -20.0f, 40.0f, 1.0f, 0),
             F(kActivity, "Atividade", "fNadar", "Swimming warmth", "2", -20.0f, 40.0f, 1.0f, 0),
             F(kActivity, "Calor", "fGrande", "Large fire", "60", 0.0f, 150.0f, 1.0f, 0),
+            F(kActivity, "Calor", "fLava", "Nearby lava warmth", "54", 0.0f, 150.0f, 1.0f, 0),
             F(kActivity, "Calor", "fMedio", "Medium fire", "40", 0.0f, 150.0f, 1.0f, 0),
             F(kActivity, "Calor", "fPequeno", "Small fire", "25", 0.0f, 150.0f, 1.0f, 0),
             F(kActivity, "Calor", "fOutro", "Other heat source", "15", 0.0f, 150.0f, 1.0f, 0),
@@ -528,7 +529,7 @@ namespace Longwinter::Mapper
             F(kMagic, "Magia", "fResistFrioTeto", "Resist Frost: highest percent counted", "85", 0.0f, 100.0f, 5.0f, 0),
             // Fase 15 (D280-D284): hot food and drink.
             B(kMagic, "Comida", "bLigado", "Hot food and drink warm you", "1"),
-            B(kMagic, "Comida", "bNoBasico", "Hot food also at the Basic level", "0"),
+            B(kMagic, "Comida", "bNoBasico", "Hot food and drink at the Basic level", "0"),
             F(kMagic, "Comida", "fComidaCalor", "Hot food: warmth", "10", 0.0f, 50.0f, 1.0f, 0),
             F(kMagic, "Comida", "fComidaHoras", "Hot food: game hours", "2", 0.0f, 24.0f, 0.25f, 2),
             F(kMagic, "Comida", "fComidaTetoHoras", "Hot food: most hours after eating again", "2", 0.0f, 48.0f, 0.25f, 2),
@@ -537,6 +538,7 @@ namespace Longwinter::Mapper
             F(kMagic, "Comida", "fBebidaTetoHoras", "Hot drink: most hours after drinking again", "1", 0.0f, 48.0f, 0.25f, 2),
             T(kMagic, "Comida", "sComidas", "Hot foods (Plugin|FormID list)", "Skyrim.esm|0EBA01, Skyrim.esm|0F4314, Skyrim.esm|0F4315, Skyrim.esm|0F431B, Skyrim.esm|0F431C, Skyrim.esm|0F431D, Skyrim.esm|0F431E, Skyrim.esm|0F4320, Skyrim.esm|0EBA02, HearthFires.esm|00353D, HearthFires.esm|00353E, Dragonborn.esm|03CD5B"),
             T(kMagic, "Comida", "sBebidas", "Hot drinks (Plugin|FormID list)", "Longwinter_Core.esp|000929"),
+            T(kMagic, "Comida", "sBebidasAlcoolicas", "Additional alcoholic drinks (Plugin|FormID list)", ""),
 
             // Consequences.
             F(kConsequences, "Consequencias", "fDanoCongelando", "Damage while Freezing", "0.002", 0.0f, 0.05f, 0.001f, 3),
@@ -722,7 +724,7 @@ namespace Longwinter::Mapper
             T(kMessages, "Inicio", "sAvisoDano", "Warning: the cold wounds", "The cold is wounding you. Get to a fire or under a roof, or it will bring you down."),
             T(kMessages, "Inicio", "sAvisoMolhado", "Hint: wet", "You are wet. Wet clothes lose much of their warmth, and in the cold they freeze. Dry off by a fire or under a roof. An outer layer that keeps out the wind keeps out the rain too."),
             T(kMessages, "Inicio", "sAvisoAbrigo", "Hint: out of the weather", "You are out of the weather. Under a roof the wind, the rain and the snow cannot reach you, and your clothes start to dry. A tent of your own does the same wherever you camp."),
-            T(kMessages, "Inicio", "sAvisoFogueira", "Hint: campfire", "Your campfire is lit. Stand close to warm up and dry off. It burns for some hours and then goes out. Put a cooking pot over it to cook."),
+            T(kMessages, "Inicio", "sAvisoFogueira", "Hint: campfire", "Your campfire is lit. Stand close to warm up and dry off. It burns for some hours and then goes out. Put a cooking pot over it to cook hot food and drinks that ease the cold for a while."),
             T(kMessages, "Inicio", "sAvisoTenda", "Hint: camp", "Your camp is up. Time spent in it leaves you with Camp Comfort, and while it lasts you warm up faster. A fire and stations beside the tent add to it. Use Pack Up Camp, or activate the tent, to take it down."),
             T(kMessages, "Inicio", "sAvisoDesmaio", "Hint: faint", "You fainted. When the cold or the heat is too much, your body gives out, and you wake hours later, weak, where you fell or wherever someone carried you. Mind your warmth before it comes to that."),
             T(kMessages, "Inicio", "sAvisoPericia", "Hint: skill perk", "You can choose a Longwinter perk. Cast Survival Skill or Camping Skill, in your Powers, to open its tree."),
@@ -744,7 +746,7 @@ namespace Longwinter::Mapper
             // Perks (CSF).
             F(kPerks, "CSF", "fPerkTenacidade", "Tenacity perk", "6.0", 0.0f, 20.0f, 0.5f, 1),
             F(kPerks, "CSF", "fPerkVedacaoSurv", "Sealing perk", "0.08", 0.0f, 0.3f, 0.01f, 2),
-            F(kPerks, "CSF", "fPerkGoleAquecido", "Warm sip", "8.0", 0.0f, 20.0f, 0.5f, 1),
+            F(kPerks, "CSF", "fPerkGoleAquecido", "Warm Sip: extra warmth from hot drinks", "8.0", 0.0f, 20.0f, 0.5f, 1),
             F(kPerks, "CSF", "fPerkFogueira", "Hearth perk", "4.0", 0.0f, 12.0f, 0.5f, 1),
             F(kPerks, "CSF", "fPerkDescanso", "Rest perk", "0.06", 0.0f, 0.2f, 0.01f, 2),
             F(kPerks, "CSF", "fPerkAbrigo", "Conjured shelter", "12.0", 0.0f, 24.0f, 1.0f, 1),
@@ -792,12 +794,6 @@ namespace Longwinter::Mapper
     std::span<const std::string_view> SettingsPages()
     {
         return kPages;
-    }
-
-    bool SettingAvailable(const SettingEntry& entry)
-    {
-        return kWarmMealsInRelease || (entry.section != "Comida" &&
-            !(entry.section == "CSF" && entry.key == "fPerkGoleAquecido"));
     }
 
     std::span<const SettingEntry> SettingsCatalog()
@@ -862,7 +858,7 @@ namespace Longwinter::Mapper
     {
         std::vector<std::int32_t> out;
         for (std::size_t i = 0; i < kEntries.size(); ++i) {
-            if (SettingAvailable(kEntries[i]) && SameName(kEntries[i].page, page)) {
+            if (SameName(kEntries[i].page, page)) {
                 out.push_back(static_cast<std::int32_t>(i));
             }
         }

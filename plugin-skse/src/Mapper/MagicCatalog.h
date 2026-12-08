@@ -75,6 +75,7 @@ namespace Longwinter::Mapper
     // The lasting lines, from the catalog entries of the effects active on the
     // actor. The highest tier of each line counts; instant lines are ignored,
     // and so is a null entry.
+    void AddActiveMagic(ActiveMagic& active, const MagicCatalogEntry& entry);
     ActiveMagic ActiveMagicOf(std::span<const MagicCatalogEntry* const> active);
 
     // D292 (Fase 16): what the magic menu shows in MAG and TIME, written on

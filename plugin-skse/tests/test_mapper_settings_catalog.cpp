@@ -106,10 +106,6 @@ LW_TEST(Mapper_SettingsCatalog_EveryEntryMatchesTheTemplate)
     for (const auto& entry : SettingsCatalog()) {
         const auto name = Lower(entry.section) + "." + Lower(entry.key);
         LW_CHECK(seen.insert(name).second); // no key twice, in any page
-        if (!SettingAvailable(entry)) {
-            LW_CHECK(!keys.contains(name));
-            continue;
-        }
         const auto found = keys.find(name);
         if (found == keys.end()) {
             std::cerr << "  " << name << " is not in the shipped ini\n";

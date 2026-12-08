@@ -16,6 +16,8 @@
 #include "Mapper/Food.h"
 #include "Mapper/Ini.h"
 
+#include <cstdio>
+#include <limits>
 #include <string>
 
 namespace
@@ -59,6 +61,40 @@ namespace
         in.difficulty = level;
         return in;
     }
+}
+
+LW_TEST(Fase15_WarmInsideDisplayFollowsTheGameClock)
+{
+    LW_CHECK_NEAR(M::WarmInsideDisplaySeconds(2.0f, 20.0f), 360.0f, 1.0e-4f);
+    LW_CHECK_NEAR(M::WarmInsideDisplaySeconds(0.5f, 10.0f), 180.0f, 1.0e-4f);
+    LW_CHECK_NEAR(M::WarmInsideDisplaySeconds(0.5f, 0.0f), 90.0f, 1.0e-4f);
+    LW_CHECK_EQ(M::WarmInsideDisplaySeconds(0.0f, 20.0f), 0.0f);
+    LW_CHECK_EQ(M::WarmInsideText(1.0f, 0.0f, std::nullopt, true), "Hot food.");
+}
+
+LW_TEST(Fase15_AlcoholUsesItsOwnWeakerWarmth)
+{
+    const auto catalog = M::ParseHotList(M::kVanillaAlcohol);
+    LW_CHECK_EQ(catalog.rejected, 0);
+    LW_CHECK_EQ(catalog.forms.size(), static_cast<std::size_t>(30));
+    bool honningbrew = false;
+    for (const auto& ref : catalog.forms) {
+        honningbrew = honningbrew || (ref.plugin == "Skyrim.esm" && ref.local_id == 0x0508CA);
+        LW_CHECK(!(ref.plugin == "Skyrim.esm" && ref.local_id == 0x064B2E));
+    }
+    LW_CHECK(honningbrew);
+
+    M::MapperParams mapper;
+    mapper.nivel = 2;
+    auto harvest = Cold();
+    harvest.alcohol_active = true;
+    harvest.perk.warm_sip = 8.0f;
+    LW_CHECK_NEAR(Run(harvest, mapper, {}).input.hot_drink_bonus, 2.0f, 1.0e-4f);
+    harvest.hot_drink_active = true;
+    LW_CHECK_NEAR(Run(harvest, mapper, {}).input.hot_drink_bonus, 13.0f, 1.0e-4f);
+    LW_CHECK_EQ(M::RenewHotUntil(10.4f, 10.0f, M::kAlcoholHours, M::kAlcoholHours), 10.5f);
+    LW_CHECK(M::WarmInsideText(0.0f, 0.0f, 2.0f, true, 0.5f).find("Alcohol warmth") != std::string::npos);
+    LW_CHECK_EQ(M::WarmInsideText(0.0f, 1.0f, 13.0f, true, 0.5f).find("Alcohol warmth"), std::string::npos);
 }
 
 LW_TEST(Fase15_List_DefaultsRead)
@@ -223,12 +259,13 @@ LW_TEST(Fase15_WarmSip_WithAndWithoutThePerk)
 LW_TEST(Fase15_WarmInsideText)
 {
     LW_CHECK(M::WarmInsideText(0.0f, 0.0f, 10.0f, true).empty());
-    LW_CHECK_EQ(M::WarmInsideText(1.5f, 0.0f, 10.0f, true), std::string("Hot food: 1.5 h left. Warming you from the inside by 10."));
+    LW_CHECK_EQ(M::WarmInsideText(1.5f, 0.0f, 10.0f, true), std::string("Hot food. Warming you from the inside by 10."));
     LW_CHECK_EQ(M::WarmInsideText(0.0f, 0.5f, 0.0f, true),
-        std::string("Hot drink: 30 min left. It only eases the cold, and you are not cold now."));
+        std::string("Hot drink. It only eases the cold, and you are not cold now."));
     LW_CHECK_EQ(M::WarmInsideText(2.0f, 1.0f, 13.0f, false),
-        std::string("Hot food: 2.0 h left. Hot drink: 1.0 h left. It does nothing at this difficulty."));
-    LW_CHECK_EQ(M::HotHoursText(0.001f), std::string("1 min"));
+        std::string("Hot food and hot drink. It does nothing at this difficulty."));
+    LW_CHECK_EQ(M::WarmInsideText(2.0f, 0.0f, 12.0f, true, 0.5f),
+        std::string("Hot food and alcohol warmth. Warming you from the inside by 12."));
 }
 
 // D283: the seventh line of the reading, only while one runs.
@@ -277,4 +314,53 @@ LW_TEST(Fase15_Ini_Keys)
     const auto refused = M::ApplyIni(bad, kept, thermal, consequences, debug, visual);
     LW_CHECK_EQ(refused.rejected, 1);
     LW_CHECK_EQ(kept.comida_lista, M::MapperParams{}.comida_lista);
+}
+LW_TEST(Fase15_Upgrade_ReleasedSaveStartsWithEmptyClocks)
+{
+    const M::MapperParams mapper;
+    const E::ThermalParams thermal;
+    auto harvest = Cold();
+    const float now = 11753.5f;
+    const float legacy_food_clock = 0.0f;
+    const float legacy_drink_clock = 0.0f;
+    const float food_left = M::HotHoursLeft(legacy_food_clock, now);
+    const float drink_left = M::HotHoursLeft(legacy_drink_clock, now);
+    harvest.hot_food_active = food_left > 0.0f;
+    harvest.hot_drink_active = drink_left > 0.0f;
+    const auto loaded = Run(harvest, mapper, thermal);
+    LW_CHECK_NEAR(loaded.input.hot_food_bonus, 0.0f, 1e-6f);
+    LW_CHECK_NEAR(loaded.input.hot_drink_bonus, 0.0f, 1e-6f);
+    LW_CHECK(M::WarmInsideText(food_left, drink_left, 0.0f, true).empty());
+    LW_CHECK_NEAR(M::HotHoursLeft(legacy_food_clock, -1.0f), 0.0f, 1e-6f);
+    LW_CHECK_NEAR(M::HotHoursLeft(now + 2.0f, std::numeric_limits<float>::quiet_NaN()), 0.0f, 1e-6f);
+    const float renewed = M::RenewHotUntil(legacy_food_clock, now, mapper.comida_horas, mapper.comida_teto_horas);
+    harvest.hot_food_active = M::HotHoursLeft(renewed, now) > 0.0f;
+    const auto ate = Run(harvest, mapper, thermal);
+    const float saved_left = M::HotHoursLeft(renewed, now + 0.5f);
+    LW_CHECK_NEAR(ate.input.hot_food_bonus, 10.0f, 1e-6f);
+    LW_CHECK_NEAR(saved_left, 1.5f, 1e-6f);
+    LW_CHECK_NEAR(M::HotHoursLeft(renewed, now + 2.0f), 0.0f, 1e-6f);
+    std::printf("Fase15 legacy: food/drink before=%.1f/%.1f, first meal=+%.1f, reload remaining=%.1f hours\n",
+        food_left, drink_left, ate.input.hot_food_bonus, saved_left);
+}
+
+LW_TEST(Fase15_Food_RecognizesAnOptionalFireBeforeApplyingWarmth)
+{
+    const M::MapperParams mapper;
+    const E::ThermalParams thermal;
+    auto harvest = Hot();
+    harvest.external_fires = harvest.heat;
+    harvest.heat.clear();
+    const auto before = Run(harvest, mapper, thermal);
+    harvest.hot_food_active = true;
+    harvest.hot_drink_active = true;
+    harvest.perk.warm_sip = mapper.perk_survival_warm_sip;
+    const auto after = Run(harvest, mapper, thermal);
+    const float environment = E::EffectiveEnvironment(before.input, thermal);
+    LW_CHECK(environment > 0.0f);
+    LW_CHECK_NEAR(after.input.hot_food_bonus, 0.0f, 1e-6f);
+    LW_CHECK_NEAR(after.input.hot_drink_bonus, 0.0f, 1e-6f);
+    LW_CHECK_NEAR(E::EffectiveEnvironment(after.input, thermal), environment, 1e-6f);
+    std::printf("Fase15 optional fire: effective=%.1f, food=%.1f, drink=%.1f\n", environment,
+        after.input.hot_food_bonus, after.input.hot_drink_bonus);
 }

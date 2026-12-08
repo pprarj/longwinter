@@ -22,4 +22,6 @@ namespace Longwinter::Runtime::CampPersistence
     std::optional<BedLink> FindMarker(std::uint32_t marker);
     std::optional<KitOrigin> TakeKit(std::uint32_t placed);
     void Forget(std::uint32_t placed);
+    void SetBedRestMarker(std::uint32_t marker);
+    std::uint32_t BedRestMarker();
 }

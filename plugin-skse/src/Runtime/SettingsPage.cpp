@@ -283,11 +283,11 @@ namespace Longwinter::Runtime::SettingsPage
             if (!intro.empty()) {
                 ImGuiMCP::TextWrapped("%s", intro.c_str());
             }
-            ImGuiMCP::TextWrapped("%s", "Changes are saved to Longwinter.ini at once and apply on the next update.");
+            ImGuiMCP::TextWrapped("%s", "Changes are saved to Longwinter.user.ini and apply on the next update.");
             ImGuiMCP::Separator();
             const auto catalog = Mapper::SettingsCatalog();
             for (std::size_t i = 0; i < catalog.size(); ++i) {
-                if (catalog[i].page == pages[page_index] && Mapper::SettingAvailable(catalog[i])) {
+                if (catalog[i].page == pages[page_index]) {
                     DrawEntry(i, catalog[i]);
                 }
             }
@@ -334,7 +334,8 @@ namespace Longwinter::Runtime::SettingsPage
                 } else {
                     ImGuiMCP::Text("%s", "Worn (warmth, wind blocked):");
                     for (const auto& piece : snapshot.pieces) {
-                        const std::string line = Apply::PieceLine(piece.name, piece.insulation, piece.sealing, snapshot.params);
+                        const std::string line = Apply::PieceLine(
+                            piece.name, piece.insulation, piece.sealing, snapshot.params, piece.outer_cloak);
                         ImGuiMCP::BulletText("%s", line.c_str());
                     }
                 }
@@ -376,7 +377,7 @@ namespace Longwinter::Runtime::SettingsPage
     {
         if (!SKSEMenuFramework::IsInstalled()) {
             spdlog::info("SettingsPage: SKSE Menu Framework not installed - settings stay in the MCM and "
-                         "Longwinter.ini.");
+                         "Longwinter.user.ini.");
             return;
         }
         const auto pages = Mapper::SettingsPages();

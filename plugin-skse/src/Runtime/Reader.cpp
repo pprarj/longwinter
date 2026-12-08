@@ -2,17 +2,19 @@
 
 #include "Mapper/CampPluginIds.inc"
 #include "Mapper/CampPlan.h"
+#include "Mapper/Clothing.h"
 #include "Mapper/HeatSeed.h"
 #include "Mapper/Weather.h"
 #include "Mapper/WornArmor.h"
 #include "Runtime/Camp.h"
+#include "Runtime/Config.h"
 #include "Runtime/Magic.h"
+#include "Runtime/NaturalHeat.h"
 
 #include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <string_view>
-#include <unordered_set>
 
 namespace Longwinter::Runtime
 {
@@ -72,7 +74,7 @@ namespace Longwinter::Runtime
         // of its own in the cell) at the worldspace's own height - a river,
         // a marsh or a lake carries its own water or height. A point with no
         // land height read (a cell not loaded) does not count either way.
-        void SampleColdSea(const RE::NiPoint3& at, Mapper::CellSnapshot& out)
+        void SampleColdSea(const RE::NiPoint3& at, Mapper::CellSnapshot& out, const Mapper::NaturalHeatCatalog& natural_heat)
         {
             auto* tes = RE::TES::GetSingleton();
             if (!tes || !std::isfinite(at.x) || !std::isfinite(at.y)) {
@@ -108,6 +110,9 @@ namespace Longwinter::Runtime
                 }
                 const auto* own = cell->extraList.GetByType<RE::ExtraCellWaterType>();
                 if (own && own->water && own->water != world->worldWater) {
+                    return;
+                }
+                if (world->worldWater && natural_heat.IsLavaWater(world->worldWater->GetFormID())) {
                     return;
                 }
                 ++sea;
@@ -174,25 +179,27 @@ namespace Longwinter::Runtime
             return ids;
         }
 
-        // Fracao de neve de uma lista de tempos, ponderada pela chance.
-        // Devolve false se a lista esta vazia ou sem chance nenhuma. A lista
-        // entra por referencia NAO-const: o iterador const do BSSimpleList
-        // da v6.7.1 nao compila (BSSimpleList.h:301, C2440).
-        bool SnowShare(RE::BSSimpleList<RE::WeatherType*>& list, float& total_chance, float& snow_chance)
+        // Only region lists use live global weights. Climate fallback keeps
+        // its fixed chances. BSSimpleList's const iterator in this CommonLib
+        // revision does not compile for WeatherType pointers.
+        void SnowShare(RE::BSSimpleList<RE::WeatherType*>& list, float& total_chance, float& snow_chance,
+            RegionWeatherCacheEntry* region = nullptr, RE::FormID region_id = 0)
         {
-            bool any = false;
             for (RE::WeatherType* entry : list) {
                 if (!entry || !entry->weather) {
                     continue;
                 }
-                const float chance = static_cast<float>(entry->chance);
+                const float* global = region && entry->global ? &entry->global->value : nullptr;
+                const float chance = Mapper::RegionWeatherWeight(entry->chance,
+                    global ? std::optional{ *global } : std::nullopt);
+                if (global) {
+                    region->globals.push_back({ region_id, global, chance });
+                }
                 total_chance += chance;
                 if (entry->weather->data.flags.any(RE::TESWeather::WeatherDataFlag::kSnow)) {
                     snow_chance += chance;
                 }
-                any = true;
             }
-            return any;
         }
 
         Mapper::ClothingPiece PieceOf(const RE::TESObjectARMO* armor)
@@ -201,6 +208,15 @@ namespace Longwinter::Runtime
             Mapper::ClothingPiece piece;
             piece.keyword_editor_ids = KeywordIds(static_cast<const RE::BGSKeywordForm*>(armor));
             piece.slot_mask = static_cast<std::uint32_t>(biped->GetSlotMask().underlying());
+            if ((piece.slot_mask & Mapper::Slot::kCloakSlot) != 0 && Mapper::IsCloakAccessory(piece.slot_mask)) {
+                const auto view = [](const char* value) -> std::string_view { return value ? value : ""; };
+                const auto* models = static_cast<const RE::TESBipedModelForm*>(armor)->worldModels;
+                piece.outer_cloak = Mapper::IsOuterCloak(piece, view(armor->GetFormEditorID()),
+                    view(models[RE::TESBipedModelForm::Sexes::kMale].GetModel()),
+                    view(models[RE::TESBipedModelForm::Sexes::kFemale].GetModel()));
+            } else {
+                piece.outer_cloak = Mapper::IsOuterCloak(piece);
+            }
             if (const char* name = armor->GetName(); name && *name) {
                 piece.name = name; // Fase 13 (D255): the Status page lists it
             }
@@ -348,10 +364,16 @@ namespace Longwinter::Runtime
     Reader::Share Reader::RegionSnowShare(RE::TESObjectCELL* cell)
     {
         const RE::FormID key = cell->GetFormID();
-        if (const auto it = _region_share_cache.find(key); it != _region_share_cache.end()) {
-            return it->second;
+        const auto cached = _region_share_cache.find(key);
+        std::optional<std::uint32_t> changed_region;
+        if (cached != _region_share_cache.end()) {
+            changed_region = cached->second.ChangedRegion();
+            if (!changed_region) {
+                return cached->second.share;
+            }
         }
 
+        RegionWeatherCacheEntry next;
         // D042: cada lista de tempo com o seu cabecalho RDAT; quem decide
         // entre prioridade e soma e o Mapper, que roda no banco.
         std::vector<Mapper::RegionWeatherList> lists;
@@ -374,13 +396,20 @@ namespace Longwinter::Runtime
                     Mapper::RegionWeatherList list;
                     list.override_flag = data->dataHeader.flags.any(RE::TESRegionData::DataHeader::Flag::kOverride);
                     list.priority = data->dataHeader.priority;
-                    SnowShare(weather->weatherTypes, list.total_chance, list.snow_chance);
+                    SnowShare(weather->weatherTypes, list.total_chance, list.snow_chance, &next, region->GetFormID());
                     lists.push_back(list);
                 }
             }
         }
         const Share share = Mapper::CombineRegionWeather(lists);
-        _region_share_cache[key] = share;
+        if (changed_region && Config::Get().Debug().dump_tick) {
+            const auto* calendar = RE::Calendar::GetSingleton();
+            const int month = calendar ? static_cast<int>(calendar->GetMonth()) : -1;
+            spdlog::info("REGION_WEATHER cell={:08X} region={:08X} month={} snow={:.6f}->{:.6f} has={}->{}",
+                key, *changed_region, month, cached->second.share.snow, share.snow, cached->second.share.has, share.has);
+        }
+        next.share = share;
+        _region_share_cache.insert_or_assign(key, std::move(next));
         return share;
     }
 
@@ -391,6 +420,7 @@ namespace Longwinter::Runtime
         if (!handler) {
             return;
         }
+        ReadNaturalHeatCatalog(*handler, _natural_heat);
         constexpr std::string_view master = "Skyrim.esm";
         _volcanic_regions = {handler->LookupForm<RE::TESRegion>(0x0C5854, master),
             handler->LookupForm<RE::TESRegion>(0x1046C7, master)};
@@ -514,10 +544,11 @@ namespace Longwinter::Runtime
                 }
             }
             SampleGroundSnow(actor->GetPosition(), out);
-            SampleColdSea(actor->GetPosition(), out);
+            SampleColdSea(actor->GetPosition(), out, _natural_heat);
         }
 
-        if (RE::Sky* sky = RE::Sky::GetSingleton()) {
+        RE::Sky* sky = RE::Sky::GetSingleton();
+        if (sky) {
             if (sky->currentClimate) {
                 float total = 0.0f;
                 float snow = 0.0f;
@@ -545,6 +576,21 @@ namespace Longwinter::Runtime
             }
         }
 
+        if (!out.interior && _natural_heat.HasProfiles()) {
+            std::vector<std::uint32_t> region_ids;
+            auto* regions = _natural_heat.HasRegionProfiles() ? cell->GetRegionList(false) : nullptr;
+            if (regions) {
+                for (const auto* region : *regions) {
+                    if (region) {
+                        region_ids.push_back(region->GetFormID());
+                    }
+                }
+            }
+            const auto* world = cell->GetRuntimeData().worldSpace;
+            const auto* climate = sky ? sky->currentClimate : nullptr;
+            out.regional_warmth = _natural_heat.Profile(region_ids, world ? world->GetFormID() : 0,
+                climate ? climate->GetFormID() : 0);
+        }
         if (RE::Calendar* calendar = RE::Calendar::GetSingleton()) {
             const float hour = calendar->GetHour();
             out.game_hour = std::isfinite(hour) ? std::fmod(std::fmax(hour, 0.0f), 24.0f) : 12.0f;
@@ -558,45 +604,27 @@ namespace Longwinter::Runtime
         }
     }
 
-    void Reader::ReadClothing(RE::Actor* actor, std::vector<Mapper::ClothingPiece>& out)
-    {
-        // Uma peca que cobre varios slots volta uma vez por slot; guarda so
-        // a primeira aparicao.
-        std::unordered_set<const RE::TESObjectARMO*> seen;
-        for (std::uint32_t bit = 0; bit < 32; ++bit) {
-            const auto slot = static_cast<RE::BGSBipedObjectForm::BipedObjectSlot>(1u << bit);
-            const RE::TESObjectARMO* armor = actor->GetWornArmor(slot);
-            if (!armor || !seen.insert(armor).second) {
-                continue;
-            }
-
-            out.push_back(PieceOf(armor));
-        }
-    }
-
-    void Reader::ReadClothingOnce(RE::Actor* actor, std::vector<Mapper::ClothingPiece>& out)
+    void Reader::ReadClothing(RE::Actor* actor, std::vector<Mapper::ClothingPiece>& out, bool no_init)
     {
         // a_noInit = true: without it the read initialises the inventory of an
         // actor that has none yet - a write into the save, caused by a read.
         // Uninitialised, the map holds only the base container, nothing worn.
-        const auto inventory = actor->GetInventory([](RE::TESBoundObject& object) { return object.IsArmor(); }, true);
-        std::vector<const RE::TESObjectARMO*> armors;
+        const auto inventory = actor->GetInventory([](RE::TESBoundObject& object) { return object.IsArmor(); }, no_init);
+        std::vector<Mapper::ClothingPiece> worn;
         std::vector<Mapper::InventoryArmor> listed;
-        armors.reserve(inventory.size());
-        listed.reserve(inventory.size());
         // The map's order is the order the per-slot lookup walks.
         for (const auto& [item, data] : inventory) {
             const auto& [count, entry] = data;
             const auto* armor = item ? item->As<RE::TESObjectARMO>() : nullptr;
-            if (!armor) {
+            if (!armor || count <= 0 || !entry || !entry->IsWorn()) {
                 continue;
             }
-            const auto* biped = static_cast<const RE::BGSBipedObjectForm*>(armor);
-            armors.push_back(armor);
-            listed.push_back({ static_cast<std::uint32_t>(biped->GetSlotMask().underlying()), count > 0 && entry && entry->IsWorn() });
+            auto piece = PieceOf(armor);
+            listed.push_back({ piece.slot_mask, true, piece.outer_cloak });
+            worn.push_back(std::move(piece));
         }
         for (const std::size_t index : Mapper::WornOnePass(listed)) {
-            out.push_back(PieceOf(armors[index]));
+            out.push_back(std::move(worn[index]));
         }
     }
 
@@ -724,7 +752,8 @@ namespace Longwinter::Runtime
         std::vector<Mapper::NearbyHeat>& external_fires,
         std::vector<Mapper::NearbyShelter>& shelters, std::vector<Mapper::PlacedPiece>& camp_pieces,
         std::vector<Mapper::ConjuredPiece>& conjured, float& campfire_distance,
-        std::optional<Mapper::GreaterCanvasHeat>& greater_canvas, bool& lesser_canvas)
+        std::optional<Mapper::GreaterCanvasHeat>& greater_canvas, bool& lesser_canvas,
+        std::optional<Mapper::LavaSource>& lava)
     {
         // Uma varredura so para calor, abrigo e acampamento (Fases 3a e 3b): a
         // peca montada e achada pelo base form, que e do Longwinter_Core.esp -
@@ -736,13 +765,17 @@ namespace Longwinter::Runtime
         // Fase 5: the conjured tents, by their own bases (D099). They also
         // shelter, through `tents`; this list is only for the rest (D101).
         const auto& conjured_bases = Camp::ConjuredBases();
-        if (!tes || (_seed.empty() && placed.empty() && _external_fires.empty())) {
+        if (!tes) {
             return;
         }
         // O raio do descanso e o do acampamento; o do calor e o de busca. Uma
         // varredura so, no maior dos dois, e cada lista filtra pelo seu - com
         // os dois em 15 m (o padrao), o calor e o abrigo leem o mesmo de antes.
         const float heat_radius = params.raio_busca_metros * Mapper::kUnitsPerMeter;
+        const bool lava_on = params.calor_lava > 0.0f;
+        if (_seed.empty() && placed.empty() && _external_fires.empty() && !(lava_on && _natural_heat.HasLavaObjects())) {
+            return;
+        }
         const auto greater_field = Mapper::ConjuredBarrierOf(Mapper::ShelterGrade::Especial);
         const float field_search = std::hypot(greater_field.Radius(), greater_field.Height())
             + std::abs(Mapper::OwnTentArtCenterUnits({ Mapper::ShelterGrade::Especial, Mapper::ShelterMaterial::Encerada,
@@ -816,6 +849,11 @@ namespace Longwinter::Runtime
                 campfire_distance = distance;
             }
             if (distance > heat_radius) {
+                return RE::BSContainer::ForEachResult::kContinue;
+            }
+            if (lava_on && _natural_heat.IsLavaObject(id) && ref->Is3DLoaded() &&
+                !ref->IsDeleted() && !ref->IsMarkedForDeletion()) {
+                Mapper::ConsiderLava(lava, id, distance, heat_radius);
                 return RE::BSContainer::ForEachResult::kContinue;
             }
             if (const auto found = _external_fires.find(id); found != _external_fires.end()) {
@@ -974,9 +1012,7 @@ namespace Longwinter::Runtime
         return race ? KeywordIds(static_cast<const RE::BGSKeywordForm*>(race)) : std::vector<std::string>{};
     }
 
-    // One body for both harvests, so the player and every other actor are
-    // read the same way in everything but the clothing.
-    template <bool kOnePassClothing>
+    template <bool kNoInventoryInit>
     Mapper::Harvest Reader::HarvestWith(RE::Actor* actor, const Mapper::MapperParams& params)
     {
         Mapper::Harvest harvest;
@@ -984,17 +1020,17 @@ namespace Longwinter::Runtime
         if (!harvest.cell.interior) {
             CountFloatingIce(actor, params, harvest.cell);
         }
-        if constexpr (kOnePassClothing) {
-            ReadClothingOnce(actor, harvest.clothing);
-        } else {
-            ReadClothing(actor, harvest.clothing);
+        ReadClothing(actor, harvest.clothing, kNoInventoryInit);
+        if (params.calor_lava > 0.0f) {
+            harvest.over_lava_water = SampleLavaWater(actor, _natural_heat,
+                params.raio_busca_metros * Mapper::kUnitsPerMeter, harvest.lava);
         }
         ReadHeat(actor, params, harvest.heat, harvest.external_fires, harvest.shelters, harvest.camp_pieces, harvest.conjured,
-            harvest.campfire_distance_units, harvest.greater_canvas, harvest.lesser_canvas);
+            harvest.campfire_distance_units, harvest.greater_canvas, harvest.lesser_canvas, harvest.lava);
         if (!_external_cold_tents.empty()) {
             harvest.external_cold_tent = ReadExternalColdTent(actor, !harvest.cell.interior);
         }
-        harvest.magic = Magic::ReadActive(actor);
+        harvest.magic = Magic::ReadActive(actor, harvest.native_magic_recast);
         // Fase 8 (D136(a)): perks - so se o modulo CSF estiver ligado.
         if (params.csf_ligado) {
             if (_perk_survival_tenacity && actor->HasPerk(_perk_survival_tenacity)) {

@@ -63,7 +63,7 @@ shows: the place as the body feels it, on Longwinter's scale. The gap between "o
 update, the body decides: below zero it is cold, otherwise hot. The place alone does not
 make the player feel cold: a warm body walking out into the snow is not cold yet.
 
-The thresholds and the gaps are settings (`[Marcadores]` in `SKSE/Plugins/Longwinter.ini`),
+The thresholds and the gaps are settings (`[Marcadores]` in `SKSE/Plugins/Longwinter.user.ini`),
 and `bMarcadores = 0` turns the three off. **The EditorIDs and local ids are fixed**: a
 release that changes one breaks every mod that reads it, so they will not change.
 

@@ -122,6 +122,18 @@ namespace Longwinter::Mapper
         }
     }
 
+    float RegionWeatherWeight(std::uint32_t fixed, std::optional<float> global)
+    {
+        if (!global) {
+            return static_cast<float>(fixed);
+        }
+        // Skyrim truncates the float toward zero before using its integer
+        // weight. Values outside the nonnegative 32-bit chance domain cannot
+        // contribute to a normalized share.
+        const float value = *global;
+        return value >= 0.0f && value < 4294967296.0f ? std::trunc(value) : 0.0f;
+    }
+
     RegionShare CombineRegionWeather(const std::vector<RegionWeatherList>& lists)
     {
         RegionShare out;
@@ -227,13 +239,20 @@ namespace Longwinter::Mapper
                 out.hot_spring_heat = Finite(params.calor_termas, 30.0f);
             }
         }
-        const float natural_heat = out.volcanic_region_heat + out.hot_spring_heat;
+        const float scale = std::clamp(Finite(params.escala_calor_regional, 1.0f), 0.0f, 2.0f);
+        const bool declared = cell.regional_warmth && scale > 0.0f;
+        if (declared) {
+            out.regional_heat = cell.regional_warmth->daylight * scale;
+        }
+        const float natural_heat = out.volcanic_region_heat + out.hot_spring_heat + out.regional_heat;
         const bool night = IsNight(cell.game_hour, params);
         // D160 (M5): a clear night is colder than a cloudy one. The same
         // branch that picks `tempo_agradavel` below: snow and rain beat the
         // pleasant flag, and count as cloud.
         const bool clear_sky = !cell.weather_snow && !cell.weather_rain && cell.weather_pleasant;
-        const float night_term = night ? (clear_sky ? params.noite_limpa : params.noite) : 0.0f;
+        const float night_term = night ? (declared ? -cell.regional_warmth->night_drop * scale :
+            clear_sky ? params.noite_limpa : params.noite) : 0.0f;
+        out.night_term = night_term;
         out.night = night;
         out.night_clear = night && clear_sky;
         out.air_temp = base + night_term + natural_heat;

@@ -87,6 +87,21 @@ namespace
     }
 }
 
+LW_TEST(Reading_ShowsAvailablePerkPointsIncludingZero)
+{
+    auto input = Base();
+    LW_CHECK_EQ(Lines(input).size(), A::kReadingLines);
+    input.survival_perk_points = 0;
+    input.camping_perk_points = 2;
+    const auto lines = Lines(input);
+    LW_CHECK_EQ(lines.size(), A::kReadingLines + 1);
+    LW_CHECK_EQ(lines.back(), "Available perk points — 0 Survival and 2 Camping.");
+    input.adjusted_perk_levels = std::array{ 25, 40, 40 };
+    const auto adjusted = Lines(input);
+    LW_CHECK_EQ(adjusted.size(), A::kReadingLines + 2);
+    LW_CHECK_EQ(adjusted.back(), "Your settings change the perk levels in both trees to 25, 40 and 40.");
+}
+
 // D251: the power is on by default now; the key is not set; the reading
 // shows in a box.
 LW_TEST(Fase13_Defaults_PowerOnNoKeyBox)

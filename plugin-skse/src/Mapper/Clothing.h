@@ -33,6 +33,10 @@ namespace Longwinter::Mapper
     void SetMaterialOverride(std::string_view material_name, const MaterialValues& values);
     void ClearMaterialOverrides();
 
+    bool IsCloakAccessory(std::uint32_t slots);
+    bool IsOuterCloak(const ClothingPiece& piece, std::string_view editor_id = {},
+        std::string_view male_world_model = {}, std::string_view female_world_model = {});
+
     // O conjunto vestido inteiro.
     ClothingTotals MapClothing(const std::vector<ClothingPiece>& pieces, const MapperParams& params);
 

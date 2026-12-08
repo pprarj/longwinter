@@ -15,6 +15,7 @@
 #include "Mapper/CampPlan.h"
 #include "Mapper/Clothing.h"
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <set>
@@ -363,4 +364,469 @@ LW_TEST(Mapper_PlanStrike_WhatComesBack)
 
     LW_CHECK(CampTentNearby(placed, params));
     LW_CHECK(!CampTentNearby({ { kTentAvancadaEncerada, 20.0f * kUnitsPerMeter }, { kStationAlchemyPerm, 10.0f } }, params));
+}
+
+LW_TEST(BedPose_PhysicalMenuKeepsSleepAndConjuredChoices)
+{
+    using M = Longwinter::Mapper::CampMenu;
+    using C = Longwinter::Mapper::TentChoice;
+    namespace P = Longwinter::Mapper;
+    const auto physical = P::CampMenuChoices(M::BedWithRest);
+    LW_CHECK_EQ(physical.size(), 5u);
+    LW_CHECK(P::CampMenuChoiceFromButton(M::BedWithRest, 0) == C::Sleep);
+    LW_CHECK(P::CampMenuChoiceFromButton(M::BedWithRest, 1) == C::Sit);
+    LW_CHECK(P::CampMenuChoiceFromButton(M::BedWithRest, 2) == C::LieDown);
+    LW_CHECK(P::CampMenuChoiceFromButton(M::BedWithRest, 3) == C::Strike);
+    LW_CHECK(P::CampMenuChoiceFromButton(M::BedWithRest, 4) == C::Leave);
+    LW_CHECK(P::CampMenuChoiceFromButton(M::BedWithRest, -1) == C::Leave);
+    LW_CHECK(P::CampMenuChoiceFromButton(M::BedWithRest, 255) == C::Leave);
+    LW_CHECK_EQ(P::CampMenuChoices(M::Bed).size(), 3u);
+    LW_CHECK(P::CampMenuChoiceFromButton(M::Bed, 0) == C::Sleep);
+    LW_CHECK(P::CampMenuChoiceFromButton(M::Bed, 1) == C::Strike);
+}
+
+LW_TEST(BedPose_PlacementUsesRealMatCentreAndMeasuredHeights)
+{
+    namespace P = Longwinter::Mapper;
+    P::LaidPiece mat;
+    mat.x = -122880.0f;
+    mat.y = 23400.0f;
+    mat.support_z = 640.0f;
+    mat.angle_z = 0.72f;
+    mat.tilt = { 0.1f, -0.12f };
+    for (const auto art : { P::BedArt::Vanilla, P::BedArt::Compact, P::BedArt::Normal }) {
+        const auto at = P::BedRestPlacement(mat, art);
+        const float offset = art == P::BedArt::Vanilla ? 9.73f : art == P::BedArt::Compact ? 15.49f : 18.22f;
+        LW_CHECK_NEAR(at.x, mat.x, 0.01f);
+        LW_CHECK_NEAR(at.y, mat.y, 0.01f);
+        LW_CHECK_NEAR(*at.support_z, *mat.support_z + offset, 0.01f);
+        LW_CHECK_NEAR(at.tilt.x, 0.0f, 0.01f);
+        LW_CHECK_NEAR(at.tilt.y, 0.0f, 0.01f);
+        LW_CHECK_NEAR(at.angle_z, -2.42159f, 0.0001f);
+    }
+}
+
+LW_TEST(BedPose_HandoffWaitsForAckAndLetsFurnitureReleaseBeforeDelete)
+{
+    namespace P = Longwinter::Mapper;
+    using F = P::BedRestPhase;
+    using A = P::BedRestAction;
+    LW_CHECK(P::StepBedRest(F::Loading, {}) == A::Wait);
+    LW_CHECK(P::StepBedRest(F::Loading, { .elapsed = 2.0f }) == A::Retire);
+    LW_CHECK(P::StepBedRest(F::Loading, { .marker_ready = true, .stop = true }) == A::Retire);
+    LW_CHECK(P::StepBedRest(F::Loading, { .marker_ready = true }) == A::Enter);
+    LW_CHECK(P::StepBedRest(F::Entering, { .occupied = true }) == A::Wait);
+    LW_CHECK(P::StepBedRest(F::Entering, { .elapsed = 4.0f, .detached = true }) == A::Retire);
+    LW_CHECK(P::StepBedRest(F::Entering, { .occupied = true, .seated = true }) == A::Rest);
+    LW_CHECK(P::StepBedRest(F::Resting, { .occupied = true, .stop = true }) == A::Leave);
+    LW_CHECK(P::StepBedRest(F::Leaving, { .elapsed = 4.0f, .occupied = true }) == A::Recover);
+    LW_CHECK(P::StepBedRest(F::Leaving, { .elapsed = 4.0f }) == A::Wait);
+    LW_CHECK(P::StepBedRest(F::Leaving, { .detached = true }) == A::Retire);
+    LW_CHECK(P::StepBedRest(F::Reloading, { .occupied = true, .seated = true }) == A::Leave);
+    LW_CHECK(P::StepBedRest(F::Reloading, { .elapsed = 1.0f, .detached = true }) == A::Wait);
+    LW_CHECK(P::StepBedRest(F::Reloading, { .elapsed = 2.0f, .detached = true }) == A::Retire);
+}
+
+LW_TEST(BedrollGuard_TracksOnlyKnownFurnitureAcrossNativeTransitions)
+{
+    LW_CHECK_EQ(ObserveCampFurniture(0, 0, true), 0u);
+    const auto bed = ObserveCampFurniture(0, 0xFF000801, true);
+    LW_CHECK_EQ(bed, 0xFF000801u);
+    LW_CHECK_EQ(ObserveCampFurniture(bed, 0, true), bed);
+    LW_CHECK_EQ(ObserveCampFurniture(bed, 0, false), 0u);
+    LW_CHECK_EQ(ObserveCampFurniture(bed, 0xFF000802, true), 0xFF000802u);
+    LW_CHECK_EQ(ObserveCampFurniture(bed, bed, false), bed);
+    LW_CHECK_EQ(ObserveCampFurniture(0, 0, true, bed), bed);
+    LW_CHECK_EQ(ObserveCampFurniture(0, 0, false, bed), 0u);
+    LW_CHECK_EQ(ObserveCampFurniture(0, 0xFF000802, true, bed), 0xFF000802u);
+}
+
+LW_TEST(BedrollGuard_ExactPhysicalPlanAndAwakePose)
+{
+    using Phase = BedRestPhase;
+    LW_CHECK(!BedRestInUse(Phase::Loading, false, false, false, false));
+    LW_CHECK(!BedRestInUse(Phase::Entering, false, false, false, false));
+    LW_CHECK(BedRestInUse(Phase::Entering, true, false, false, false));
+    LW_CHECK(BedRestInUse(Phase::Resting, true, true, false, false));
+    LW_CHECK(BedRestInUse(Phase::Leaving, true, false, false, true));
+    LW_CHECK(BedRestInUse(Phase::Reloading, false, false, false, true));
+    LW_CHECK(!BedRestInUse(Phase::Leaving, true, false, false, false));
+    LW_CHECK(!BedRestInUse(Phase::Resting, true, false, true, true));
+
+    constexpr std::uint32_t bed = 11, tent = 12, other_bed = 51, other_tent = 52;
+    constexpr std::uint32_t awake_marker = 13;
+    const std::array owned{ bed, tent };
+    const std::array own_tents{ tent };
+    const std::array neighbor{ other_bed, other_tent };
+    const std::array neighbor_tents{ other_tent };
+
+    LW_CHECK(CampRemovalTouchesUse(bed, 0, owned, own_tents));
+    LW_CHECK(!CampRemovalTouchesUse(bed, 0, neighbor, neighbor_tents));
+    LW_CHECK(CampRemovalTouchesUse(awake_marker, tent, owned, own_tents));
+    LW_CHECK(!CampRemovalTouchesUse(awake_marker, tent, neighbor, neighbor_tents));
+    LW_CHECK(!CampRemovalTouchesUse(0, 0, owned, own_tents));
+
+    int inventory = 0;
+    bool tent_exists = true;
+    const auto attempt = [&](std::uint32_t used, std::uint32_t pose_tent) {
+        if (!CampRemovalTouchesUse(used, pose_tent, owned, own_tents)) {
+            ++inventory;
+            tent_exists = false;
+        }
+    };
+    attempt(0, tent); // occupation can start after the confirmation was queued
+    attempt(bed, 0);
+    LW_CHECK_EQ(inventory, 0);
+    LW_CHECK(tent_exists);
+    attempt(0, 0);
+    LW_CHECK_EQ(inventory, 1);
+    LW_CHECK(!tent_exists);
+}
+
+LW_TEST(BedrollGuard_ConjuredExpiryWaitsForTheFirstSafeTick)
+{
+    constexpr std::uint32_t bed = 21, spare = 22, stale_unowned = 23;
+    const std::array conjured_refs{ bed, spare, 0u };
+    bool deferred = false;
+    int expiry_lines = 0, removals = 0;
+    const auto expire = [&](std::uint32_t used) {
+        if (CampRemovalTouchesUse(used, 0, conjured_refs, {})) {
+            expiry_lines += NoteDeferredCampExpiry(deferred) ? 1 : 0;
+        } else {
+            ++removals;
+            deferred = false;
+        }
+    };
+
+    expire(bed);
+    expire(bed);
+    expire(spare);
+    LW_CHECK_EQ(expiry_lines, 1);
+    LW_CHECK_EQ(removals, 0);
+    LW_CHECK(deferred);
+    expire(0);
+    LW_CHECK_EQ(removals, 1);
+    LW_CHECK(!deferred);
+    LW_CHECK(!CampRemovalTouchesUse(stale_unowned, 0, conjured_refs, {}));
+    LW_CHECK(CampRemovalTouchesUse(bed, 0, conjured_refs, {})); // applies to rollback/cleanup too
+}
+LW_TEST(Rodada1Camp_ExclusionOnlyBlocksNewOppositeCamp)
+{
+    using C = Longwinter::Mapper::CampCreation;
+    using Longwinter::Mapper::CanCreateCamp;
+    LW_CHECK(CanCreateCamp(C::PhysicalTent, false, false));
+    LW_CHECK(!CanCreateCamp(C::PhysicalTent, false, true));
+    LW_CHECK(CanCreateCamp(C::ConjuredShelter, false, false));
+    LW_CHECK(!CanCreateCamp(C::ConjuredShelter, true, false));
+    LW_CHECK(!CanCreateCamp(C::ConjuredShelter, true, true));
+    LW_CHECK(!CanCreateCamp(C::PhysicalTent, true, true));
+    LW_CHECK(CanCreateCamp(C::Other, true, true)); // standalone fire/station
+}
+
+LW_TEST(Rodada1Camp_PlayerMenusAndOwnedSleep)
+{
+    namespace P = Longwinter::Mapper;
+    using M = P::CampMenu;
+    using C = P::TentChoice;
+    LW_CHECK(P::PlayerBedMenu(false, true, 100, 0, false, false) == M::BedWithRest);
+    LW_CHECK(P::PlayerBedMenu(false, false, 100, 0, false, false) == M::Bed);
+    LW_CHECK(P::PlayerBedMenu(true, true, 100, 0, false, false) == M::ConjuredBedWithRest);
+    LW_CHECK(P::PlayerBedMenu(true, false, 100, 0, false, false) == M::ConjuredBed);
+    for (const bool conjured : { false, true }) {
+        LW_CHECK(P::PlayerBedMenu(conjured, true, 100, 100, true, true) == M::Sleeping);
+        LW_CHECK(!P::PlayerBedMenu(conjured, true, 100, 101, true, true));
+        LW_CHECK(!P::PlayerBedMenu(conjured, true, 100, 100, false, true));
+        LW_CHECK(!P::PlayerBedMenu(conjured, true, 100, 0, false, true));
+    }
+    const auto exact = [](M menu, std::initializer_list<C> order) {
+        return std::ranges::equal(P::CampMenuChoices(menu), order);
+    };
+    LW_CHECK(exact(M::Sitting, { C::LieDown, C::GetUp, C::Stay }));
+    LW_CHECK(exact(M::LyingDown, { C::Sleep, C::Sit, C::GetUp, C::Stay }));
+    LW_CHECK(exact(M::Sleeping, { C::GetUp, C::Stay }));
+    LW_CHECK(exact(M::ConjuredBedWithRest, { C::Sleep, C::Sit, C::LieDown, C::Dismiss, C::Leave }));
+    LW_CHECK(P::CampMenuChoiceFromButton(M::Sleeping, 255) == C::Leave);
+}
+
+LW_TEST(Rodada1Camp_PoseTransitionWaitsForReleaseAndProtectsConjuredOwner)
+{
+    namespace P = Longwinter::Mapper;
+    using F = P::BedRestPhase;
+    using C = P::TentChoice;
+    LW_CHECK(!P::BedRestAfterRelease(F::Leaving, C::Sleep, false));
+    LW_CHECK(!P::BedRestAfterRelease(F::Reloading, C::Sleep, true));
+    LW_CHECK(!P::BedRestAfterRelease(F::Leaving, std::nullopt, true));
+    LW_CHECK(!P::BedRestAfterRelease(F::Leaving, C::GetUp, true));
+    for (const auto choice : { C::Sleep, C::Sit, C::LieDown }) {
+        LW_CHECK(P::BedRestAfterRelease(F::Leaving, choice, true) == choice);
+    }
+    constexpr std::array<std::uint32_t, 1> exact_bed{100};
+    constexpr std::array<std::uint32_t, 1> owner{120};
+    LW_CHECK(P::CampRemovalTouchesUse(0, 120, exact_bed, owner));
+    LW_CHECK(P::CampRemovalTouchesUse(100, 0, exact_bed, owner));
+    LW_CHECK(!P::CampRemovalTouchesUse(101, 121, exact_bed, owner));
+}
+
+LW_TEST(Rodada1Camp_SpectralAwakeAnchorFollowsTheMeasuredFabric)
+{
+    namespace P = Longwinter::Mapper;
+    P::LaidPiece mat;
+    mat.x = 180.0f;
+    mat.y = -20.0f;
+    mat.support_z = 100.0f;
+    const auto flat = P::BedRestPlacement(mat, P::BedArt::Spectral);
+    LW_CHECK_NEAR(*flat.support_z, 113.12f, 1e-4f);
+    mat.angle_z = 0.64f;
+    mat.tilt = { 0.197745f, 0.0f }; // 11.33 degrees
+    const auto slope = P::BedRestPlacement(mat, P::BedArt::Spectral);
+    LW_CHECK_NEAR(*slope.support_z - *mat.support_z, 13.12f * std::cos(mat.tilt.x), 1e-4f);
+    LW_CHECK_NEAR(std::hypot(slope.x - mat.x, slope.y - mat.y), 13.12f * std::sin(mat.tilt.x), 1e-4f);
+    LW_CHECK_NEAR(slope.tilt.x, 0.0f, 1e-5f);
+}
+
+LW_TEST(Rodada2Camp_CameraReturnRequiresLiveOwnedPoseAndOriginalThirdPerson)
+{
+    namespace P = Longwinter::Mapper;
+    using Phase = P::BedRestPhase;
+    const P::BedRestObservation ready{ .marker_ready = true, .occupied = true, .seated = true };
+    LW_CHECK(P::BedRestCanReturnCamera(Phase::Resting, ready, true, true, true));
+    LW_CHECK(!P::BedRestCanReturnCamera(Phase::Resting, ready, false, true, true));
+    LW_CHECK(!P::BedRestCanReturnCamera(Phase::Resting, ready, true, false, true));
+    LW_CHECK(!P::BedRestCanReturnCamera(Phase::Resting, ready, true, true, false));
+    for (const auto phase : { Phase::Loading, Phase::Entering, Phase::Leaving, Phase::Reloading }) {
+        LW_CHECK(!P::BedRestCanReturnCamera(phase, ready, true, true, true));
+    }
+    for (const auto state : { &P::BedRestObservation::marker_ready, &P::BedRestObservation::occupied,
+             &P::BedRestObservation::seated, &P::BedRestObservation::stop }) {
+        auto blocked = ready;
+        blocked.*state = !(blocked.*state);
+        LW_CHECK(!P::BedRestCanReturnCamera(Phase::Resting, blocked, true, true, true));
+    }
+}
+
+LW_TEST(Rodada3Camp_CameraIntentSurvivesFurnitureRecoveryWithSameRootAndTarget)
+{
+    namespace P = Longwinter::Mapper;
+    LW_CHECK(P::BedRestKeepEntryCamera(true, true, false, false));
+    LW_CHECK(P::BedRestKeepEntryCamera(true, false, true, true));
+    LW_CHECK(!P::BedRestKeepEntryCamera(true, false, true, false));
+    LW_CHECK(!P::BedRestKeepEntryCamera(false, false, true, true));
+    LW_CHECK(!P::BedRestKeepEntryCamera(false, true, false, true));
+    LW_CHECK(!P::BedRestKeepEntryCamera(true, false, false, true));
+}
+
+LW_TEST(Rodada3Camp_PlayerSleepAlignmentKeepsOldAndCalibratedLinks)
+{
+    namespace P = Longwinter::Mapper;
+    P::LaidPiece mat;
+    mat.support_z = 80.0f;
+    for (const auto art : { P::BedArt::Spectral, P::BedArt::Compact }) {
+        const auto stock = P::BedMarkerPose(mat, art);
+        const auto tuned = P::BedMarkerPose(mat, art, true);
+        const bool spectral = art == P::BedArt::Spectral;
+        LW_CHECK_NEAR(tuned.y - stock.y, spectral ? -33.0f : -55.0f, 0.001f);
+        LW_CHECK_NEAR(*tuned.support_z - *stock.support_z, spectral ? 11.0f : 17.0f, 0.001f);
+        LW_CHECK(P::FitsBedMarker(mat, stock, art, true));
+        LW_CHECK(P::FitsBedMarker(mat, tuned, art, true));
+        LW_CHECK(!P::FitsBedMarker(mat, tuned, art));
+        auto wrong_anchor = tuned;
+        wrong_anchor.x += 25.0f;
+        LW_CHECK(!P::FitsBedMarker(mat, wrong_anchor, art, true));
+        auto tilted = mat;
+        tilted.angle_z = 1.2f;
+        tilted.tilt = { 0.07f, 0.1f };
+        tilted.scale = 1.25f;
+        const auto angled = P::BedMarkerPose(tilted, art, true);
+        LW_CHECK(P::FitsBedMarker(tilted, angled, art, true));
+        LW_CHECK(!P::FitsBedMarker(tilted, angled, art));
+    }
+    for (const auto art : { P::BedArt::Vanilla, P::BedArt::Normal }) {
+        const auto stock = P::BedMarkerPose(mat, art);
+        const auto tuned = P::BedMarkerPose(mat, art, true);
+        LW_CHECK_NEAR(stock.y, tuned.y, 0.001f);
+        LW_CHECK_NEAR(*stock.support_z, *tuned.support_z, 0.001f);
+    }
+}
+
+LW_TEST(Rodada3Camp_ReclinedHeightAndLengthAreScopedToMeasuredMats)
+{
+    namespace P = Longwinter::Mapper;
+    P::LaidPiece mat;
+    mat.support_z = 80.0f;
+    for (const auto art : { P::BedArt::Spectral, P::BedArt::Compact, P::BedArt::Normal, P::BedArt::Vanilla }) {
+        const auto sit = P::BedRestPlacement(mat, art);
+        const auto lie = P::BedRestPlacement(mat, art, P::TentChoice::LieDown);
+        const float lift = art == P::BedArt::Spectral ? 5.0f : art == P::BedArt::Compact ? 8.0f : 0.0f;
+        LW_CHECK_NEAR(*lie.support_z - *sit.support_z, lift, 0.001f);
+        LW_CHECK_NEAR(lie.y - sit.y, art == P::BedArt::Compact || art == P::BedArt::Spectral ? -19.0f : 0.0f, 0.001f);
+        LW_CHECK_NEAR(lie.angle_z, sit.angle_z, 0.001f);
+    }
+}
+
+LW_TEST(Rodada3Camp_SpectralReseatingKeepsRecognizedPlayerSleepVariant)
+{
+    namespace P = Longwinter::Mapper;
+    using Match = P::BedMarkerMatch;
+    P::LaidPiece mat;
+    mat.support_z = 80.0f;
+    const auto legacy = P::BedMarkerPose(mat, P::BedArt::Spectral);
+    const auto tuned = P::BedMarkerPose(mat, P::BedArt::Spectral, true);
+    LW_CHECK(P::MatchSpectralBedMarker(mat, legacy, true) == Match::Layout);
+    LW_CHECK(P::MatchSpectralBedMarker(mat, legacy, false) == Match::Layout);
+    LW_CHECK(P::MatchSpectralBedMarker(mat, tuned, false) == Match::Unknown);
+    auto from_save = tuned;
+    from_save.y += 13.0f;
+    LW_CHECK(P::MatchSpectralBedMarker(mat, from_save, true) == Match::PlayerSleep);
+    auto refit = mat;
+    refit.support_z = 110.0f;
+    refit.tilt = { 0.05f, 0.08f };
+    const auto recognized = P::MatchSpectralBedMarker(mat, from_save, true);
+    const auto after = P::BedMarkerPose(refit, P::BedArt::Spectral, recognized == Match::PlayerSleep);
+    LW_CHECK(P::MatchSpectralBedMarker(refit, after, true) == Match::PlayerSleep);
+}
+
+LW_TEST(Rodada4Camp_MaiorRecognizesBothReclineAnchorsAtApprovedHeight)
+{
+    namespace P = Longwinter::Mapper;
+    P::LaidPiece mat;
+    mat.support_z = 100.0f;
+    const float pitch = 0.067f;
+    mat.tilt = { pitch, 0.0f };
+    const auto sit = P::BedRestPlacement(mat, P::BedArt::Spectral);
+    auto previous_lie = sit;
+    previous_lie.y += 5.0f * std::sin(pitch);
+    *previous_lie.support_z += 5.0f * std::cos(pitch);
+    const auto lie = P::BedRestPlacement(mat, P::BedArt::Spectral, P::TentChoice::LieDown);
+    LW_CHECK_NEAR(lie.x, previous_lie.x, 0.001f);
+    LW_CHECK_NEAR(lie.y - previous_lie.y, -19.0f * std::cos(pitch), 0.001f);
+    LW_CHECK_NEAR(*lie.support_z - *previous_lie.support_z, 19.0f * std::sin(pitch), 0.001f);
+    LW_CHECK(P::FitsBedRestPlacement(mat, sit, P::BedArt::Spectral));
+    LW_CHECK(P::FitsBedRestPlacement(mat, previous_lie, P::BedArt::Spectral));
+    LW_CHECK(P::FitsBedRestPlacement(mat, lie, P::BedArt::Spectral));
+    previous_lie.angle_z += 0.2f;
+    LW_CHECK(!P::FitsBedRestPlacement(mat, previous_lie, P::BedArt::Spectral));
+}
+
+LW_TEST(Rodada4Camp_SleepHandoffRequiresStableControlsAndOneNativeAttempt)
+{
+    namespace P = Longwinter::Mapper;
+    using Action = P::BedSleepAction;
+    const P::BedSleepObservation ready{ .target_valid = true, .controls_ready = true };
+    for (const auto acknowledged : { false, true }) {
+        P::BedSleepProgress sleep;
+        LW_CHECK(P::StepBedSleepHandoff(sleep, ready, 0.05f) == Action::Wait);
+        LW_CHECK(P::StepBedSleepHandoff(sleep, { .target_valid = true }, 0.05f) == Action::Wait);
+        LW_CHECK_NEAR(sleep.stable, 0.0f, 0.001f);
+        for (int frame = 0; frame < 3; ++frame) {
+            LW_CHECK(P::StepBedSleepHandoff(sleep, ready, 0.05f) == Action::Wait);
+        }
+        LW_CHECK(P::StepBedSleepHandoff(sleep, ready, 0.05f) == Action::Activate);
+        LW_CHECK(sleep.attempted);
+        for (int frame = 0; frame < 25; ++frame) {
+            LW_CHECK(P::StepBedSleepHandoff(sleep, ready, 0.2f) == Action::Wait);
+        }
+        if (acknowledged) {
+            LW_CHECK(P::StepBedSleepHandoff(sleep, { .target_valid = true, .native_acknowledged = true }, 0.02f) == Action::Confirm);
+        } else {
+            for (int frame = 0; frame < 7; ++frame) {
+                LW_CHECK(P::StepBedSleepHandoff(sleep, ready, 0.2f) == Action::Wait);
+            }
+            LW_CHECK(P::StepBedSleepHandoff(sleep, ready, 0.2f) == Action::Fallback);
+        }
+    }
+}
+
+LW_TEST(Rodada4Camp_SleepHandoffFallbackForUnavailableTargetOrControls)
+{
+    namespace P = Longwinter::Mapper;
+    using Action = P::BedSleepAction;
+    P::BedSleepProgress sleep;
+    LW_CHECK(P::StepBedSleepHandoff(sleep, {}, 0.05f) == Action::Fallback);
+    for (int frame = 0; frame < 5; ++frame) {
+        LW_CHECK(P::StepBedSleepHandoff(sleep, { .target_valid = true }, 0.2f) == Action::Wait);
+    }
+    LW_CHECK(P::StepBedSleepHandoff(sleep, { .target_valid = true }, 0.2f) == Action::Fallback);
+    LW_CHECK(!sleep.attempted);
+}
+
+LW_TEST(Rodada4Camp_SleepConfirmationAcceptsNativeBedOrSleepingMenuOnly)
+{
+    namespace P = Longwinter::Mapper;
+    constexpr std::uint32_t bed = 0xFF001016;
+    constexpr std::uint32_t other = 0xFF00103B;
+    LW_CHECK(P::ConfirmsBedSleep(bed, bed, true, false));
+    LW_CHECK(P::ConfirmsBedSleep(bed, 0, false, true));
+    LW_CHECK(P::ConfirmsBedSleep(bed, bed, false, true));
+    LW_CHECK(!P::ConfirmsBedSleep(bed, 0, true, false));
+    LW_CHECK(!P::ConfirmsBedSleep(bed, bed, false, false));
+    LW_CHECK(!P::ConfirmsBedSleep(bed, other, true, true));
+    LW_CHECK(!P::ConfirmsBedSleep(0, 0, false, true));
+}
+
+LW_TEST(Rodada5Camp_RecoveredReleaseCanReachSleepWithoutRepeatingTheRequest)
+{
+    namespace P = Longwinter::Mapper;
+    using Action = P::BedSleepAction;
+    P::BedSleepObservation reading{ .target_valid = true, .recovered = true, .controls_ready = true };
+    for (const auto delay : { 0.158f, 0.143f }) {
+        P::BedSleepProgress sleep;
+        // The first released tick in each physical case proves only distance from MoveTo.
+        LW_CHECK(P::StepBedSleepHandoff(sleep, reading, delay) == Action::Wait);
+        LW_CHECK(!sleep.attempted);
+        reading.standing_after_recovery = true;
+        for (int frame = 0; frame < 7; ++frame) {
+            LW_CHECK(P::StepBedSleepHandoff(sleep, reading, 0.05f) == Action::Wait);
+        }
+        LW_CHECK(P::StepBedSleepHandoff(sleep, reading, 0.05f) == Action::Activate);
+        LW_CHECK(P::StepBedSleepHandoff(sleep, reading, 0.05f) == Action::Wait);
+        reading.native_acknowledged = true;
+        LW_CHECK(P::StepBedSleepHandoff(sleep, reading, 0.05f) == Action::Confirm);
+        reading.standing_after_recovery = false;
+        reading.native_acknowledged = false;
+    }
+}
+
+LW_TEST(Rodada5Camp_RecoveredCameraGetsOneRequestBeforeTheControlStabilityWindow)
+{
+    namespace P = Longwinter::Mapper;
+    using Action = P::BedSleepAction;
+    P::BedSleepProgress sleep;
+    P::BedSleepObservation reading{ .target_valid = true, .recovered = true, .standing_after_recovery = true,
+        .can_restore_camera = true };
+    for (int frame = 0; frame < 4; ++frame) {
+        LW_CHECK(P::StepBedSleepHandoff(sleep, reading, 0.05f) == Action::Wait);
+    }
+    LW_CHECK(P::StepBedSleepHandoff(sleep, reading, 0.05f) == Action::RestoreCamera);
+    LW_CHECK(!sleep.attempted);
+    LW_CHECK(P::StepBedSleepHandoff(sleep, reading, 0.05f) == Action::Wait);
+    reading.controls_ready = true;
+    LW_CHECK(P::StepBedSleepHandoff(sleep, reading, 0.05f) == Action::Wait);
+    reading.standing_after_recovery = false;
+    LW_CHECK(P::StepBedSleepHandoff(sleep, reading, 0.05f) == Action::Wait);
+    LW_CHECK_NEAR(sleep.stable, 0.0f, 0.001f);
+    reading.standing_after_recovery = true;
+    for (int frame = 0; frame < 7; ++frame) {
+        LW_CHECK(P::StepBedSleepHandoff(sleep, reading, 0.05f) == Action::Wait);
+    }
+    LW_CHECK(P::StepBedSleepHandoff(sleep, reading, 0.05f) == Action::Activate);
+}
+
+LW_TEST(Rodada5Camp_IncompleteRecoveryOrLostTargetFallsBackWithoutActivation)
+{
+    namespace P = Longwinter::Mapper;
+    using Action = P::BedSleepAction;
+    for (const bool standing : { false, true }) {
+        P::BedSleepProgress sleep;
+        P::BedSleepObservation reading{ .target_valid = true, .recovered = true,
+            .standing_after_recovery = standing };
+        for (int frame = 0; frame < 12; ++frame) {
+            LW_CHECK(P::StepBedSleepHandoff(sleep, reading, 0.2f) == Action::Wait);
+        }
+        LW_CHECK(P::StepBedSleepHandoff(sleep, reading, 0.2f) == Action::Fallback);
+        LW_CHECK(!sleep.attempted && !sleep.camera_requested);
+        reading.target_valid = false;
+        reading.controls_ready = true;
+        reading.can_restore_camera = true;
+        LW_CHECK(P::StepBedSleepHandoff(sleep, reading, 0.05f) == Action::Fallback);
+    }
 }

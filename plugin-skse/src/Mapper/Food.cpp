@@ -42,6 +42,7 @@ namespace Longwinter::Mapper
         case HotKind::None: return "none";
         case HotKind::Food: return "food";
         case HotKind::Drink: return "drink";
+        case HotKind::Alcohol: return "alcohol";
         }
         return "?";
     }
@@ -69,19 +70,19 @@ namespace Longwinter::Mapper
 
     float RenewHotUntil(float until, float now_hours, float hours, float cap_hours)
     {
-        const float now = Finite(now_hours);
         const float span = Positive(hours);
-        if (span <= 0.0f) {
+        if (!std::isfinite(now_hours) || span <= 0.0f) {
             return Finite(until);
         }
         const float cap = std::max(span, Positive(cap_hours));
-        const float left = HotHoursLeft(until, now);
-        return now + std::min(cap, left + span);
+        const float left = HotHoursLeft(until, now_hours);
+        return now_hours + std::min(cap, left + span);
     }
 
     float HotHoursLeft(float until, float now_hours)
     {
-        return std::max(0.0f, Finite(until) - Finite(now_hours));
+        return std::isfinite(until) && until > 0.0f && std::isfinite(now_hours)
+            ? std::max(0.0f, until - now_hours) : 0.0f;
     }
 
     bool HotCounts(Difficulty level, const MapperParams& params)
@@ -89,18 +90,17 @@ namespace Longwinter::Mapper
         return params.comida_ligado && (level != Difficulty::Basico || params.comida_no_basico);
     }
 
-    HotTaken CapHotHeat(float food, float drink, const ThermalInput& input, const CellClimate& place, const ThermalParams& thermal)
+    HotTaken CapHotHeat(float food, float drink, ThermalInput probe, const CellClimate& place, const ThermalParams& thermal)
     {
-        ThermalInput probe = input;
         probe.hot_food_bonus = 0.0f;
         probe.hot_drink_bonus = 0.0f;
-        probe.magic_bonus = Finite(input.magic_bonus) + ShelterHeatOffset(NonFireHeat(probe), place, probe.difficulty);
+        probe.magic_bonus = Finite(probe.magic_bonus) + ShelterHeatOffset(NonFireHeat(probe), place, probe.difficulty);
         const float env = EffectiveEnvironment(probe, thermal);
         // One degree of the bonus moves the environment by the severity
         // outside, by one inside a shelter (the offset undoes the severity).
         float per_degree = 1.0f;
         if (!place.sheltered) {
-            const float severity = GetDifficultyMultipliers(input.difficulty).severidade_ambiente;
+            const float severity = GetDifficultyMultipliers(probe.difficulty).severidade_ambiente;
             per_degree = (std::isfinite(severity) && severity > 0.0f) ? severity : 1.0f;
         }
         HotTaken out;
@@ -110,36 +110,41 @@ namespace Longwinter::Mapper
         return out;
     }
 
-    std::string HotHoursText(float hours)
-    {
-        const float h = Positive(hours);
-        if (h >= 1.0f) {
-            return std::format("{:.1f} h", h);
-        }
-        return std::format("{} min", std::max(1L, std::lround(h * 60.0f)));
-    }
-
-    std::string WarmInsideText(float food_hours_left, float drink_hours_left, float warming_now, bool counts)
+    std::string WarmInsideText(float food_hours_left, float drink_hours_left, std::optional<float> warming_now, bool counts,
+        float alcohol_hours_left)
     {
         const bool food = Positive(food_hours_left) > 0.0f;
         const bool drink = Positive(drink_hours_left) > 0.0f;
-        if (!food && !drink) {
+        const bool alcohol = !drink && Positive(alcohol_hours_left) > 0.0f;
+        if (!food && !drink && !alcohol) {
             return {};
         }
-        std::string text;
-        if (food) {
-            text += std::format("Hot food: {} left.", HotHoursText(food_hours_left));
-        }
+        // The native Active Effect exposes the duration in player time.
+        // Only name the sources here so the tooltip has a single countdown.
+        std::string text = food ? "Hot food" : "";
         if (drink) {
-            text += std::format("{}Hot drink: {} left.", text.empty() ? "" : " ", HotHoursText(drink_hours_left));
+            text += food ? " and hot drink" : "Hot drink";
+        } else if (alcohol) {
+            text += food ? " and alcohol warmth" : "Alcohol warmth";
         }
+        text += '.';
         if (!counts) {
             text += " It does nothing at this difficulty.";
-        } else if (Positive(warming_now) >= 0.5f) {
-            text += std::format(" Warming you from the inside by {}.", std::lround(Positive(warming_now)));
-        } else {
-            text += " It only eases the cold, and you are not cold now.";
+        } else if (warming_now) {
+            if (Positive(*warming_now) >= 0.5f) {
+                text += std::format(" Warming you from the inside by {}.", std::lround(Positive(*warming_now)));
+            } else {
+                text += " It only eases the cold, and you are not cold now.";
+            }
         }
         return text;
+    }
+
+    float WarmInsideDisplaySeconds(float hours_left, float timescale)
+    {
+        const float hours = Positive(hours_left);
+        const float scale = Positive(timescale);
+        const double seconds = static_cast<double>(hours) * 3600.0 / (scale > 0.0f ? scale : 20.0f);
+        return static_cast<float>(std::min(seconds, 2147483647.0));
     }
 }

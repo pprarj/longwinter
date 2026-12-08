@@ -71,17 +71,20 @@ namespace Longwinter::Engine::Thermal
         }
     }
 
+    float HeatAtDistance(const ThermalHeatSource& source, const ThermalParams& params)
+    {
+        const float distance = std::max(0.0f, SanitizeFinite(source.distance, 0.0f));
+        const float output = SanitizeFinite(source.output, 0.0f);
+        // Quadratic falloff gives nearby heat a short tail.
+        const float falloff = 1.0f + distance * distance * params.calor_queda_por_distancia;
+        return output / falloff;
+    }
+
     float SumHeatSources(const ThermalHeatSources& sources, const ThermalParams& params)
     {
         float total = 0.0f;
         for (const auto& source : sources) {
-            const float distance = std::max(0.0f, SanitizeFinite(source.distance, 0.0f));
-            const float output = SanitizeFinite(source.output, 0.0f);
-            // Quadratic: close to the fire it barely differs from a linear
-            // falloff, but the heat dies out far away instead of leaving a
-            // long tail across the room.
-            const float falloff = 1.0f + distance * distance * params.calor_queda_por_distancia;
-            total += output / falloff;
+            total += HeatAtDistance(source, params);
         }
         return total;
     }

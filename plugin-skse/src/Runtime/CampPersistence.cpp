@@ -9,16 +9,19 @@ namespace Longwinter::Runtime::CampPersistence
         constexpr std::uint32_t kUniqueID = 0x4C574E54; // LWNT
         constexpr std::uint32_t kBedRecord = 0x4C574244; // LWBD
         constexpr std::uint32_t kKitRecord = 0x4C574B54; // LWKT
+        constexpr std::uint32_t kBedRestRecord = 0x4C57505A; // LWPZ
         constexpr std::uint32_t kVersion = 1;
         static_assert(sizeof(BedLink) == 16 && sizeof(KitOrigin) == 12);
 
         std::unordered_map<std::uint32_t, BedLink> g_beds;
         std::unordered_map<std::uint32_t, KitOrigin> g_kits;
+        std::uint32_t g_bed_rest_marker = 0;
 
         void Revert(SKSE::SerializationInterface*)
         {
             g_beds.clear();
             g_kits.clear();
+            g_bed_rest_marker = 0;
         }
 
         void Save(SKSE::SerializationInterface* io)
@@ -27,6 +30,9 @@ namespace Longwinter::Runtime::CampPersistence
                 if (!io->WriteRecord(kBedRecord, kVersion, link)) {
                     spdlog::error("CAMP persistence bed record write failed art={:08X}", id);
                 }
+            }
+            if (g_bed_rest_marker && !io->WriteRecord(kBedRestRecord, kVersion, g_bed_rest_marker)) {
+                spdlog::error("CAMP bed rest record write failed");
             }
             for (const auto& [id, origin] : g_kits) {
                 if (!io->WriteRecord(kKitRecord, kVersion, origin)) {
@@ -48,6 +54,11 @@ namespace Longwinter::Runtime::CampPersistence
                     if (io->ReadRecordData(row) == sizeof(row) && io->ResolveFormID(row.art, row.art) &&
                         io->ResolveFormID(row.marker, row.marker) && io->ResolveFormID(row.tent, row.tent)) {
                         Remember(row);
+                    }
+                } else if (type == kBedRestRecord && length == sizeof(g_bed_rest_marker)) {
+                    std::uint32_t marker = 0;
+                    if (io->ReadRecordData(marker) == sizeof(marker) && io->ResolveFormID(marker, marker)) {
+                        g_bed_rest_marker = marker;
                     }
                 } else if (type == kKitRecord && length == sizeof(KitOrigin)) {
                     KitOrigin row{};
@@ -111,6 +122,9 @@ namespace Longwinter::Runtime::CampPersistence
         auto node = g_kits.extract(placed);
         return node.empty() ? std::nullopt : std::optional{ node.mapped() };
     }
+
+    void SetBedRestMarker(std::uint32_t marker) { g_bed_rest_marker = marker; }
+    std::uint32_t BedRestMarker() { return g_bed_rest_marker; }
 
     void Forget(std::uint32_t placed)
     {

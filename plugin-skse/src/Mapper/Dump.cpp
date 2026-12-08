@@ -94,6 +94,12 @@ namespace Longwinter::Mapper
             harvest.cell.volcanic_region, assembled.cell.volcanic_region_heat, assembled.cell.hot_spring_heat,
             harvest.cell.water_type_id, harvest.cell.volcanic_water,
             assembled.water_temperature_limit ? std::format("{:.2f}", *assembled.water_temperature_limit) : "none");
+        std::format_to(out, " heat_profile={:08X} regional_heat={:.2f} night_term={:.2f} sun_term={:.2f}"
+                           " lava_form={:08X} lava_distance={:.2f} lava_heat={:.2f}",
+            harvest.cell.regional_warmth ? harvest.cell.regional_warmth->form : 0,
+            assembled.cell.regional_heat, assembled.cell.night_term, assembled.cell.sun_term,
+            harvest.lava ? harvest.lava->form : 0,
+            harvest.lava ? harvest.lava->distance_units / kUnitsPerMeter : -1.0f, assembled.lava_heat);
         // D192: snow or ice on the ground around the actor; -1 = no land read.
         std::format_to(out, " ground_snow={:.3f} ground_samples={}",
             harvest.cell.has_ground_snow ? harvest.cell.ground_snow : -1.0f, harvest.cell.ground_samples);
@@ -141,6 +147,10 @@ namespace Longwinter::Mapper
         std::format_to(out, " pieces={} by_material={} by_class={} neutral={}",
             harvest.clothing.size(), assembled.clothing.pieces_by_material,
             assembled.clothing.pieces_by_class, assembled.clothing.pieces_neutral);
+        if (const auto& cloak = assembled.clothing.outer_cloak) {
+            std::format_to(out, " cloak_outer=\"{}\" cloak_insulation={:.2f} cloak_sealing={:.3f}",
+                harvest.clothing[cloak->piece_index].name, cloak->insulation, cloak->sealing);
+        }
 
         // --- ThermalInput, todo campo ---
         std::format_to(out, " ambient_temp={:.2f} wind_raw={:.2f}", in.ambient_temp, in.wind_raw);

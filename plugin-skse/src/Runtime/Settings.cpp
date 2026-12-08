@@ -13,11 +13,8 @@
 #include "Runtime/Intro.h"
 
 #include <cmath>
-#include <fstream>
 #include <mutex>
-#include <sstream>
 #include <string>
-#include <system_error>
 #include <vector>
 
 namespace Longwinter::Runtime::Settings
@@ -29,11 +26,9 @@ namespace Longwinter::Runtime::Settings
         struct Snapshot
         {
             std::mutex lock; // Papyrus calls come from VM threads, the SMF page from the render thread
-            std::string text;
+            PreferenceRead file;
             Mapper::Ini parsed;
             bool loaded = false;
-            bool exists = false;
-            std::filesystem::file_time_type time{};
         };
 
         Snapshot& S()
@@ -43,21 +38,15 @@ namespace Longwinter::Runtime::Settings
         }
 
         // Caller holds the lock.
-        void LoadLocked(Snapshot& s)
+        bool LoadLocked(Snapshot& s)
         {
-            const auto& path = Config::Get().Path();
-            std::error_code ec;
-            s.exists = std::filesystem::exists(path, ec) && !ec;
-            s.time = s.exists ? std::filesystem::last_write_time(path, ec) : std::filesystem::file_time_type{};
-            s.text.clear();
-            if (s.exists) {
-                std::ifstream file(path, std::ios::binary);
-                std::stringstream buffer;
-                buffer << file.rdbuf();
-                s.text = buffer.str();
-            }
-            s.parsed = Mapper::Ini::Parse(s.text);
+            s.file = PreferenceFiles::Get().Read();
             s.loaded = true;
+            if (!s.file.bytes) {
+                return false;
+            }
+            s.parsed = Mapper::Ini::Parse(*s.file.bytes);
+            return true;
         }
 
         // Caller holds the lock.
@@ -108,37 +97,29 @@ namespace Longwinter::Runtime::Settings
         return value ? *value : a_default;
     }
 
-    // Written in place (truncate + write), not through a temp file and a
-    // rename: under MO2's virtual file system a renamed file lands in the
-    // overwrite folder and would shadow the mod's own ini (D148).
     bool Write(std::string_view section, std::string_view key, const std::string& value)
     {
         auto& s = S();
         std::scoped_lock guard(s.lock);
-        LoadLocked(s); // never overwrite an edit made outside the game
-        std::string text = s.text;
+        auto& files = PreferenceFiles::Get();
+        if (!LoadLocked(s)) {
+            spdlog::warn("Settings: could not read {}; refusing to write [{}] {}.",
+                files.Path(s.file.stamp.source).string(), section, key);
+            return false;
+        }
+        std::string text = *s.file.bytes;
         const auto kind = Mapper::SetIniValue(text, section, key, value);
         if (kind == Mapper::IniWrite::Rejected) {
             spdlog::warn("Settings: [{}] {} = \"{}\" refused (not a value the ini can hold).", section, key, value);
             return false;
         }
-        {
-            std::ofstream file(Config::Get().Path(), std::ios::binary | std::ios::trunc);
-            if (!file) {
-                spdlog::warn("Settings: could not open {} to write [{}] {}.", Config::Get().Path().string(), section, key);
-                return false;
-            }
-            file.write(text.data(), static_cast<std::streamsize>(text.size()));
-            if (!file) {
-                spdlog::warn("Settings: writing {} failed at [{}] {}.", Config::Get().Path().string(), section, key);
-                return false;
-            }
+        if (const auto error = files.Store(s.file, text)) {
+            spdlog::warn("Settings: writing {} failed at [{}] {} ({}).",
+                files.Path(PreferenceSource::Personal).string(), section, key, error.message());
+            return false;
         }
-        s.text = std::move(text);
-        s.parsed = Mapper::Ini::Parse(s.text);
-        s.exists = true;
-        std::error_code ec;
-        s.time = std::filesystem::last_write_time(Config::Get().Path(), ec);
+        s.parsed = Mapper::Ini::Parse(text);
+        LoadLocked(s);
         Config::Get().RequestReload();
         static constexpr const char* kKinds[] = { "replaced", "uncommented", "inserted", "section added", "refused" };
         spdlog::info("Settings: [{}] {} = {} ({}).", section, key, value, kKinds[static_cast<int>(kind)]);
@@ -157,24 +138,19 @@ namespace Longwinter::Runtime::Settings
     {
         auto& s = S();
         std::scoped_lock guard(s.lock);
-        LoadLocked(s);
+        const bool loaded = LoadLocked(s);
         Config::Get().RequestReload();
-        return s.exists;
+        return loaded && s.file.stamp.source != PreferenceSource::Defaults;
     }
 
     bool ReloadIfFileChanged()
     {
         auto& s = S();
         std::scoped_lock guard(s.lock);
-        std::error_code ec;
-        const auto& path = Config::Get().Path();
-        const bool exists = std::filesystem::exists(path, ec) && !ec;
-        const auto time = exists ? std::filesystem::last_write_time(path, ec) : std::filesystem::file_time_type{};
-        if (s.loaded && exists == s.exists && time == s.time) {
+        if (s.loaded && s.file.bytes && s.file.stamp == PreferenceFiles::Get().Inspect()) {
             return false;
         }
-        LoadLocked(s);
-        return true;
+        return LoadLocked(s);
     }
 
     namespace

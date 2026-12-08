@@ -1,0 +1,15 @@
+# Longwinter natural heat profiles. Missing plugins are skipped.
+# Format: TYPE "Defining Plugin.esp" LOCAL_HEX [daylight warmth] [night drop]
+# See Examples.txt for profiles and lava sources.
+WRLD "Gray Fox Cowl.esm" 200000 65 97
+WRLD "Gray Fox Cowl.esm" 002708 86 0
+WRLD "ccbgssse067-daedinv.esm" 0E1592 65 0
+# Geothermal spring water is handled by the existing hot spring system.
+WATR "Skyrim.esm" 051353
+WATR "Dawnguard.esm" 014B86
+WATR "Dawnguard.esm" 014B88
+WATR "Gray Fox Cowl.esm" 002707
+ACTI "Dawnguard.esm" 014B85
+STAT "Dawnguard.esm" 014FD1
+STAT "Dawnguard.esm" 014E97
+STAT "Dawnguard.esm" 014E98

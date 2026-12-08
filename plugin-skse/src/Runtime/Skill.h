@@ -15,6 +15,8 @@
 
 #include "Mapper/Skill.h"
 
+#include <optional>
+
 namespace Longwinter::Runtime::Skill
 {
     // kDataLoaded: resolves the plugin forms, detects CustomSkills.dll and
@@ -37,4 +39,7 @@ namespace Longwinter::Runtime::Skill
     // Conserto rodada 9 A (D308): the skill menu powers from the camp wheel.
     bool PowerHeld(Mapper::SkillTree tree);
     void OpenMenuFromWheel(Mapper::SkillTree tree);
+
+    // Game thread: publish the same unspent points the skill menu spends.
+    std::optional<int> AvailablePoints(Mapper::SkillTree tree);
 }

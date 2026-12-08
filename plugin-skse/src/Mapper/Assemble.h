@@ -39,6 +39,8 @@ namespace Longwinter::Mapper
         CellSnapshot cell;
         std::vector<ClothingPiece> clothing;
         std::vector<NearbyHeat> heat;
+        std::optional<LavaSource> lava;
+        bool over_lava_water = false;
         std::vector<NearbyHeat> external_fires;
         std::vector<NearbyShelter> shelters; // Fase 3a: abrigos no alcance
         Shelter external_cold_tent;
@@ -56,6 +58,7 @@ namespace Longwinter::Mapper
         bool has_vampire_keyword = false;
         // Fase 5: our lasting spells active on the actor.
         ActiveMagic magic;
+        RecastXp native_magic_recast;
         // Fase 8: the perks the actor HAS, one value each, read by Reader
         // (D136). Assemble decides whether each one applies this tick - a
         // perk only works in the context its name promises (D153).
@@ -74,6 +77,7 @@ namespace Longwinter::Mapper
         // adds to the drink.
         bool hot_food_active = false;
         bool hot_drink_active = false;
+        bool alcohol_active = false;
         // Fase 10 Etapa C (D134) - rescue geography, MINIMO: only water.
         // Estrada/sombra adiadas (veredito B). Agua = pontual GetWaterHeight +
         // IsSwimming fallback. The exit-door search left in D153: nothing
@@ -132,6 +136,7 @@ namespace Longwinter::Mapper
         // warming this tick, and the cold factor on the drying.
         bool wet_cold_hold = false;
         float ground_iced = -1.0f;   // D206: snowy-ground share with the iced sea counted in; -1 = not outside
+        float lava_heat = 0.0f;
         float place_ambient = 0.0f;  // D206: the place after the ground and sea pulls, before the shelter
         std::optional<float> water_temperature_limit; // swimming or wet at the exterior margin
         // D217: what the thermometer widget shows - the place above plus the

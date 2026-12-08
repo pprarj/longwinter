@@ -5,6 +5,10 @@
 #include "TestFramework.h"
 
 #include "Mapper/Clothing.h"
+#include "Mapper/Assemble.h"
+#include "Mapper/WornArmor.h"
+
+#include <cstdio>
 
 using namespace Longwinter::Mapper;
 
@@ -134,4 +138,98 @@ LW_TEST(Mapper_Clothing_MaterialOverride_ReplacesAndClears)
     LW_CHECK_NEAR(LookupMaterial("Hide")->insulation, 1.0, 1e-6);
     ClearMaterialOverrides();
     LW_CHECK_NEAR(LookupMaterial("Hide")->insulation, original.insulation, 1e-6);
+}
+
+LW_TEST(CloakLayer_IdentifiesAccessoriesWithoutAnEditorId)
+{
+    const auto cloak = Piece({ "ClothingNecklace" }, ArmorClass::Clothing, Slot::kCloakSlot);
+    LW_CHECK(IsOuterCloak(cloak, "CloakCrow"));
+    LW_CHECK(IsOuterCloak(cloak, "vol_FurCloak_WHITE"));
+    LW_CHECK(IsOuterCloak(cloak, "LWCape_01"));
+    LW_CHECK(IsOuterCloak(cloak, "LW_CAPE_01"));
+    LW_CHECK(IsOuterCloak(cloak, {}, "clothes\\cloaksofskyrim\\Hjarvo_go.nif"));
+    LW_CHECK(IsOuterCloak(cloak, {}, {}, "Meshes/Clothes/volsCloaks/Cape_gnd.NIF"));
+    LW_CHECK(IsOuterCloak(cloak, "vol_Guard_Falkreath", "armor/AnotherMod/Cape_gnd.nif"));
+    LW_CHECK(!IsOuterCloak(cloak, "ArmorStormcloakOfficer", "armor/Stormcloak/StormcloakGround.nif"));
+    LW_CHECK(!IsOuterCloak(cloak, "vol_Guard_Falkreath", "clothes/volsCloaksBackup/Backpack.nif"));
+    LW_CHECK(!IsOuterCloak(cloak, "EscapePack", "clothes/cape/Backpack.nif"));
+    LW_CHECK(!IsOuterCloak(Piece({ "ArmorMaterialHide" }, ArmorClass::Clothing, Slot::kCloakSlot),
+        "FurBackpack", "armor/FurBackpack.nif"));
+    LW_CHECK(!IsOuterCloak(Piece({ "ClothingNecklace" }, ArmorClass::Clothing, 1u << 5), "ClothingNecklace"));
+    LW_CHECK(IsOuterCloak(Piece({ "LongwinterCloak" }, ArmorClass::Clothing, 1u << 18)));
+    LW_CHECK(!IsOuterCloak(Piece({ "LongwinterCloak" }, ArmorClass::Clothing, Slot::kBody | Slot::kCloakSlot),
+        "LW_Cloak"));
+    LW_CHECK(!IsOuterCloak(Piece({ "LongwinterCloak" }, ArmorClass::Clothing, 0), "LW_Cloak"));
+}
+
+LW_TEST(CloakLayer_PicksOneLayerAndPreservesCoverageAndVolume)
+{
+    const MapperParams params;
+    const auto shirt = Piece({}, ArmorClass::Clothing, Slot::kBody);
+    auto hide = Piece({ "ArmorMaterialHide" }, ArmorClass::Light, Slot::kCloakSlot);
+    auto leather = Piece({ "ArmorMaterialLeather" }, ArmorClass::Light, Slot::kCloakSlot);
+    hide.outer_cloak = IsOuterCloak(hide, "FurCloak");
+    leather.outer_cloak = IsOuterCloak(leather, "LeatherCloak");
+    const auto worn = WornOnePass({ { shirt.slot_mask, true }, { leather.slot_mask, true, true },
+        { hide.slot_mask, true, true }, { hide.slot_mask, false, true } });
+    LW_CHECK(worn == (std::vector<std::size_t>{ 0, 1, 2 }));
+    const auto layer = MapClothing({ shirt, leather, hide }, params);
+    LW_CHECK(layer.outer_cloak && layer.outer_cloak->piece_index == 2);
+    LW_CHECK_NEAR(layer.insulation, 25.0f, 1e-5f);
+    LW_CHECK_NEAR(layer.sealing, 0.18f, 1e-5f);
+    LW_CHECK_NEAR(layer.volume, 5.0f, 1e-5f);
+    const auto bare = MapClothing({ hide }, params);
+    LW_CHECK_NEAR(bare.insulation, 16.0f, 1e-5f);
+    LW_CHECK_NEAR(bare.sealing, 0.10f, 1e-5f);
+    LW_CHECK_NEAR(bare.volume, 0.0f, 1e-5f);
+    LW_CHECK(CoveredZones({ hide }) == CoveredZones({}));
+    LW_CHECK(CoveredZones({ shirt, leather, hide }) == CoveredZones({ shirt }));
+    hide.slot_mask |= Slot::kBody;
+    hide.outer_cloak = IsOuterCloak(hide, "FurCloak");
+    const auto legacy = MapClothing({ hide }, params);
+    LW_CHECK(!legacy.outer_cloak);
+    LW_CHECK_NEAR(legacy.insulation, 32.0f, 1e-5f);
+    LW_CHECK_NEAR(legacy.sealing, 0.20f, 1e-5f);
+    LW_CHECK_NEAR(legacy.volume, 20.0f, 1e-5f);
+    std::printf("CLOAK cloth+hide: insulation=%.2f seal=%.3f volume=%.2f; bare+hide: %.2f %.3f %.2f\n",
+        layer.insulation, layer.sealing, layer.volume, bare.insulation, bare.sealing, bare.volume);
+}
+
+LW_TEST(CloakLayer_RainUsesTheSameSealAndReportsItsContribution)
+{
+    const MapperParams params;
+    const Longwinter::Engine::Thermal::ThermalParams thermal;
+    Harvest harvest;
+    harvest.race_editor_id = "NordRace";
+    harvest.cell.cell_id = 1;
+    harvest.cell.weather_rain = true;
+    harvest.cell.weather_wind_speed = 0.4f;
+    harvest.clothing.push_back(Piece({}, ArmorClass::Clothing, Slot::kBody));
+    CellTemperatureState cells;
+    const auto shirt = Assemble(harvest, {}, cells, 3.0f, params, thermal);
+    auto cloak = Piece({ "ClothingNecklace" }, ArmorClass::Clothing, Slot::kCloakSlot);
+    cloak.outer_cloak = IsOuterCloak(cloak, {}, "Clothes/volsCloaks/Cape_gnd.nif");
+    harvest.clothing.push_back(cloak);
+    const auto layered = Assemble(harvest, {}, cells, 3.0f, params, thermal);
+    LW_CHECK(layered.clothing.outer_cloak.has_value());
+    LW_CHECK_NEAR(layered.input.clothing_insulation, 13.5f, 1e-5f);
+    LW_CHECK_NEAR(layered.input.clothing_sealing, 0.14f, 1e-5f);
+    LW_CHECK_NEAR(layered.input.clothing_volume, shirt.input.clothing_volume, 1e-5f);
+    LW_CHECK(shirt.wet.wetting > 0.0f);
+    LW_CHECK(layered.wet.wetting < shirt.wet.wetting);
+    LW_CHECK(layered.input.wetness < shirt.input.wetness);
+    const auto& outer = layered.clothing.outer_cloak.value();
+    LW_CHECK(Longwinter::Apply::PieceLine("Cape", outer.insulation, outer.sealing, {}, true) ==
+        "Cape (outer layer): +5 warmth, +4% wind blocked");
+    std::printf("CLOAK rain wetting=%.8f -> %.8f, wetness=%.8f -> %.8f after 3 s\n",
+        shirt.wet.wetting, layered.wet.wetting, shirt.input.wetness, layered.input.wetness);
+
+    auto custom = Piece({ "LongwinterCloak", "ArmorMaterialCustomCape" }, ArmorClass::Clothing, 1u << 18);
+    custom.outer_cloak = IsOuterCloak(custom);
+    SetMaterialOverride("CustomCape", { 40.0f, 0.60f, 100.0f });
+    const auto override = MapClothing({ custom }, params);
+    ClearMaterialOverrides();
+    LW_CHECK_NEAR(override.insulation, 10.0f, 1e-5f);
+    LW_CHECK_NEAR(override.sealing, 0.15f, 1e-5f);
+    LW_CHECK_NEAR(override.volume, 0.0f, 1e-5f);
 }

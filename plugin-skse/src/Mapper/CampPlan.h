@@ -460,7 +460,9 @@ namespace Longwinter::Mapper
         std::optional<float> companion_support_z; // alchemy art or the shell's separate rear clutter
     };
     void SeatOnFloor(LaidPiece& piece, const FloorPlane& floor, float lift);
-    LaidPiece BedMarkerPose(const LaidPiece& bed, BedArt art);
+    LaidPiece BedMarkerPose(const LaidPiece& bed, BedArt art, bool player_sleep = false);
+    enum class BedMarkerMatch { Unknown, Layout, PlayerSleep };
+    BedMarkerMatch MatchSpectralBedMarker(const LaidPiece& mat, const LaidPiece& marker, bool player_slot);
     LaidPiece AlchemyArtPose(const LaidPiece& bench);
 
     // The whole plan (tent, campfire, stations, in that order) at `anchor`.
@@ -487,7 +489,7 @@ namespace Longwinter::Mapper
     // player's. LayoutBed is that first one. Empty with no tent.
     std::vector<LaidPiece> LayoutBeds(const SiteAnchor& anchor, const MountPlan& plan, const MapperParams& params, bool original_size = false);
     bool FitsBedArt(const LaidPiece& slot, const LaidPiece& art);
-    bool FitsBedMarker(const LaidPiece& art, const LaidPiece& marker, BedArt kind);
+    bool FitsBedMarker(const LaidPiece& art, const LaidPiece& marker, BedArt kind, bool player_sleep = false);
     bool HasFittedWaxedFloor(const MountPlan& plan);
     bool HasLinedFloor(const MountPlan& plan);
     bool HasResizedTent(const MountPlan& plan);
@@ -680,7 +682,12 @@ namespace Longwinter::Mapper
     {
         Sleep,
         Strike,
-        Leave
+        Leave,
+        Sit,
+        LieDown,
+        Dismiss,
+        GetUp,
+        Stay
     };
     const char* ToString(TentChoice choice);
 
@@ -690,13 +697,76 @@ namespace Longwinter::Mapper
     enum class CampMenu
     {
         Tent,
-        Bed
+        Bed,
+        BedWithRest,
+        ConjuredBed,
+        ConjuredBedWithRest,
+        Sitting,
+        LyingDown,
+        Sleeping
     };
     const char* ToString(CampMenu menu);
     // The button's text in the game.
     const char* ChoiceLabel(TentChoice choice);
     std::span<const TentChoice> CampMenuChoices(CampMenu menu);
     TentChoice CampMenuChoiceFromButton(CampMenu menu, int button);
+    bool IsBedRestFollowUp(TentChoice choice);
+    std::optional<CampMenu> PlayerBedMenu(bool conjured, bool poses_available, std::uint32_t target,
+        std::uint32_t occupied, bool sleeping, bool transitioning);
+
+    enum class CampCreation { Other, PhysicalTent, ConjuredShelter };
+    bool CanCreateCamp(CampCreation creation, bool physical_active, bool conjured_active);
+
+    // The awake furniture uses the mat's centre and the sleeping heading.
+    LaidPiece BedRestPlacement(const LaidPiece& mat, BedArt art, TentChoice choice = TentChoice::Sit);
+    bool FitsBedRestPlacement(const LaidPiece& mat, const LaidPiece& marker, BedArt art);
+
+    enum class BedSleepAction { Wait, RestoreCamera, Activate, Confirm, Fallback };
+    struct BedSleepProgress
+    {
+        float elapsed = 0.0f;
+        float stable = 0.0f;
+        bool attempted = false;
+        float standing = 0.0f;
+        bool camera_requested = false;
+    };
+    struct BedSleepObservation
+    {
+        bool target_valid = false;
+        bool recovered = false;
+        bool controls_ready = false;
+        bool native_acknowledged = false;
+        bool standing_after_recovery = false;
+        bool can_restore_camera = false;
+    };
+    BedSleepAction StepBedSleepHandoff(BedSleepProgress& progress, const BedSleepObservation& observation, float delta);
+    bool ConfirmsBedSleep(std::uint32_t destination, std::uint32_t occupied, bool sleeping_pose, bool sleeping_menu);
+
+    enum class BedRestPhase { Loading, Entering, Resting, Leaving, Reloading };
+    enum class BedRestAction { Wait, Enter, Rest, Leave, Retire, Recover };
+
+    struct BedRestObservation
+    {
+        float elapsed = 0.0f;
+        bool marker_ready = false;
+        bool occupied = false;
+        bool seated = false;
+        bool detached = false;
+        bool stop = false;
+    };
+    BedRestAction StepBedRest(BedRestPhase phase, const BedRestObservation& reading);
+    bool BedRestCanReturnCamera(BedRestPhase phase, const BedRestObservation& reading,
+        bool same_camera, bool furniture_camera, bool looking);
+    bool BedRestKeepEntryCamera(bool player_target, bool third_person, bool furniture_camera, bool carried_root_matches);
+    std::optional<TentChoice> BedRestAfterRelease(BedRestPhase phase, std::optional<TentChoice> requested,
+        bool furniture_clear);
+
+    std::uint32_t ObserveCampFurniture(std::uint32_t previous, std::uint32_t current, bool in_furniture_transition,
+        std::uint32_t accepted_sleep_entry = 0);
+    bool BedRestInUse(BedRestPhase phase, bool entry_accepted, bool exact, bool another, bool in_furniture_transition);
+    bool CampRemovalTouchesUse(std::uint32_t furniture, std::uint32_t rest_tent,
+        std::span<const std::uint32_t> removing, std::span<const std::uint32_t> tents);
+    bool NoteDeferredCampExpiry(bool& already_deferred);
 
     // Fase 12 D (D274): what activating a piece of the camp does. Only the
     // player's bedroll has the camp menu (sleep, pack up, leave); the tent
