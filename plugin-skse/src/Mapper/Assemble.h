@@ -70,6 +70,10 @@ namespace Longwinter::Mapper
             float hearth = 0.0f;   // Camping Fogueira Duradoura: +insulation, campfire in camp radius, cold side
             float rest = 0.0f;     // Camping Descanso Revigorante: +sealing, in camp, cold side
             float conjure = 0.0f;  // Camping Abrigo Conjurado: +magic_bonus, inside a conjured shelter
+            float rainwise = 0.0f;
+            float trail_cook = 0.0f;
+            float dry_gear = 0.0f;
+            float seasoned_rest = 0.0f;
         } perk;
         // Fase 15 (D280-D284): a hot food or a hot drink is running on the
         // actor (Runtime::HotMeal reads the clocks, for the player only). The
@@ -145,6 +149,7 @@ namespace Longwinter::Mapper
         float thermometer_outdoor = 0.0f; // same fire and air, before optional canvas
         float thermometer_ambient = 0.0f;
         float cold_drying = 1.0f;
+        float food_cold_room = 0.0f; // warmth the current environment can use
         // D160: the water's balance this tick, every term, and its level.
         WetnessStep wet;
         WetnessLevel wet_level = WetnessLevel::Seco;
@@ -164,7 +169,8 @@ namespace Longwinter::Mapper
         CellTemperatureState& cells,
         float delta_seconds,
         const MapperParams& mapper,
-        const Engine::Thermal::ThermalParams& thermal);
+        const Engine::Thermal::ThermalParams& thermal,
+        bool preview_food = false);
 
     Apply::ShelterKind ReadingShelterOf(const Assembled& assembled, bool interior, bool in_field);
 

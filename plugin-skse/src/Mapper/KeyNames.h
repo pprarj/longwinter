@@ -4,8 +4,7 @@
 // Longwinter - Mapper (pure, D181)
 //
 // DirectInput key codes by the name a player reads on the keyboard. The ini
-// keeps the code (SkyUI's key map writes it); the SKSE Menu Framework page
-// showed the bare number in a slider, so it now picks from this list.
+// keeps the code. The SKSE Menu Framework page picks from this list.
 
 #include <cstdint>
 #include <span>

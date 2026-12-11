@@ -13,6 +13,7 @@
 #include "Apply/Visual.h"
 #include "Mapper/KeyNames.h"
 #include "Mapper/SettingsCatalog.h"
+#include "Mapper/SliderEdit.h"
 #include "Mapper/Weather.h"
 
 #include <set>
@@ -170,23 +171,68 @@ LW_TEST(conserto1113_bad_pct_reads_as_settled)
     LW_CHECK(!ReadPrecipitation(RainCloudyDlc2(), Clear(), -1.0f).rain);
 }
 
-// --- D181: the menus -------------------------------------------------------
+// --- The settings menu ----------------------------------------------------
 
-// One SkyUI column holds about 42 characters of label plus value (LW_MCM
-// ROW_CHARS); a Choice shows its longest name there. Text entries are cut
-// to fit by the MCM itself.
-LW_TEST(conserto1113_choice_rows_fit_one_mcm_column)
+LW_TEST(SmfSliders_IntegersAdvanceByOneAndSaturate)
 {
-    for (const auto& entry : SettingsCatalog()) {
-        if (entry.kind != SettingKind::Choice) {
-            continue;
-        }
-        std::size_t longest = 0;
-        for (const auto name : SettingChoices(entry)) {
-            longest = name.size() > longest ? name.size() : longest;
-        }
-        LW_CHECK(entry.label.size() + longest <= 42);
+    LW_CHECK(StepSlider(10, -5, 20, -1) == 9);
+    LW_CHECK(StepSlider(10, -5, 20, 1) == 11);
+    LW_CHECK(StepSlider(-5, -5, 20, -1) == -5);
+    LW_CHECK(StepSlider(20, -5, 20, 1) == 20);
+    constexpr auto max = std::numeric_limits<int>::max();
+    LW_CHECK(StepSlider(max - 1, 0, max, 1) == max);
+    LW_CHECK(StepSlider(max, 0, max, 1) == max);
+}
+
+LW_TEST(SmfSliders_DecimalsUseDisplayedPrecision)
+{
+    LW_CHECK_NEAR(StepSlider(42.0f, 0.0f, 100.0f, 1, 1), 42.1f, 1e-5);
+    LW_CHECK_NEAR(StepSlider(0.52f, 0.0f, 1.0f, 2, -1), 0.51f, 1e-6);
+    LW_CHECK_NEAR(StepSlider(0.524f, 0.0f, 1.0f, 2, 1), 0.53f, 1e-6);
+    LW_CHECK_NEAR(StepSlider(-0.12f, -1.0f, 1.0f, 2, -1), -0.13f, 1e-6);
+    LW_CHECK_NEAR(StepSlider(30.0f, 0.0f, 900.0f, 0, 1), 31.0f, 1e-6);
+    LW_CHECK(StepSlider(0.999f, 0.0f, 1.0f, 2, 1) == 0.999f);
+    LW_CHECK(StepSlider(0.0f, 0.0f, 1.0f, 2, -1) == 0.0f);
+    LW_CHECK(StepSlider(1.0f, 0.0f, 1.0f, 2, 1) == 1.0f);
+    LW_CHECK_NEAR(StepSlider(0.96f, 0.0f, 0.965f, 2, 1), 0.965f, 1e-6);
+    float value = 0.0f;
+    for (int i = 0; i < 100; ++i) {
+        value = StepSlider(value, 0.0f, 1.0f, 2, 1);
     }
+    LW_CHECK(value == 1.0f);
+}
+
+LW_TEST(SmfSliders_DragAndArrowReleaseCoalesceIntoOneCommit)
+{
+    const SliderEdit drag{.dragged = true, .active = true};
+    LW_CHECK(drag.KeepDrag(false));
+    LW_CHECK(!drag.Commit(false));
+    const SliderEdit arrow{.active = true, .arrow = true, .stepped = true};
+    LW_CHECK(arrow.Commit(true));
+    LW_CHECK(!arrow.KeepDrag(true));
+    const SliderEdit release{.released = true};
+    LW_CHECK(release.Commit(true));
+    LW_CHECK(!release.Commit(arrow.KeepDrag(true)));
+    const SliderEdit both{.released = true, .arrow = true, .stepped = true};
+    LW_CHECK(both.Commit(true));
+    LW_CHECK(!both.KeepDrag(true));
+    const SliderEdit at_limit{.arrow = true};
+    LW_CHECK(!at_limit.Commit(false));
+    LW_CHECK(!at_limit.Changed());
+    LW_CHECK(at_limit.Commit(true)); // flush a real preceding drag at the endpoint
+}
+
+LW_TEST(SmfSliders_LabelAndButtonsFitAcrossWidths)
+{
+    const auto wide = FitSlider(450.0f, 320.0f, 20.0f, 8.0f, 190.0f);
+    LW_CHECK(wide.label_inline && wide.arrows_inline);
+    LW_CHECK_NEAR(wide.width, 196.0f, 1e-6);
+    const auto long_label = FitSlider(250.0f, 190.0f, 20.0f, 8.0f, 230.0f);
+    LW_CHECK(!long_label.label_inline && long_label.arrows_inline);
+    LW_CHECK_NEAR(long_label.width, 190.0f, 1e-6);
+    const auto narrow = FitSlider(100.0f, 110.0f, 20.0f, 8.0f, 70.0f);
+    LW_CHECK(!narrow.label_inline && !narrow.arrows_inline);
+    LW_CHECK_NEAR(narrow.width, 100.0f, 1e-6);
 }
 
 LW_TEST(conserto1113_every_page_has_its_own_sentence)

@@ -23,6 +23,7 @@
 
 #include <string>
 #include <string_view>
+#include <optional>
 
 namespace Longwinter::Mapper
 {
@@ -44,6 +45,12 @@ namespace Longwinter::Mapper
 
     // Sets section.key = value in `text`. The value is trimmed first.
     IniWrite SetIniValue(std::string& text, std::string_view section, std::string_view key, std::string_view value);
+    // Removes all active occurrences. An inline comment becomes a standalone comment.
+    bool RemoveIniValue(std::string& text, std::string_view section, std::string_view key);
+
+    // Returns the whole INI after restoring the catalog defaults. Empty defaults
+    // remove overrides. Missing entries and equivalent values stay untouched.
+    std::optional<std::string> WithSettingDefaults(std::string_view text);
 
     // How the settings bridge spells each type: the shortest text that reads
     // back as the same float, "1"/"0" for a switch.

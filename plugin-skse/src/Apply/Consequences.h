@@ -77,6 +77,7 @@ namespace Longwinter::Apply
         // D309: the player is in the water (swimming) - the hold after waking
         // drops to resgate_intervalo_apos_acordar_agua_segundos.
         bool in_water = false;
+        float cold_recovery_seconds = 0.0f; // terminal frostbite only
     };
 
     // Estado que a camada carrega de um tique para o outro. So o relogio do
@@ -116,6 +117,7 @@ namespace Longwinter::Apply
         float frostbite_health_penalty = 0.0f; // fracao da vida maxima, [0, 1]
         float magicka_regen_penalty = 0.0f;    // fracao da regeneracao removida, [0, 1]
         float stamina_regen_penalty = 0.0f;    // fracao da regeneracao de stamina removida, [0, 1]
+        float heatstroke_stamina_penalty = 0.0f; // separate from stage and frostbitten body
         // D164: the health regeneration removed, [0, 1] - 1 while cold damage
         // runs and health sits on its floor (within dano_frio_piso_margem),
         // so regeneration and damage stop trading the same sliver each tick.
@@ -168,6 +170,29 @@ namespace Longwinter::Apply
         const ConsequenceParams& params,
         ConsequenceState& state);
 
+    inline constexpr float kThermalRecoverySeconds = 120.0f;
+
+    struct ThermalRecovery
+    {
+        float cold_elapsed = 0.0f; // zero with the legacy marker set means a full injury
+        float heat_left = 0.0f;    // zero means no heatstroke
+    };
+
+    struct RecoverySample
+    {
+        Engine::Thermal::Stage previous_stage = Engine::Thermal::Stage::Morno;
+        float environment = 0.0f;
+        float local_air = 0.0f;
+        float seconds = 0.0f;
+        bool resting_in_heat_regime = false;
+    };
+
+    ThermalRecovery RestoreThermalRecovery(bool frostbite, float cold_elapsed, float heat_left);
+    void AdvanceThermalRecovery(ThermalRecovery& recovery, Engine::Thermal::ThermalOutput& output, const RecoverySample& sample);
+    // Use only after applying the fall on the player. Returns whether it caused heatstroke.
+    bool RecordHeatFaint(ThermalRecovery& recovery, Engine::Thermal::Stage stage, const Consequences& fall);
+    float HeatstrokePenalty(const ThermalRecovery& recovery, const Consequences& consequences, Engine::Thermal::Difficulty difficulty);
+
     // A divida se paga no TEMPO DE RECUPERACAO, e so nele. Devolve os
     // parametros do tique com a taxa que leva de volta ao conforto dividida
     // pela divida - aquecer, vindo do frio; esfriar, vindo do calor - ate o
@@ -183,8 +208,7 @@ namespace Longwinter::Apply
 
     DebtBand ClassifyDebt(float debt, const ConsequenceParams& params);
 
-    // As tres curas do congelamento terminal. Nenhuma outra coisa apaga o
-    // marcador - nem voltar a banda de conforto.
+    // As tres curas imediatas do congelamento terminal.
     enum class FrostbiteCure
     {
         Nenhuma,

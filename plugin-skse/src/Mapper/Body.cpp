@@ -91,6 +91,10 @@ namespace Longwinter::Mapper
         const float ward_pass = 1.0f - std::clamp(Finite(env.ward, 0.0f), 0.0f, 1.0f);
         out.ward_stopped = out.wetting * (1.0f - ward_pass);
         out.wetting *= ward_pass;
+        if (env.exposed_rain) {
+            out.rainwise_stopped = out.wetting * std::clamp(Finite(env.rainwise, 0.0f), 0.0f, 1.0f);
+            out.wetting -= out.rainwise_stopped;
+        }
 
         // --- Drying (M1): one rate, every factor apart ---
         const float base = std::max(0.0f, Finite(params.secar, 0.0f));
@@ -127,7 +131,10 @@ namespace Longwinter::Mapper
         out.dry_wind = air_no_sun - out.dry_still;
         out.dry_air = air_no_sun * out.sun_factor;
         out.dry_sun = out.dry_air - air_no_sun;
-        out.dry_heat = base * std::max(0.0f, Finite(params.secar_por_calor, 0.0f)) * (fires + magic) * brake;
+        const float heat_drying = base * std::max(0.0f, Finite(params.secar_por_calor, 0.0f));
+        const float own_heat = std::clamp(Finite(env.own_fire_heat, 0.0f), 0.0f, fires);
+        out.dry_gear_added = heat_drying * own_heat * brake * std::clamp(Finite(env.dry_gear, 0.0f), 0.0f, 1.0f);
+        out.dry_heat = heat_drying * (fires + magic) * brake + out.dry_gear_added;
         // The shelter's own drying (D030), slowed by the cold as the air's
         // is (D157); it dries the naked too, so no brake.
         const float shelter = std::max(0.0f, Finite(env.shelter_dry, 0.0f));
@@ -155,6 +162,7 @@ namespace Longwinter::Mapper
             out.drying_held = out.drying > 0.0f;
             out.dry_air = 0.0f;
             out.dry_heat = 0.0f;
+            out.dry_gear_added = 0.0f;
             out.dry_shelter = 0.0f;
             out.dry_sun = 0.0f;
             out.dry_wind = 0.0f;

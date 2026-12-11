@@ -55,6 +55,7 @@ namespace Longwinter::Mapper
         HeatTier tier = HeatTier::Other;
         float distance_units = 0.0f; // unidades do jogo
         std::optional<HandWarmingFire> hand_warming_fire;
+        bool own_lit_fire = false;
     };
 
     std::optional<HandWarmingFire> FindHandWarmingFire(std::span<const NearbyHeat> nearby, std::uint32_t current = 0);
@@ -64,5 +65,6 @@ namespace Longwinter::Mapper
 
     // Unidades -> metros (D016) e faixa -> saida; descarta o que esta alem
     // do raio de busca.
-    Engine::Thermal::ThermalHeatSources BuildHeatSources(const std::vector<NearbyHeat>& nearby, const MapperParams& params);
+    Engine::Thermal::ThermalHeatSources BuildHeatSources(const std::vector<NearbyHeat>& nearby,
+        const MapperParams& params, bool own_lit_only = false);
 }

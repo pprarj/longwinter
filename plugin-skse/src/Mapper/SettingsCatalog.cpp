@@ -539,6 +539,15 @@ namespace Longwinter::Mapper
             T(kMagic, "Comida", "sComidas", "Hot foods (Plugin|FormID list)", "Skyrim.esm|0EBA01, Skyrim.esm|0F4314, Skyrim.esm|0F4315, Skyrim.esm|0F431B, Skyrim.esm|0F431C, Skyrim.esm|0F431D, Skyrim.esm|0F431E, Skyrim.esm|0F4320, Skyrim.esm|0EBA02, HearthFires.esm|00353D, HearthFires.esm|00353E, Dragonborn.esm|03CD5B"),
             T(kMagic, "Comida", "sBebidas", "Hot drinks (Plugin|FormID list)", "Longwinter_Core.esp|000929"),
             T(kMagic, "Comida", "sBebidasAlcoolicas", "Additional alcoholic drinks (Plugin|FormID list)", ""),
+            B(kMagic, "Comida", "bImpulsoLigado", "Immediate food and drink effects", "1"),
+            B(kMagic, "Comida", "bCartaoCalor", "Show Longwinter warmth in the SkyUI inventory", "1"),
+            F(kMagic, "Comida", "fImpulsoComidaQuente", "Hot food: immediate warming", "4", 0.0f, 20.0f, 0.5f, 1),
+            F(kMagic, "Comida", "fImpulsoBebidaQuente", "Hot drink: immediate warming", "3", 0.0f, 20.0f, 0.5f, 1),
+            F(kMagic, "Comida", "fImpulsoAlcool", "Alcohol: immediate warming", "2", 0.0f, 10.0f, 0.5f, 1),
+            F(kMagic, "Comida", "fImpulsoRefrescante", "Refreshing food: immediate cooling", "2", 0.0f, 5.0f, 0.5f, 1),
+            F(kMagic, "Comida", "fImpulsoTetoCalor", "Food and drink: warming ceiling", "64", 0.0f, 69.0f, 1.0f, 0),
+            F(kMagic, "Comida", "fImpulsoPisoRefrescante", "Refreshing food: cooling floor", "25", 0.0f, 50.0f, 1.0f, 0),
+            T(kMagic, "Comida", "sRefrescantes", "Refreshing items (Plugin|FormID list)", "HearthFires.esm|003534, HearthFires.esm|00353B"),
 
             // Consequences.
             F(kConsequences, "Consequencias", "fDanoCongelando", "Damage while Freezing", "0.002", 0.0f, 0.05f, 0.001f, 3),
@@ -750,6 +759,10 @@ namespace Longwinter::Mapper
             F(kPerks, "CSF", "fPerkFogueira", "Hearth perk", "4.0", 0.0f, 12.0f, 0.5f, 1),
             F(kPerks, "CSF", "fPerkDescanso", "Rest perk", "0.06", 0.0f, 0.2f, 0.01f, 2),
             F(kPerks, "CSF", "fPerkAbrigo", "Conjured shelter", "12.0", 0.0f, 24.0f, 1.0f, 1),
+            F(kPerks, "CSF", "fPerkRainwise", "Rainwise: share of rain stopped", "0.15", 0.0f, 1.0f, 0.01f, 2),
+            F(kPerks, "CSF", "fPerkTrailCook", "Trail Cook: extra immediate warmth from food", "0.25", 0.0f, 1.0f, 0.01f, 2),
+            F(kPerks, "CSF", "fPerkDryGear", "Dry Gear: extra drying from your campfire", "0.25", 0.0f, 1.0f, 0.01f, 2),
+            F(kPerks, "CSF", "fPerkSeasonedRest", "Seasoned Rest: extra duration after sleep", "0.20", 0.0f, 0.2f, 0.01f, 2),
             // Fase 17 (D294-D297): how the skills rise.
             B(kPerks, "CSF", "bAvisoNivel", "Show the skill level-up message", "1"),
             I(kPerks, "CSF", "iNivelInicial", "Skill: starting level", "15", 0.0f, 99.0f),

@@ -9,9 +9,10 @@
 //
 // The level runs from iNivelInicial (15) to iNivelMaximo (100), like a
 // vanilla skill on the CSF menu; one perk point every iNiveisPorPonto (25)
-// levels, never more points than perks left to buy (three per tree).
+// levels, never more points than perks left to buy.
 
 #include "Engine/Thermal/ThermalTypes.h"
+#include "Mapper/CampPluginIds.inc"
 #include "Mapper/MapperParams.h"
 
 #include <array>
@@ -37,9 +38,14 @@ namespace Longwinter::Mapper
     const char* ToString(SkillSource source);
     SkillTree TreeOf(SkillSource source);
 
-    // The perks each tree sells (D139: three, one rank each).
-    inline constexpr int kPerksPerTree = 3;
-    inline constexpr std::array<int, kPerksPerTree> kStandardPerkLevels{ 25, 50, 75 };
+    inline constexpr int kPerksPerTree = 5;
+    struct PerkRequirement
+    {
+        int level;
+        unsigned int global;
+    };
+    inline constexpr auto kStandardPerkRequirements =
+        std::to_array<PerkRequirement>({ LW_CSF_STANDARD_REQUIREMENTS });
     int PerkRequiredLevel(int standard_level, const MapperParams& params);
 
     struct SkillLevel
@@ -73,6 +79,7 @@ namespace Longwinter::Mapper
     // each level that is a multiple of iNiveisPorPonto, while points + owned
     // stay under kPerksPerTree.
     SkillAdvance AdvanceSkill(const SkillLevel& skill, float xp, int owned, const MapperParams& params);
+    bool RecoverLevel100Point(SkillLevel& skill, int owned, const MapperParams& params);
 
     // The repetition locks (D295), kept in globals of the CSF plugin. Hours
     // are GAME hours since the start of the game; a day is hours / 24.

@@ -237,6 +237,26 @@ namespace Longwinter::Runtime
             return piece;
         }
 
+        std::optional<Mapper::ClothingKey> ClothingKeyOf(const RE::TESObjectARMO* armor)
+        {
+            const auto* file = armor->GetFile(0);
+            if (!file || (armor->GetFormID() >> 24) == 0xFF) {
+                return std::nullopt;
+            }
+            return Mapper::MakeClothingKey(file->GetFilename(), armor->GetLocalFormID(), file->IsLight());
+        }
+
+        const RE::TESObjectARMO* FindClothing(const Mapper::ClothingKey& key)
+        {
+            auto* handler = RE::TESDataHandler::GetSingleton();
+            const auto* file = handler ? handler->LookupModByName(key.plugin) : nullptr;
+            if (!file || !Mapper::MakeClothingKey(file->GetFilename(), key.local_id, file->IsLight())) {
+                return nullptr;
+            }
+            const auto* armor = handler->LookupForm<RE::TESObjectARMO>(key.local_id, file->GetFilename());
+            return armor && ClothingKeyOf(armor) == key ? armor : nullptr;
+        }
+
         const char* FileOf(const RE::TESForm* form)
         {
             if (!form) {
@@ -314,6 +334,7 @@ namespace Longwinter::Runtime
     {
         _perk_survival_tenacity = _perk_survival_sealing = _perk_survival_warm_sip = nullptr;
         _perk_camping_hearth = _perk_camping_rest = _perk_camping_conjure = nullptr;
+        _perk_rainwise = _perk_trail_cook = _perk_dry_gear = _perk_seasoned_rest = nullptr;
         auto* handler = RE::TESDataHandler::GetSingleton();
         if (!handler) {
             spdlog::warn("CSF perks: TESDataHandler unavailable.");
@@ -326,6 +347,10 @@ namespace Longwinter::Runtime
         _perk_camping_hearth = handler->LookupForm<RE::BGSPerk>(LW_PERK_CAMPINGHEARTH, kCsf);
         _perk_camping_rest = handler->LookupForm<RE::BGSPerk>(LW_PERK_CAMPINGREST, kCsf);
         _perk_camping_conjure = handler->LookupForm<RE::BGSPerk>(LW_PERK_CAMPINGCONJURE, kCsf);
+        _perk_rainwise = handler->LookupForm<RE::BGSPerk>(LW_PERK_SURVIVALRAINWISE, kCsf);
+        _perk_trail_cook = handler->LookupForm<RE::BGSPerk>(LW_PERK_SURVIVALTRAILCOOK, kCsf);
+        _perk_dry_gear = handler->LookupForm<RE::BGSPerk>(LW_PERK_CAMPINGDRYGEAR, kCsf);
+        _perk_seasoned_rest = handler->LookupForm<RE::BGSPerk>(LW_PERK_CAMPINGSEASONEDREST, kCsf);
         struct Named
         {
             const char* name;
@@ -339,6 +364,10 @@ namespace Longwinter::Runtime
             { "CampingHearth", LW_PERK_CAMPINGHEARTH, _perk_camping_hearth },
             { "CampingRest", LW_PERK_CAMPINGREST, _perk_camping_rest },
             { "CampingConjure", LW_PERK_CAMPINGCONJURE, _perk_camping_conjure },
+            { "Rainwise", LW_PERK_SURVIVALRAINWISE, _perk_rainwise },
+            { "TrailCook", LW_PERK_SURVIVALTRAILCOOK, _perk_trail_cook },
+            { "DryGear", LW_PERK_CAMPINGDRYGEAR, _perk_dry_gear },
+            { "SeasonedRest", LW_PERK_CAMPINGSEASONEDREST, _perk_seasoned_rest },
         };
         int resolved = 0;
         for (const Named& p : all) {
@@ -606,12 +635,26 @@ namespace Longwinter::Runtime
 
     void Reader::ReadClothing(RE::Actor* actor, std::vector<Mapper::ClothingPiece>& out, bool no_init)
     {
+        auto worn = ReadWornClothing(actor, no_init);
+        for (const std::size_t index : Mapper::SelectWornClothing(worn)) {
+            out.push_back(std::move(worn[index]));
+        }
+    }
+
+    bool Reader::ClothingAvailable(const Mapper::ClothingKey& key)
+    {
+        return FindClothing(key) != nullptr;
+    }
+
+    std::vector<Mapper::ClothingPiece> Reader::ReadWornClothing(RE::Actor* actor, bool no_init, bool for_editor)
+    {
         // a_noInit = true: without it the read initialises the inventory of an
         // actor that has none yet - a write into the save, caused by a read.
         // Uninitialised, the map holds only the base container, nothing worn.
         const auto inventory = actor->GetInventory([](RE::TESBoundObject& object) { return object.IsArmor(); }, no_init);
         std::vector<Mapper::ClothingPiece> worn;
-        std::vector<Mapper::InventoryArmor> listed;
+        const bool use_personal = actor == RE::PlayerCharacter::GetSingleton() &&
+            (for_editor || !Config::Get().Clothing().empty());
         // The map's order is the order the per-slot lookup walks.
         for (const auto& [item, data] : inventory) {
             const auto& [count, entry] = data;
@@ -619,13 +662,24 @@ namespace Longwinter::Runtime
             if (!armor || count <= 0 || !entry || !entry->IsWorn()) {
                 continue;
             }
-            auto piece = PieceOf(armor);
-            listed.push_back({ piece.slot_mask, true, piece.outer_cloak });
-            worn.push_back(std::move(piece));
+            worn.push_back(ReadClothingPiece(armor, use_personal));
         }
-        for (const std::size_t index : Mapper::WornOnePass(listed)) {
-            out.push_back(std::move(worn[index]));
+        return worn;
+    }
+
+    Mapper::ClothingPiece Reader::ReadClothingPiece(const RE::TESObjectARMO* armor, bool use_personal)
+    {
+        auto piece = PieceOf(armor);
+        if (use_personal) {
+            if (const auto key = ClothingKeyOf(armor); key && FindClothing(*key) == armor) {
+                piece.key = key;
+                const auto& profiles = Config::Get().Clothing();
+                if (const auto profile = profiles.find(*key); profile != profiles.end()) {
+                    piece.personal = profile->second;
+                }
+            }
         }
+        return piece;
     }
 
     void Reader::ResolveExternalColdTents()
@@ -874,6 +928,8 @@ namespace Longwinter::Runtime
                     fires.emplace_back(ref->GetPosition(), out.size());
                 }
                 auto& heat = out.emplace_back(Mapper::NearbyHeat{ it->second.tier, distance });
+                heat.own_lit_fire = own_lit != 0 && id == own_lit && ref != greater_fire && ref->IsDynamicForm() &&
+                    !ref->IsDeleted() && !ref->IsMarkedForDeletion();
                 if (it->second.warms_hands && !ref->IsDeleted() && !ref->IsMarkedForDeletion()) {
                     heat.hand_warming_fire = Mapper::HandWarmingFire{ ref->GetFormID(), id, distance };
                 }
@@ -1050,6 +1106,20 @@ namespace Longwinter::Runtime
             }
             if (_perk_camping_conjure && actor->HasPerk(_perk_camping_conjure)) {
                 harvest.perk.conjure = params.perk_camping_conjure;
+            }
+            if (actor == RE::PlayerCharacter::GetSingleton()) {
+                if (_perk_rainwise && actor->HasPerk(_perk_rainwise)) {
+                    harvest.perk.rainwise = params.perk_rainwise;
+                }
+                if (_perk_trail_cook && actor->HasPerk(_perk_trail_cook)) {
+                    harvest.perk.trail_cook = params.perk_trail_cook;
+                }
+                if (_perk_dry_gear && actor->HasPerk(_perk_dry_gear)) {
+                    harvest.perk.dry_gear = params.perk_dry_gear;
+                }
+                if (_perk_seasoned_rest && actor->HasPerk(_perk_seasoned_rest)) {
+                    harvest.perk.seasoned_rest = params.perk_seasoned_rest;
+                }
             }
         }
 

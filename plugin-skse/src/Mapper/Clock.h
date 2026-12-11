@@ -32,4 +32,7 @@ namespace Longwinter::Mapper
     // all; any advance, a jump forward included (sleep, wait, a rescue), lets
     // the real time pass unchanged.
     ClockReading GateByClock(float real_seconds, float hours_before, float hours_now, float timescale);
+
+    // Credit eligible frame time only in an ordinary calendar interval.
+    float ThermalRecoveryTime(float elapsed, float eligible, float hours_before, float hours_now, float timescale);
 }

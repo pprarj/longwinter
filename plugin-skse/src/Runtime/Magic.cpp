@@ -24,6 +24,7 @@ namespace Longwinter::Runtime::Magic
             Mapper::ExternalMagicCatalog external;
             std::mutex relief_lock;
             std::vector<const Mapper::MagicCatalogEntry*> relief;
+            Mapper::DraughtCooldown draught; // guarded by relief_lock
             // D288: the vanilla MagicDamageFire keyword, and the hits counted
             // since the tick took them (under relief_lock).
             const RE::BGSKeyword* fire_keyword = nullptr;
@@ -165,21 +166,30 @@ namespace Longwinter::Runtime::Magic
                 if (!entry) {
                     return RE::BSEventNotifyControl::kContinue;
                 }
-                spdlog::info("MAGIC applied spell={} effect={:08X} line={} tier={}", entry->editor_id, a_event->magicEffect,
-                    Mapper::ToString(entry->line), Mapper::ToString(entry->tier));
-
                 switch (entry->line) {
-                case Mapper::MagicLine::Soothe:
                 case Mapper::MagicLine::Drink:
+                case Mapper::MagicLine::Soothe:
                 case Mapper::MagicLine::Dry: // D287: the steam dry moves the carried wetness in the tick
                     {
-                        std::scoped_lock lock(forms.relief_lock);
-                        forms.relief.push_back(entry);
-                    }
-                    // The relief waits for the tick; the drinking animation
-                    // plays when the effect lands, or it would come seconds late.
-                    if (native && entry->line == Mapper::MagicLine::Drink) {
-                        Visual::QueueDrink();
+                        const bool draught = native && entry->line == Mapper::MagicLine::Drink;
+                        unsigned int generation;
+                        {
+                            std::scoped_lock lock(forms.relief_lock);
+                            if (draught && !forms.draught.TryAccept(Mapper::DraughtCooldown::Clock::now())) {
+                                spdlog::info("MAGIC draught blocked cooldown=60s");
+                                return RE::BSEventNotifyControl::kContinue;
+                            }
+                            forms.relief.push_back(entry);
+                            generation = forms.load_generation.load();
+                        }
+                        // The animation can start before the tick, but must not cross a save load.
+                        if (const auto* tasks = draught ? SKSE::GetTaskInterface() : nullptr) {
+                            tasks->AddTask([generation] {
+                                if (generation == F().load_generation.load()) {
+                                    Visual::PlayDrinkOnGameThread();
+                                }
+                            });
+                        }
                     }
                     break;
                 case Mapper::MagicLine::Shelter:
@@ -218,6 +228,8 @@ namespace Longwinter::Runtime::Magic
                 default:
                     break;
                 }
+                spdlog::info("MAGIC applied spell={} effect={:08X} line={} tier={}", entry->editor_id, a_event->magicEffect,
+                    Mapper::ToString(entry->line), Mapper::ToString(entry->tier));
                 return RE::BSEventNotifyControl::kContinue;
             }
         };
@@ -326,12 +338,13 @@ namespace Longwinter::Runtime::Magic
         SetSootheXp(true);
         SetRecastXp({}, "reset");
         auto& forms = F();
+        std::scoped_lock lock(forms.relief_lock);
         ++forms.load_generation;
         for (auto& pending : forms.pending_shelters) {
             pending = 0;
         }
-        std::scoped_lock lock(forms.relief_lock);
         forms.relief.clear();
+        forms.draught = {};
         forms.fire_hits = 0;
     }
 

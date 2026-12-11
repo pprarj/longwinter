@@ -1,4 +1,5 @@
 #include "Mapper/Clothing.h"
+#include "Mapper/WornArmor.h"
 
 #include <algorithm>
 #include <array>
@@ -115,6 +116,22 @@ namespace Longwinter::Mapper
             return out;
         }
 
+        std::optional<MaterialValues> BuiltinMaterial(std::string_view name)
+        {
+            for (const auto& row : kMaterials) {
+                if (row.name == name) {
+                    return row.values;
+                }
+            }
+            const std::string lowered = Lower(name);
+            for (const auto& row : kFamilies) {
+                if (lowered.find(row.needle) != std::string::npos) {
+                    return row.values;
+                }
+            }
+            return std::nullopt;
+        }
+
         enum class Zone
         {
             Head,
@@ -229,16 +246,25 @@ namespace Longwinter::Mapper
         {
             MaterialValues values;
             Layer layer = Layer::Neutral;
+            ClothingSource source = ClothingSource::Inferred;
         };
 
         Resolved ResolvePiece(const ClothingPiece& piece, const MapperParams& params)
         {
+            if (piece.personal && piece.personal->material != ClothingMaterial::Automatic) {
+                const auto material = piece.personal->material;
+                return { material == ClothingMaterial::Custom ? piece.personal->custom : ClothingPreset(material),
+                    Layer::Material, ClothingSource::Personal };
+            }
             for (const auto& keyword : piece.keyword_editor_ids) {
                 const auto name = MaterialNameFromKeyword(keyword);
                 if (!name) {
                     continue;
                 }
-                if (const auto values = LookupMaterial(*name)) {
+                if (const auto found = Overrides().find(*name); found != Overrides().end()) {
+                    return { found->second, Layer::Material, ClothingSource::SharedMaterial };
+                }
+                if (const auto values = BuiltinMaterial(*name)) {
                     return { *values, Layer::Material };
                 }
             }
@@ -275,18 +301,22 @@ namespace Longwinter::Mapper
         if (const auto it = overrides.find(material_name); it != overrides.end()) {
             return it->second;
         }
-        for (const auto& row : kMaterials) {
-            if (row.name == material_name) {
-                return row.values;
-            }
+        return BuiltinMaterial(material_name);
+    }
+
+    MaterialValues ClothingPreset(ClothingMaterial material)
+    {
+        switch (material) {
+        case ClothingMaterial::Cloth: return BuiltinMaterial("cloth").value();
+        case ClothingMaterial::Wool: return BuiltinMaterial("wool").value();
+        case ClothingMaterial::Fur: return BuiltinMaterial("Hide").value();
+        case ClothingMaterial::WaxedCloth: {
+            auto values = BuiltinMaterial("cloth").value();
+            values.sealing = BuiltinMaterial("Leather")->sealing;
+            return values;
         }
-        const std::string lowered = Lower(material_name);
-        for (const auto& row : kFamilies) {
-            if (lowered.find(row.needle) != std::string::npos) {
-                return row.values;
-            }
+        default: return {};
         }
-        return std::nullopt;
     }
 
     void SetMaterialOverride(std::string_view material_name, const MaterialValues& values)
@@ -317,6 +347,24 @@ namespace Longwinter::Mapper
         }
         return (piece.slot_mask & Slot::kCloakSlot) != 0 &&
             (HasCloakToken(editor_id) || IsCloakModel(male_world_model) || IsCloakModel(female_world_model));
+    }
+
+    bool UsesCloakLayer(const ClothingPiece& piece)
+    {
+        if (piece.personal && piece.personal->cloak != ClothingCloak::Automatic) {
+            return piece.personal->cloak == ClothingCloak::Yes && IsCloakAccessory(piece.slot_mask);
+        }
+        return piece.outer_cloak;
+    }
+
+    std::vector<std::size_t> SelectWornClothing(const std::vector<ClothingPiece>& worn)
+    {
+        std::vector<InventoryArmor> listed;
+        listed.reserve(worn.size());
+        for (const auto& piece : worn) {
+            listed.push_back({ piece.slot_mask, true, UsesCloakLayer(piece) });
+        }
+        return WornOnePass(listed);
     }
 
     ClothingTotals MapClothing(const std::vector<ClothingPiece>& pieces, const MapperParams& params)
@@ -361,7 +409,7 @@ namespace Longwinter::Mapper
 
         std::optional<std::size_t> cloak;
         for (std::size_t i = 0; i < pieces.size(); ++i) {
-            if (!pieces[i].outer_cloak || covers_any[i] || pieces[i].slot_mask == 0) {
+            if (!UsesCloakLayer(pieces[i]) || covers_any[i] || pieces[i].slot_mask == 0) {
                 continue;
             }
             const auto& values = resolved[i].values;
@@ -377,6 +425,9 @@ namespace Longwinter::Mapper
             const float sealing = weight * (1.0f - std::clamp(torso_sealing, 0.0f, 1.0f)) * values.sealing;
             totals.insulation += insulation;
             totals.sealing += sealing;
+            if (pieces[*cloak].personal && pieces[*cloak].personal->material != ClothingMaterial::Automatic) {
+                totals.volume += weight * values.volume;
+            }
             totals.outer_cloak = CloakContribution{ *cloak, insulation, sealing };
             covers_any[*cloak] = true; // diagnostic counts include the selected layer
         }
@@ -420,12 +471,24 @@ namespace Longwinter::Mapper
     PieceReading ReadPiece(const ClothingPiece& piece, const MapperParams& params)
     {
         PieceReading out;
-        out.values = ResolvePiece(piece, params).values;
+        const auto resolved = ResolvePiece(piece, params);
+        out.values = resolved.values;
+        out.source = piece.personal ? ClothingSource::Personal : resolved.source;
         for (const Zone zone : kZones) {
             if ((piece.slot_mask & ZoneMask(zone)) != 0) {
                 out.covers = true;
             }
         }
         return out;
+    }
+
+    bool CanHangClothing(const ClothingPiece& piece, const MapperParams& params)
+    {
+        if (UsesCloakLayer(piece)) {
+            return true;
+        }
+        const auto reading = ReadPiece(piece, params);
+        return reading.covers && (piece.armor_class == ArmorClass::Heavy ||
+            reading.values.insulation >= ClothingPreset(ClothingMaterial::Wool).insulation);
     }
 }

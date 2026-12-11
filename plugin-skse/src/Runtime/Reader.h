@@ -76,6 +76,11 @@ namespace Longwinter::Runtime
             _last_external_tent = 0;
         }
 
+        // Game thread. Includes equipped accessories that the thermal selection drops.
+        std::vector<Mapper::ClothingPiece> ReadWornClothing(RE::Actor* actor, bool no_init, bool for_editor = false);
+        Mapper::ClothingPiece ReadClothingPiece(const RE::TESObjectARMO* armor, bool use_personal);
+        static bool ClothingAvailable(const Mapper::ClothingKey& key);
+
     private:
         Reader() = default;
 
@@ -133,5 +138,9 @@ namespace Longwinter::Runtime
         RE::BGSPerk* _perk_camping_hearth = nullptr;
         RE::BGSPerk* _perk_camping_rest = nullptr;
         RE::BGSPerk* _perk_camping_conjure = nullptr;
+        RE::BGSPerk* _perk_rainwise = nullptr;
+        RE::BGSPerk* _perk_trail_cook = nullptr;
+        RE::BGSPerk* _perk_dry_gear = nullptr;
+        RE::BGSPerk* _perk_seasoned_rest = nullptr;
     };
 }

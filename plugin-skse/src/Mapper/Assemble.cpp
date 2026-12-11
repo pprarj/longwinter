@@ -19,7 +19,8 @@ namespace Longwinter::Mapper
         CellTemperatureState& cells,
         float delta_seconds,
         const MapperParams& mapper,
-        const ThermalParams& thermal)
+        const ThermalParams& thermal,
+        bool preview_food)
     {
         Assembled out;
         ThermalInput& in = out.input;
@@ -185,6 +186,14 @@ namespace Longwinter::Mapper
         env.snow_block = shelter_wet.snow_block;
         env.shelter_dry = shelter_wet.dry;
         env.ward = WardShare(harvest.magic, mapper); // D286
+        if (env.exposed_rain && perk(harvest.perk.rainwise) > 0.0f &&
+            (CoveredZones(harvest.clothing)[1] || out.clothing.outer_cloak)) {
+            env.rainwise = harvest.perk.rainwise;
+        }
+        if (perk(harvest.perk.dry_gear) > 0.0f) {
+            env.own_fire_heat = SumHeatSources(BuildHeatSources(harvest.heat, mapper, true), thermal);
+            env.dry_gear = harvest.perk.dry_gear;
+        }
         out.wet = StepWetnessDetailed(state.wetness, in.clothing_sealing, env, dt, mapper);
         in.evaporation = out.wet.evaporation;
         out.water_share = StepWaterShare(state.water_share, state.wetness, out.wet, harvest.activity.swimming); // D337
@@ -229,17 +238,17 @@ namespace Longwinter::Mapper
         // heat has no influence, unless [Comida] bNoBasico. ABOVE the shelter
         // offset, which reads every heat term ---
         auto external_fires = BuildHeatSources(harvest.external_fires, mapper);
-        if ((harvest.hot_food_active || harvest.hot_drink_active || harvest.alcohol_active) && HotCounts(in.difficulty, mapper)) {
-            const float food = harvest.hot_food_active ? perk(mapper.comida_calor) : 0.0f;
-            float drink = harvest.alcohol_active ? kAlcoholWarmth : 0.0f;
-            if (harvest.hot_drink_active) {
-                drink = perk(mapper.bebida_calor) + perk(harvest.perk.warm_sip);
-            }
+        if ((preview_food || harvest.hot_food_active || harvest.hot_drink_active || harvest.alcohol_active) &&
+            HotCounts(in.difficulty, mapper)) {
+            const auto food = harvest.hot_food_active ? HotKind::Food : HotKind::None;
+            const auto drink = harvest.hot_drink_active ? HotKind::Drink : harvest.alcohol_active ? HotKind::Alcohol : HotKind::None;
             ThermalInput probe = in;
             probe.external_fire_sources = external_fires;
-            const HotTaken taken = CapHotHeat(food, drink, std::move(probe), out.sheltered, thermal);
+            const HotTaken taken = CapHotHeat(ProfileFor(food, mapper).warmth,
+                ProfileFor(drink, mapper, harvest.perk.warm_sip).warmth, std::move(probe), out.sheltered, thermal);
             in.hot_food_bonus = taken.food;
             in.hot_drink_bonus = taken.drink;
+            out.food_cold_room = taken.room;
         }
 
         // D114/D160: what the skin could not spend on warming dries the

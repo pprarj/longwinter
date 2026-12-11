@@ -29,7 +29,7 @@ namespace Longwinter::Runtime::Skill
         struct State
         {
             std::array<TreeForms, kTrees> trees;
-            std::array<RE::TESGlobal*, Mapper::kPerksPerTree> requirements{};
+            std::array<RE::TESGlobal*, Mapper::kStandardPerkRequirements.size()> requirements{};
             RE::TESGlobal* lock_mount = nullptr;
             RE::TESGlobal* lock_fire = nullptr;
             RE::TESGlobal* lock_sleep_day = nullptr;
@@ -111,10 +111,10 @@ namespace Longwinter::Runtime::Skill
 
         void RefreshRequirements()
         {
-            constexpr auto& levels = Mapper::kStandardPerkLevels;
+            constexpr auto& requirements = Mapper::kStandardPerkRequirements;
             const auto& params = Config::Get().Mapper();
-            for (std::size_t i = 0; i < levels.size(); ++i) {
-                Write(S().requirements[i], static_cast<float>(Mapper::PerkRequiredLevel(levels[i], params)));
+            for (std::size_t i = 0; i < requirements.size(); ++i) {
+                Write(S().requirements[i], static_cast<float>(Mapper::PerkRequiredLevel(requirements[i].level, params)));
             }
         }
 
@@ -250,12 +250,18 @@ namespace Longwinter::Runtime::Skill
             RefreshRequirements();
             for (std::size_t i = 0; i < kTrees; ++i) {
                 auto& t = s.trees[i];
-                const Mapper::SkillLevel now = Level(t);
+                Mapper::SkillLevel now = Level(t);
                 if (Read(t.level, 0.0f) != static_cast<float>(now.level)) {
                     spdlog::info("SKILL start tree={} level={}->{}", Mapper::ToString(static_cast<Mapper::SkillTree>(i)),
                         Read(t.level, 0.0f), now.level);
                     Write(t.level, static_cast<float>(now.level));
                     Write(t.ratio, now.ratio);
+                }
+                const int owned = OwnedPerks(t);
+                if (Mapper::RecoverLevel100Point(now, owned, Config::Get().Mapper())) {
+                    Write(t.points, static_cast<float>(now.points));
+                    spdlog::info("SKILL restored level 100 point tree={} points={} owned={}",
+                        Mapper::ToString(static_cast<Mapper::SkillTree>(i)), now.points, owned);
                 }
             }
             const Mapper::SkillLevel sv = Level(s.trees[0]);
@@ -278,14 +284,18 @@ namespace Longwinter::Runtime::Skill
         constexpr const char* kCsf = LW_CSF_PLUGIN_NAME;
         const auto glob = [&](RE::FormID id) { return handler->LookupForm<RE::TESGlobal>(id, kCsf); };
         const auto perk = [&](RE::FormID id) { return handler->LookupForm<RE::BGSPerk>(id, kCsf); };
-        s.requirements = { glob(LW_GLOB_CSF_REQUIRED_25), glob(LW_GLOB_CSF_REQUIRED_50), glob(LW_GLOB_CSF_REQUIRED_75) };
+        for (std::size_t i = 0; i < s.requirements.size(); ++i) {
+            s.requirements[i] = glob(Mapper::kStandardPerkRequirements[i].global);
+        }
         s.trees[0] = { glob(LW_GLOB_CSF_SURVIVAL_LEVEL), glob(LW_GLOB_CSF_SURVIVAL_PROGRESS), glob(LW_GLOB_CSF_SURVIVAL_PERKPOINTS),
             glob(LW_GLOB_CSF_SURVIVAL_LEGENDARY), glob(LW_GLOB_CSF_SURVIVAL_SHOWLEVELUP),
-            { perk(LW_PERK_SURVIVALTENACITY), perk(LW_PERK_SURVIVALSEALING), perk(LW_PERK_SURVIVALWARMSIP) },
+            { perk(LW_PERK_SURVIVALTENACITY), perk(LW_PERK_SURVIVALSEALING), perk(LW_PERK_SURVIVALWARMSIP),
+                perk(LW_PERK_SURVIVALRAINWISE), perk(LW_PERK_SURVIVALTRAILCOOK) },
             handler->LookupForm<RE::SpellItem>(LW_CSF_POWER_SURVIVAL, kCsf), LW_CSF_SKILL_SURVIVAL };
         s.trees[1] = { glob(LW_GLOB_CSF_CAMPING_LEVEL), glob(LW_GLOB_CSF_CAMPING_PROGRESS), glob(LW_GLOB_CSF_CAMPING_PERKPOINTS),
             glob(LW_GLOB_CSF_CAMPING_LEGENDARY), glob(LW_GLOB_CSF_CAMPING_SHOWLEVELUP),
-            { perk(LW_PERK_CAMPINGHEARTH), perk(LW_PERK_CAMPINGREST), perk(LW_PERK_CAMPINGCONJURE) },
+            { perk(LW_PERK_CAMPINGHEARTH), perk(LW_PERK_CAMPINGREST), perk(LW_PERK_CAMPINGCONJURE),
+                perk(LW_PERK_CAMPINGDRYGEAR), perk(LW_PERK_CAMPINGSEASONEDREST) },
             handler->LookupForm<RE::SpellItem>(LW_CSF_POWER_CAMPING, kCsf), LW_CSF_SKILL_CAMPING };
         s.lock_mount = glob(LW_GLOB_CSF_LOCK_MOUNT);
         s.lock_fire = glob(LW_GLOB_CSF_LOCK_FIRE);

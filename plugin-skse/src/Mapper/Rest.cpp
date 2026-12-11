@@ -61,6 +61,7 @@ namespace Longwinter::Mapper
             return out;
         }
         out.in_camp = true;
+        out.physical_tent = tent;
         out.pieces = static_cast<int>(mounted.size()) + (conjured_camp ? 1 : 0);
         out.comfort = ComfortSum(mounted) + (conjured_camp ? NonNegative(params.magia_conforto_maior) : 0.0f);
         if (campfire_in_radius) {
@@ -70,10 +71,11 @@ namespace Longwinter::Mapper
         return out;
     }
 
-    float RestCapSeconds(float comfort, const MapperParams& params, float timescale)
+    float RestCapSeconds(float comfort, const MapperParams& params, float timescale, float seasoned_rest)
     {
         const float scale = (std::isfinite(timescale) && timescale > 0.0f) ? timescale : kDefaultTimescale;
-        return NonNegative(comfort) * NonNegative(params.segundos_por_ponto_de_conforto) / scale;
+        const float cap = NonNegative(comfort) * NonNegative(params.segundos_por_ponto_de_conforto) / scale;
+        return cap * (1.0f + std::clamp(Finite(seasoned_rest), 0.0f, 0.20f));
     }
 
     float StepRest(float remaining, bool in_camp, float cap, float dt, const MapperParams& params)

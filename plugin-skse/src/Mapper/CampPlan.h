@@ -460,6 +460,17 @@ namespace Longwinter::Mapper
         std::optional<float> companion_support_z; // alchemy art or the shell's separate rear clutter
     };
     void SeatOnFloor(LaidPiece& piece, const FloorPlane& floor, float lift);
+
+    enum class WardrobeStyle { Fur, Waxed, Spirit };
+    struct WardrobePlacement
+    {
+        WardrobeStyle style;
+        std::array<float, 3> position;
+        FloorTilt tilt;
+        float heading;
+    };
+    std::optional<WardrobePlacement> PlanWardrobe(const LaidPiece& shell, const Shelter& shelter);
+
     LaidPiece BedMarkerPose(const LaidPiece& bed, BedArt art, bool player_sleep = false);
     enum class BedMarkerMatch { Unknown, Layout, PlayerSleep };
     BedMarkerMatch MatchSpectralBedMarker(const LaidPiece& mat, const LaidPiece& marker, bool player_slot);

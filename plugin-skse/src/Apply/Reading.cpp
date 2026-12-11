@@ -277,9 +277,9 @@ namespace Longwinter::Apply
             lines.push_back(std::format("Available perk points — {} Survival and {} Camping.",
                 *input.survival_perk_points, *input.camping_perk_points));
         }
-        if (const auto& levels = input.adjusted_perk_levels) {
-            lines.push_back(std::format("Your settings change the perk levels in both trees to {}, {} and {}.",
-                (*levels)[0], (*levels)[1], (*levels)[2]));
+        if (input.perk_level_cap) {
+            lines.push_back(std::format("Your settings cap perk level requirements at {} in both trees.",
+                *input.perk_level_cap));
         }
         return lines;
     }

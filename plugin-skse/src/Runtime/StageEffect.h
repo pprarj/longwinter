@@ -39,9 +39,11 @@ namespace Longwinter::Runtime::StageEffect
         FrostHands,
         FrostFeet,
         // D341: the cold damage while the stage deals it.
-        ColdDamage
+        ColdDamage,
+        Heatstroke,
+        Count
     };
-    inline constexpr std::size_t kConditionCount = 8;
+    inline constexpr std::size_t kConditionCount = static_cast<std::size_t>(Condition::Count);
 
     // D340 (sonda): on every Magic menu open, log each active effect the
     // player carries - ours and the others - so a round says whether ours were

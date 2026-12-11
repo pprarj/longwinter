@@ -257,10 +257,20 @@ namespace Longwinter::Mapper
             { "Comida", "fBebidaCalor", &MP::bebida_calor },
             { "Comida", "fBebidaHoras", &MP::bebida_horas },
             { "Comida", "fBebidaTetoHoras", &MP::bebida_teto_horas },
+            { "Comida", "fImpulsoComidaQuente", &MP::comida_impulso_quente },
+            { "Comida", "fImpulsoBebidaQuente", &MP::comida_impulso_bebida },
+            { "Comida", "fImpulsoAlcool", &MP::comida_impulso_alcool },
+            { "Comida", "fImpulsoRefrescante", &MP::comida_impulso_resfriar },
+            { "Comida", "fImpulsoTetoCalor", &MP::comida_impulso_teto },
+            { "Comida", "fImpulsoPisoRefrescante", &MP::comida_impulso_piso },
             // Fase 8: CSF perks - ligado e valores por perk.
             { "CSF", "fPerkTenacidade", &MP::perk_survival_tenacity },
             { "CSF", "fPerkVedacaoSurv", &MP::perk_survival_sealing },
             { "CSF", "fPerkGoleAquecido", &MP::perk_survival_warm_sip },
+            { "CSF", "fPerkRainwise", &MP::perk_rainwise },
+            { "CSF", "fPerkTrailCook", &MP::perk_trail_cook },
+            { "CSF", "fPerkDryGear", &MP::perk_dry_gear },
+            { "CSF", "fPerkSeasonedRest", &MP::perk_seasoned_rest },
             { "CSF", "fPerkFogueira", &MP::perk_camping_hearth },
             { "CSF", "fPerkDescanso", &MP::perk_camping_rest },
             { "CSF", "fPerkAbrigo", &MP::perk_camping_conjure },
@@ -715,6 +725,8 @@ namespace Longwinter::Mapper
         apply_bool("Umidade", "bMolhandoNaoSeca", mapper.molhando_nao_seca); // D264
         apply_bool("Visual", "bSomGelo", visual.som_gelo_ligado);           // D266
         apply_bool("Comida", "bLigado", mapper.comida_ligado);              // D281
+        apply_bool("Comida", "bImpulsoLigado", mapper.comida_impulso_ligado);
+        apply_bool("Comida", "bCartaoCalor", mapper.comida_cartao);
         apply_bool("Comida", "bNoBasico", mapper.comida_no_basico);         // D282
         apply_bool("Magia", "bVentoSegura", mapper.magia_vento_segura);     // D289
         apply_bool("Abrigo", "bEnceradaSoltaMolhado", mapper.material_encerada.solta_molhado); // D335
@@ -949,6 +961,14 @@ namespace Longwinter::Mapper
         if (const auto value = ini.Get("Comida", "sBebidasAlcoolicas")) {
             if (ParseHotList(*value).rejected == 0) {
                 mapper.alcool_lista = *value;
+                ++result.applied;
+            } else {
+                ++result.rejected;
+            }
+        }
+        if (const auto value = ini.Get("Comida", "sRefrescantes")) {
+            if (ParseHotList(*value).rejected == 0) {
+                mapper.comida_refrescante_lista = *value;
                 ++result.applied;
             } else {
                 ++result.rejected;

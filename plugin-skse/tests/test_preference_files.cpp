@@ -1,6 +1,7 @@
 #include "TestFramework.h"
 
 #include "Mapper/Clothing.h"
+#include "Mapper/ClothingOverrides.h"
 #include "Mapper/Ini.h"
 #include "Mapper/IniWriter.h"
 #include "Runtime/PreferenceFiles.h"
@@ -110,6 +111,40 @@ LW_TEST(Preferences_MigratesBytesAndRetainsPersonalsAcrossReplacement)
         kLegacy.size());
 }
 
+LW_TEST(Preferences_ClothingPersistsAndPreservesAnEqualStampExternalEdit)
+{
+    TempFiles temp;
+    auto& files = temp.preferences;
+    const auto& personal = files.Path(PreferenceSource::Personal);
+    const auto key = M::MakeClothingKey("Mod [cloth].esp", 0x823, true).value();
+    const M::ClothingOverride coat{ M::ClothingMaterial::Wool, M::ClothingCloak::Automatic, {} };
+    const std::string old = "[Unknown]\r\nNeighbor = old\r\n";
+    WriteFixture(personal, old);
+    const auto before = files.Read();
+    std::string text = before.bytes.value();
+    LW_CHECK(M::EditClothingOverride(text, key, coat));
+    const std::string external = "[Unknown]\r\nNeighbor = new\r\n";
+    WriteFixture(personal, external);
+    fs::last_write_time(personal, before.stamp.time);
+    LW_CHECK(files.Inspect() == before.stamp);
+    LW_CHECK(files.Store(before, text) == std::make_error_code(std::errc::resource_unavailable_try_again));
+    LW_CHECK_EQ(ReadFixture(personal), external);
+
+    const auto fresh = files.Read();
+    text = fresh.bytes.value();
+    LW_CHECK(M::EditClothingOverride(text, key, coat));
+    LW_CHECK(!files.Store(fresh, text));
+    PreferenceFiles after_restart(temp.directory);
+    const auto reloaded = after_restart.Read();
+    LW_CHECK(reloaded.bytes->starts_with(external));
+    LW_CHECK(M::ReadClothingOverrides(M::Ini::Parse(*reloaded.bytes)).at(key) == coat);
+    std::string restored = *reloaded.bytes;
+    LW_CHECK(M::EditClothingOverride(restored, key, std::nullopt));
+    LW_CHECK(!after_restart.Store(reloaded, restored));
+    LW_CHECK(M::ReadClothingOverrides(M::Ini::Parse(ReadFixture(personal))).empty());
+    LW_CHECK(ReadFixture(personal).starts_with(external));
+}
+
 LW_TEST(Preferences_CleanDefaultsAndVisibleEdits)
 {
     TempFiles temp;
@@ -207,4 +242,59 @@ LW_TEST(Preferences_ConcurrentPersonalCreationWinsOverMigrationAndMenu)
     LW_CHECK_EQ(ReadFixture(personal), migration.copied ? kLegacy : other);
     LW_CHECK_EQ(ReadFixture(legacy), kLegacy);
     std::printf("PREFERENCES concurrent migration and menu publishing: exactly one winner\n");
+}
+
+LW_TEST(Preferences_ResetAdoptsTheOwnerAndRejectsStaleOrLockedWrites)
+{
+    TempFiles temp;
+    auto& files = temp.preferences;
+    const auto& legacy = files.Path(PreferenceSource::Legacy);
+    const auto& personal = files.Path(PreferenceSource::Personal);
+    WriteFixture(legacy, kLegacy);
+    auto initial = files.Read();
+    LW_CHECK(!files.Store(initial, M::WithSettingDefaults(*initial.bytes).value()));
+    LW_CHECK_EQ(ReadFixture(legacy), kLegacy);
+    LW_CHECK(files.Read().stamp.source == PreferenceSource::Personal);
+
+    const auto key = M::MakeClothingKey("My Coat.esp", 0x823, true).value();
+    const M::ClothingOverride coat{ M::ClothingMaterial::Wool, M::ClothingCloak::Automatic, {} };
+    std::string edited =
+        "[Geral]\r\niDificuldade=2\r\n[Leitura]\r\niTecla=39\r\n"
+        "[Thermometer]\r\nfBarX=0.70\r\n[Inicio]\r\nUncataloguedIntro=1\r\n"
+        "[Comida]\r\nsBebidasAlcoolicas=Skyrim.esm|034C5D ; preserve\r\n";
+    LW_CHECK(M::EditClothingOverride(edited, key, coat));
+    WriteFixture(personal, edited);
+    initial = files.Read();
+    const auto reset = M::WithSettingDefaults(*initial.bytes).value();
+
+    HANDLE locked = CreateFileW(personal.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    LW_CHECK(locked != INVALID_HANDLE_VALUE);
+    if (locked != INVALID_HANDLE_VALUE) {
+        const auto error = files.Store(initial, reset);
+        CloseHandle(locked);
+        LW_CHECK_EQ(error.value(), static_cast<int>(ERROR_SHARING_VIOLATION));
+    }
+    LW_CHECK_EQ(ReadFixture(personal), edited);
+    constexpr std::string_view before_intro = "UncataloguedIntro=1";
+    edited.replace(edited.find(before_intro), before_intro.size(), "UncataloguedIntro=2");
+    WriteFixture(personal, edited);
+    fs::last_write_time(personal, initial.stamp.time);
+    LW_CHECK(files.Inspect() == initial.stamp);
+    LW_CHECK(files.Store(initial, reset) == std::make_error_code(std::errc::resource_unavailable_try_again));
+    LW_CHECK_EQ(ReadFixture(personal), edited);
+
+    initial = files.Read();
+    LW_CHECK(!files.Store(initial, M::WithSettingDefaults(*initial.bytes).value()));
+    PreferenceFiles reopened(temp.directory);
+    const auto readback = reopened.Read();
+    const auto ini = M::Ini::Parse(readback.bytes.value());
+    LW_CHECK_EQ(ini.GetFloat("Geral", "iDificuldade").value(), 1.0f);
+    LW_CHECK_EQ(ini.GetFloat("Leitura", "iTecla").value(), 0.0f);
+    LW_CHECK_EQ(ini.GetFloat("Thermometer", "fBarX").value(), 0.5f);
+    LW_CHECK_EQ(ini.Get("Inicio", "UncataloguedIntro").value(), "2");
+    LW_CHECK(!ini.Get("Comida", "sBebidasAlcoolicas"));
+    LW_CHECK(M::ReadClothingOverrides(ini).at(key) == coat);
+    LW_CHECK(readback.bytes->find("; preserve\r\n") != std::string::npos);
+    LW_CHECK_EQ(M::WithSettingDefaults(*readback.bytes).value(), *readback.bytes);
 }

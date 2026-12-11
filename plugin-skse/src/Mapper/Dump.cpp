@@ -165,9 +165,10 @@ namespace Longwinter::Mapper
         // the body paid for it, and the place's sun and night.
         const WetnessStep& w = assembled.wet;
         std::format_to(out, " wet_level={} wet_wetting={:.5f} wet_snow_factor={:.3f} wet_drying={:.5f} dry_base={:.5f} dry_air={:.5f}"
-                            " dry_wind={:.5f} dry_sun={:.5f} dry_heat={:.5f} dry_shelter={:.5f} water_band={} water_wetting={:.5f}",
+                            " dry_wind={:.5f} dry_sun={:.5f} dry_heat={:.5f} dry_shelter={:.5f} water_band={} water_wetting={:.5f}"
+                            " rainwise={:.5f} dry_gear={:.5f}",
             ToString(assembled.wet_level), w.wetting, w.snow_factor, w.drying, w.dry_base, w.dry_still, w.dry_wind, w.dry_sun,
-            w.dry_heat, w.dry_shelter, ToString(w.water_band), w.water_wetting);
+            w.dry_heat, w.dry_shelter, ToString(w.water_band), w.water_wetting, w.rainwise_stopped, w.dry_gear_added);
         std::format_to(out, " wet_drying_held={:d}", w.drying_held); // D264
         std::format_to(out, " f_ar={:.3f} f_vento={:.3f} f_sol={:.3f} evaporation={:.5f} evaporative_cost={:.2f} skin_wind={:.2f}"
                             " wet_cold_held={:d} magic_skin_spare={:.2f}",

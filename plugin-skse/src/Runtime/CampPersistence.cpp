@@ -10,17 +10,21 @@ namespace Longwinter::Runtime::CampPersistence
         constexpr std::uint32_t kBedRecord = 0x4C574244; // LWBD
         constexpr std::uint32_t kKitRecord = 0x4C574B54; // LWKT
         constexpr std::uint32_t kBedRestRecord = 0x4C57505A; // LWPZ
+        constexpr std::uint32_t kWardrobeRecord = 0x4C575752; // LWWR
         constexpr std::uint32_t kVersion = 1;
         static_assert(sizeof(BedLink) == 16 && sizeof(KitOrigin) == 12);
+        static_assert(sizeof(WardrobeLink) == 16);
 
         std::unordered_map<std::uint32_t, BedLink> g_beds;
         std::unordered_map<std::uint32_t, KitOrigin> g_kits;
+        std::unordered_map<std::uint32_t, WardrobeLink> g_wardrobes;
         std::uint32_t g_bed_rest_marker = 0;
 
         void Revert(SKSE::SerializationInterface*)
         {
             g_beds.clear();
             g_kits.clear();
+            g_wardrobes.clear();
             g_bed_rest_marker = 0;
         }
 
@@ -37,6 +41,11 @@ namespace Longwinter::Runtime::CampPersistence
             for (const auto& [id, origin] : g_kits) {
                 if (!io->WriteRecord(kKitRecord, kVersion, origin)) {
                     spdlog::error("CAMP persistence kit record write failed placed={:08X}", id);
+                }
+            }
+            for (const auto& [id, link] : g_wardrobes) {
+                if (!io->WriteRecord(kWardrobeRecord, kVersion, link)) {
+                    spdlog::error("CAMP persistence wardrobe record write failed storage={:08X}", id);
                 }
             }
         }
@@ -59,6 +68,16 @@ namespace Longwinter::Runtime::CampPersistence
                     std::uint32_t marker = 0;
                     if (io->ReadRecordData(marker) == sizeof(marker) && io->ResolveFormID(marker, marker)) {
                         g_bed_rest_marker = marker;
+                    }
+                } else if (type == kWardrobeRecord && length == sizeof(WardrobeLink)) {
+                    WardrobeLink link{};
+                    if (io->ReadRecordData(link) == sizeof(link) && io->ResolveFormID(link.storage, link.storage)) {
+                        for (auto* id : { &link.tent, &link.empty, &link.hung }) {
+                            if (*id && !io->ResolveFormID(*id, *id)) {
+                                *id = 0;
+                            }
+                        }
+                        Remember(link);
                     }
                 } else if (type == kKitRecord && length == sizeof(KitOrigin)) {
                     KitOrigin row{};
@@ -125,6 +144,38 @@ namespace Longwinter::Runtime::CampPersistence
 
     void SetBedRestMarker(std::uint32_t marker) { g_bed_rest_marker = marker; }
     std::uint32_t BedRestMarker() { return g_bed_rest_marker; }
+
+    void Remember(WardrobeLink link)
+    {
+        if (link.storage) {
+            g_wardrobes.insert_or_assign(link.storage, link);
+        }
+    }
+
+    std::optional<WardrobeLink> FindWardrobe(std::uint32_t reference)
+    {
+        for (const auto& [storage, link] : g_wardrobes) {
+            if (reference && (reference == link.tent || reference == link.empty || reference == link.hung)) {
+                return link;
+            }
+        }
+        return std::nullopt;
+    }
+
+    std::vector<WardrobeLink> Wardrobes()
+    {
+        std::vector<WardrobeLink> links;
+        links.reserve(g_wardrobes.size());
+        for (const auto& [storage, link] : g_wardrobes) {
+            links.push_back(link);
+        }
+        return links;
+    }
+
+    void ForgetWardrobe(std::uint32_t storage)
+    {
+        g_wardrobes.erase(storage);
+    }
 
     void Forget(std::uint32_t placed)
     {

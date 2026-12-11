@@ -8,7 +8,10 @@
 // the save like the debt (D071). The tick reads the clocks into the harvest
 // and shows Warm Inside in Active Effects while one runs (D170, D177).
 
-#include <optional>
+#include "Mapper/Food.h"
+
+#include <memory>
+#include <unordered_map>
 
 namespace RE
 {
@@ -32,6 +35,10 @@ namespace Longwinter::Runtime::HotMeal
 
     // The clocks against the calendar. Logs FOOD end when one runs out.
     Now Read();
+
+    using CardKinds = std::unordered_map<std::uint32_t, Mapper::HotKind>;
+    std::shared_ptr<const CardKinds> CardItems();
+    Mapper::HotClocks CardClocks();
 
     // Clear per-load observations and reconcile the saved clocks and ability.
     void Reset();

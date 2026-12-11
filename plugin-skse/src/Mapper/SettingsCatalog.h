@@ -3,8 +3,8 @@
 // SettingsCatalog.h
 // Longwinter - Mapper (pure, D149)
 //
-// The one list of player settings both menus show: the SkyUI MCM (through
-// the LW_Settings natives) and the SKSE Menu Framework page. Each entry names
+// The settings catalog shown by the SKSE Menu Framework and also exposed
+// by the legacy Papyrus settings bridge. Each entry names
 // its ini key, how it is edited and its default, which is the value the
 // shipped Longwinter.ini documents (and that, the banco checks, is the code
 // default). Keys left out of the menus are listed in ExcludedSettings with

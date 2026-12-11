@@ -7,6 +7,7 @@
 // through Runtime/Consequences.
 
 #include "Runtime/HotMeal.h"
+#include "Runtime/FoodCard.h"
 #include "Runtime/Intro.h"
 #include "Runtime/Camp.h"
 #include "Runtime/CampPersistence.h"
@@ -165,6 +166,7 @@ namespace
             Longwinter::Runtime::Rescue::Initialize();
             Longwinter::Runtime::Magic::Initialize();
             Longwinter::Runtime::HotMeal::Register(); // Fase 15
+            Longwinter::Runtime::FoodCard::Install();
             Longwinter::Runtime::Thermometer::Initialize();
             Longwinter::Runtime::Skill::Initialize(); // Fase 17
             Longwinter::Runtime::Intro::Initialize(); // Fase 18

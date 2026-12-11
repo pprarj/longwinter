@@ -73,7 +73,8 @@ namespace Longwinter::Runtime::Consequences
     // (Mapper::CoveredZones), the parts frostbite cannot reach.
     std::string Apply(RE::PlayerCharacter* player,
         const Engine::Thermal::ThermalInput& input,
-        const Engine::Thermal::ThermalOutput& output,
+        Engine::Thermal::ThermalOutput& output,
         float delta_seconds,
-        const std::array<bool, 4>& covered);
+        const std::array<bool, 4>& covered,
+        Apply::RecoverySample recovery);
 }

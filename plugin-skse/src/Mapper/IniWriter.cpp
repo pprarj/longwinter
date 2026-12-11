@@ -1,5 +1,8 @@
 #include "Mapper/IniWriter.h"
+#include "Mapper/Ini.h"
+#include "Mapper/SettingsCatalog.h"
 
+#include <charconv>
 #include <cctype>
 #include <cmath>
 #include <format>
@@ -161,10 +164,71 @@ namespace Longwinter::Mapper
         return !trimmed.empty() && trimmed.find_first_of("[]=;#\r\n") == std::string_view::npos;
     }
 
+    bool RemoveIniValue(std::string& text, std::string_view section, std::string_view key)
+    {
+        if (!IniNameIsWritable(section) || !IniNameIsWritable(key)) {
+            return false;
+        }
+        auto lines = Split(text);
+        std::vector<Line> kept;
+        kept.reserve(lines.size());
+        bool in_section = false;
+        for (auto& line : lines) {
+            if (const auto name = SectionOf(line.body)) {
+                in_section = SameName(*name, Trim(section));
+            } else if (in_section) {
+                const auto active = Active(line.body);
+                const auto eq = active.find('=');
+                if (eq != std::string_view::npos && SameName(Trim(active.substr(0, eq)), Trim(key))) {
+                    const auto comment = line.body.find_first_of(";#");
+                    if (comment == std::string::npos) {
+                        continue;
+                    }
+                    const auto indent = line.body.find_first_not_of(kSpace);
+                    line.body.erase(indent, comment - indent);
+                }
+            }
+            kept.push_back(std::move(line));
+        }
+        text = Join(kept);
+        return true;
+    }
+
     bool IniValueIsWritable(std::string_view value)
     {
         const auto trimmed = Trim(value);
         return !trimmed.empty() && trimmed.find_first_of(";#\r\n") == std::string_view::npos;
+    }
+
+    std::optional<std::string> WithSettingDefaults(std::string_view original)
+    {
+        const Ini ini = Ini::Parse(original);
+        std::string text(original);
+        for (const auto& entry : SettingsCatalog()) {
+            const auto saved = ini.Get(entry.section, entry.key);
+            if (!saved || *saved == entry.def) {
+                continue;
+            }
+            if (entry.kind == SettingKind::Bool && ini.GetBool(entry.section, entry.key) == (entry.def == "1")) {
+                continue;
+            }
+            if (entry.kind != SettingKind::Text && entry.kind != SettingKind::Bool) {
+                float value = 0.0f;
+                const char* end = entry.def.data() + entry.def.size();
+                const auto parsed = std::from_chars(entry.def.data(), end, value);
+                if (parsed.ec == std::errc{} && parsed.ptr == end && ini.GetFloat(entry.section, entry.key) == value) {
+                    continue;
+                }
+            }
+            if (entry.def.empty()) {
+                if (!RemoveIniValue(text, entry.section, entry.key)) {
+                    return std::nullopt;
+                }
+            } else if (SetIniValue(text, entry.section, entry.key, entry.def) == IniWrite::Rejected) {
+                return std::nullopt;
+            }
+        }
+        return text;
     }
 
     IniWrite SetIniValue(std::string& text, std::string_view section_in, std::string_view key_in,

@@ -85,7 +85,7 @@ namespace Longwinter::Apply
         std::string texto_dano = "The cold is wounding you. Get to a fire or under a roof, or it will bring you down."; // sAvisoDano
         // Conserto rodada 10 C (D343): the player turned the first run off for
         // good. Not an .ini key: the runtime fills it from the player's file
-        // (IntroMemory), which is where the MCM toggle writes.
+        // (IntroMemory), which is where the menu toggle writes.
         bool recusado = false;
         // The texts (D117: every text in the .ini, so it can be translated).
         std::array<std::string, kIntroEventCount> texto;

@@ -4,6 +4,7 @@
 #include "Runtime/CampPersistence.h"
 #include "Runtime/Magic.h"
 #include "Runtime/Shortcut.h"
+#include "Runtime/Wardrobe.h"
 
 #include "Mapper/CampPlan.h"
 #include "Mapper/CampWheel.h"
@@ -376,6 +377,33 @@ namespace Longwinter::Runtime::Camp
         bool LiveCampRef(const RE::TESObjectREFR* ref);
         const RE::TESObjectREFR* NativeBedArt(RE::TESObjectREFR& bed);
 
+        void PlaceWardrobeForLoaded(RE::TESObjectREFR* tent)
+        {
+            if (!LiveCampRef(tent) || !tent->IsDynamicForm() || !tent->IsPersistent() || !tent->Is3DLoaded()) {
+                return;
+            }
+            const auto& forms = F();
+            const auto* base = tent->GetBaseObject();
+            if (!base) {
+                return;
+            }
+            const auto shelter = forms.tent_bases.find(base->GetFormID());
+            if (shelter == forms.tent_bases.end()) {
+                return;
+            }
+            if (shelter->second.model == Mapper::TentModel::Conjurado) {
+                const auto conjured = forms.conjured_bases.find(base->GetFormID());
+                if (conjured == forms.conjured_bases.end()) {
+                    return;
+                }
+                const auto& camp = forms.conjured[static_cast<std::size_t>(conjured->second)];
+                if (LoadOwnedRef(camp.tent_ref, camp.tent) != tent) {
+                    return;
+                }
+            }
+            Wardrobe::Place(*tent, shelter->second);
+        }
+
         RE::FormID ActiveConjuredTent()
         {
             for (const auto& camp : F().conjured) {
@@ -501,11 +529,22 @@ namespace Longwinter::Runtime::Camp
             }
             auto* recipient = holder ? holder : player;
             auto* kit = F().kit_by_local.at(entry.kit_local);
+            if (entry.kind == Mapper::CampPieceKind::Tent && !Wardrobe::Remove(placed)) {
+                if (origin) {
+                    CampPersistence::Remember(*origin);
+                }
+                returning.erase(placed);
+                Notify("Collect your clothes before packing up this tent.");
+                return false;
+            }
             const int before = KitCount(recipient, kit);
             recipient->AddObjectToContainer(kit, nullptr, 1, nullptr);
             if (KitCount(recipient, kit) <= before) {
                 if (origin) {
                     CampPersistence::Remember(*origin);
+                }
+                if (const auto shelter = F().tent_bases.find(ref->GetBaseObject()->GetFormID()); shelter != F().tent_bases.end()) {
+                    Wardrobe::Place(*ref, shelter->second);
                 }
                 returning.erase(placed);
                 spdlog::warn("CAMP kit refused placed={:08X} kit={:03X} recipient={:08X} reason=no_credit",
@@ -944,7 +983,7 @@ namespace Longwinter::Runtime::Camp
             int idle_attempts = 0;
         };
         std::vector<PendingBench> g_pending_benches;
-        bool g_scan_saved_benches = false;
+        bool g_scan_saved_furnishings = false;
 
         void TrackAlchemyPair(RE::TESObjectREFR* bench, RE::TESObjectREFR* art, const char* source)
         {
@@ -983,11 +1022,19 @@ namespace Longwinter::Runtime::Camp
 
         void UpdateBenchVisibility()
         {
-            if (g_scan_saved_benches) {
+            if (g_scan_saved_furnishings) {
                 if (auto* player = RE::PlayerCharacter::GetSingleton(); player && player->GetParentCell()) {
-                    g_scan_saved_benches = false;
+                    g_scan_saved_furnishings = false;
                     for (auto* bench : RefsNear(player, 20.0f * Mapper::kUnitsPerMeter, F().alchemy_bases, kAlchemyCellScanUnits)) {
                         TrackAlchemyPair(bench, nullptr, "load_scan");
+                    }
+                    for (auto* tent : RefsNear(player, 20.0f * Mapper::kUnitsPerMeter, F().tent_activators, kAlchemyCellScanUnits)) {
+                        PlaceWardrobeForLoaded(tent);
+                    }
+                    for (const auto& camp : F().conjured) {
+                        if (camp.ready) {
+                            PlaceWardrobeForLoaded(LoadOwnedRef(camp.tent_ref, camp.tent));
+                        }
                     }
                 }
             }
@@ -1199,6 +1246,9 @@ namespace Longwinter::Runtime::Camp
                         log_take(*plan.tent);
                         for (const auto link : bed_links) {
                             CampPersistence::Remember(link);
+                        }
+                        if (const auto shelter = forms.tent_bases.find(tent_base->GetFormID()); shelter != forms.tent_bases.end()) {
+                            Wardrobe::Place(*tent_ref, shelter->second);
                         }
                         spdlog::info("CAMP beds art={} lift={:.1f} material={}", Mapper::ToString(bed_art), bed_lift,
                             fur ? "fur" : "waxed");
@@ -3218,6 +3268,13 @@ namespace Longwinter::Runtime::Camp
                 return false;
             }
 
+            const auto tent = plan.front().second;
+            if (tent && !Wardrobe::Remove(tent->GetFormID())) {
+                if (std::string_view(reason) == "dismissed") {
+                    Notify("Collect your clothes before dismissing this camp.");
+                }
+                return false;
+            }
             if (greater) {
                 ClearLegacySnowProbe(reason);
             }
@@ -3934,6 +3991,7 @@ namespace Longwinter::Runtime::Camp
             return;
         }
         SetGlobal(c.placed_at, now);
+        Wardrobe::Place(*tent, shelter);
         if (std::string_view(source) == "spell") {
             const float xp = kind == Mapper::ConjuredShelter::Maior ? 60.0f : 30.0f;
             player->AddSkillExperience(RE::ActorValue::kConjuration, xp);
@@ -4592,6 +4650,12 @@ namespace Longwinter::Runtime::Camp
         return aim ? (aim->slot == 0 ? "YOUR CONJURED BEDROLL" : "CONJURED BEDROLL") : nullptr;
     }
 
+    bool IsOwnPhysicalBed(RE::FormID marker)
+    {
+        auto* bed = marker ? RE::TESForm::LookupByID<RE::TESObjectREFR>(marker) : nullptr;
+        return LiveCampRef(bed) && IsPlayerBedBase(bed->GetBaseObject()) && BedCamp(bed);
+    }
+
     bool QueueBedRestMenu()
     {
         const auto menu = BedRest::ActiveMenu();
@@ -4728,6 +4792,42 @@ namespace Longwinter::Runtime::Camp
                 return RE::BSEventNotifyControl::kContinue;
             }
             const RE::TESBoundObject* base = a_event->objectActivated->GetBaseObject();
+            if (Wardrobe::IsArt(base)) {
+                const auto handle = a_event->objectActivated->CreateRefHandle();
+                if (const auto* tasks = SKSE::GetTaskInterface()) {
+                    tasks->AddTask([handle]() {
+                        const auto ref = handle.get();
+                        const auto action = ref ? Wardrobe::ReadAction(*ref) : std::nullopt;
+                        if (!action) {
+                            return;
+                        }
+                        class ClothesRackCallback final : public RE::IMessageBoxCallback
+                        {
+                        public:
+                            ClothesRackCallback(RE::ObjectRefHandle rack, Wardrobe::Action choice) : rack_(rack), choice_(choice) {}
+                            void Run(std::uint8_t button) override
+                            {
+                                const auto* tasks = SKSE::GetTaskInterface();
+                                if (button == 0 && tasks) {
+                                    tasks->AddTask([handle = rack_, choice = choice_]() {
+                                        if (const auto rack = handle.get()) {
+                                            Wardrobe::Use(*rack, choice);
+                                        }
+                                    });
+                                }
+                            }
+
+                        private:
+                            RE::ObjectRefHandle rack_;
+                            Wardrobe::Action choice_;
+                        };
+                        RE::BSTSmartPointer<RE::IMessageBoxCallback> callback(new ClothesRackCallback(handle, *action));
+                        QueueBox("Clothes Rack",
+                            { *action == Wardrobe::Action::Hang ? "Hang warm gear" : "Collect and dress", "Leave" }, callback);
+                    });
+                }
+                return RE::BSEventNotifyControl::kContinue;
+            }
             if (IsOurFire(base)) {
                 // Fase 12 A (D239): our fire opens its own menu.
                 const RE::ObjectRefHandle fire = a_event->objectActivated->CreateRefHandle();
@@ -4832,6 +4932,12 @@ namespace Longwinter::Runtime::Camp
             if (!a_event->loaded) {
                 return RE::BSEventNotifyControl::kContinue;
             }
+            if (base && forms.tent_bases.contains(base->GetFormID())) {
+                if (const auto* tasks = SKSE::GetTaskInterface()) {
+                    const auto tent = ref->CreateRefHandle();
+                    tasks->AddTask([tent]() { PlaceWardrobeForLoaded(tent.get().get()); });
+                }
+            }
             // Fase 12 F2 (D355): a barrier of ours loaded - its collision off, on the main thread.
             for (const Mapper::ConjuredShelter kind : { Mapper::ConjuredShelter::Menor, Mapper::ConjuredShelter::Maior }) {
                 if (ref && ref == BarrierOf(kind)) {
@@ -4875,6 +4981,7 @@ namespace Longwinter::Runtime::Camp
     {
         auto& forms = F();
         forms = Forms{};
+        Wardrobe::Resolve();
         auto* handler = RE::TESDataHandler::GetSingleton();
         if (!handler) {
             spdlog::error("Camp: TESDataHandler unavailable - camping disabled.");
@@ -5198,13 +5305,14 @@ namespace Longwinter::Runtime::Camp
         g_bed_rest_menu = 0;
         g_last_player_furniture = 0;
         BedRest::Load();
+        Wardrobe::OnLoad();
         for (auto& conjured : F().conjured) {
             conjured.expiry_deferred = false;
             conjured.rollback_pending = false;
         }
         auto& forms = F();
         g_pending_benches.clear();
-        g_scan_saved_benches = true;
+        g_scan_saved_furnishings = true;
         ClearLegacySnowProbe("load");
         Magic::ReconcileShelterEffects(reason);
         auto& greater = ConjuredOf(Mapper::ConjuredShelter::Maior);

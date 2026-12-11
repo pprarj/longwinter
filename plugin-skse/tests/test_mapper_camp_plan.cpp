@@ -24,6 +24,64 @@
 using namespace Longwinter::Mapper;
 using namespace Longwinter::Engine::Thermal;
 
+LW_TEST(WardrobePlan_UsesApprovedPostAndLeavesSmallPhysicalTentsUnchanged)
+{
+    LaidPiece shell;
+    shell.x = 100.0f;
+    shell.y = 20.0f;
+    shell.support_z = 150.0f;
+    shell.scale = 0.5f;
+    const Shelter lined{ ShelterGrade::Especial, ShelterMaterial::Forrada, TentModel::Proprio };
+    const auto large = PlanWardrobe(shell, lined);
+    LW_CHECK(large.has_value());
+    if (large) {
+        LW_CHECK(large->style == WardrobeStyle::Fur);
+        LW_CHECK_NEAR(large->position[0], 287.4f, 1e-4);
+        LW_CHECK_NEAR(large->position[1], 177.5f, 1e-4);
+        LW_CHECK_NEAR(large->position[2], 232.0f, 1e-4);
+        LW_CHECK_NEAR(large->heading, -std::numbers::pi_v<float> / 2.0f, 1e-5);
+    }
+    LW_CHECK(!PlanWardrobe(shell, { ShelterGrade::Basica, ShelterMaterial::Forrada, TentModel::Proprio }));
+    LW_CHECK(!PlanWardrobe(shell, { ShelterGrade::Improvisada, ShelterMaterial::Simples, TentModel::Atual }));
+}
+
+LW_TEST(WardrobePlan_OldNordicAndLesserConjuredUseDifferentOffsets)
+{
+    LaidPiece shell;
+    shell.scale = 0.5f;
+    shell.angle_z = std::numbers::pi_v<float> / 2.0f;
+    const auto nordic = PlanWardrobe(shell, { ShelterGrade::Avancada, ShelterMaterial::Encerada, TentModel::Atual });
+    const auto spirit = PlanWardrobe(shell, { ShelterGrade::Avancada, ShelterMaterial::Encerada, TentModel::Conjurado });
+    LW_CHECK(nordic.has_value() && spirit.has_value());
+    if (nordic && spirit) {
+        LW_CHECK(nordic->style == WardrobeStyle::Waxed);
+        LW_CHECK_NEAR(nordic->position[0], 63.9f, 1e-4);
+        LW_CHECK_NEAR(nordic->position[1], -51.0f, 1e-4);
+        LW_CHECK_NEAR(nordic->position[2], 82.0f, 1e-4);
+        LW_CHECK(spirit->style == WardrobeStyle::Spirit);
+        LW_CHECK_NEAR(spirit->position[0], 45.0f, 1e-4);
+        LW_CHECK_NEAR(spirit->position[1], -22.95f, 1e-4);
+        LW_CHECK_NEAR(spirit->position[2], 41.0f, 1e-4);
+    }
+}
+
+LW_TEST(WardrobePlan_WarmGearUsesTheSameClothingProfileAsTheThermalModel)
+{
+    MapperParams params;
+    ClothingPiece clothing;
+    clothing.armor_class = ArmorClass::Clothing;
+    clothing.slot_mask = Slot::kBody;
+    LW_CHECK(!CanHangClothing(clothing, params));
+    clothing.personal = ClothingOverride{ ClothingMaterial::Wool };
+    LW_CHECK(CanHangClothing(clothing, params));
+    clothing.slot_mask = Slot::kCirclet;
+    LW_CHECK(!CanHangClothing(clothing, params));
+    clothing.personal = std::nullopt;
+    clothing.slot_mask = Slot::kCloakSlot;
+    clothing.outer_cloak = true;
+    LW_CHECK(CanHangClothing(clothing, params));
+}
+
 namespace
 {
     // Ids locais do catalogo gerado, na ordem do lw_plugin.py.

@@ -25,6 +25,7 @@ namespace Longwinter::Mapper
     struct CampComfort
     {
         bool in_camp = false; // ha tenda nossa no raio do acampamento
+        bool physical_tent = false;
         float comfort = 0.0f; // a soma; 0 fora do acampamento
         int pieces = 0;       // quantas pecas nossas somaram (log)
         bool campfire = false; // a fogueira somou
@@ -52,7 +53,7 @@ namespace Longwinter::Mapper
     // O teto do descanso, em segundos de efeito: conforto *
     // segundos_por_ponto_de_conforto / escala de tempo. Escala nao positiva
     // ou NaN usa 20, o padrao do jogo.
-    float RestCapSeconds(float comfort, const MapperParams& params, float timescale);
+    float RestCapSeconds(float comfort, const MapperParams& params, float timescale, float seasoned_rest = 0.0f);
 
     // Um passo do descanso, LIQUIDO: `remaining` e o que restava antes dos
     // `dt` segundos. No acampamento cresce `descanso_ganho_por_segundo` ate

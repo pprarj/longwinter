@@ -55,6 +55,29 @@ namespace Longwinter::Apply
         }
     }
 
+    namespace
+    {
+        float HotStaminaRate(Stage stage)
+        {
+            switch (stage) {
+            case Stage::Superaquecido: return 0.15f;
+            case Stage::Exaustao: return 0.35f;
+            case Stage::Desmaio: return 0.50f;
+            default: return 0.0f;
+            }
+        }
+
+        bool Comfortable(Stage stage)
+        {
+            return stage == Stage::Fresco || stage == Stage::Morno;
+        }
+
+        float RecoverySpan(float seconds)
+        {
+            return std::clamp(Finite(seconds, 0.0f), 0.0f, kThermalRecoverySeconds);
+        }
+    }
+
     HeatRegime EffectiveHeatRegime(Difficulty difficulty, const ConsequenceParams& params)
     {
         const HeatRegime regime = Engine::Thermal::GetDifficultyMultipliers(difficulty).calor;
@@ -199,7 +222,8 @@ namespace Longwinter::Apply
 
         // --- Continuas ---
         if (output.frostbite_marker) {
-            out.frostbite_health_penalty = Clamp01(params.congelamento_penalidade_vida * dano);
+            out.frostbite_health_penalty = Clamp01(params.congelamento_penalidade_vida * dano)
+                * (1.0f - RecoverySpan(input.cold_recovery_seconds) / kThermalRecoverySeconds);
         }
 
         if (body_temp < 0.0f) {
@@ -211,6 +235,9 @@ namespace Longwinter::Apply
 
         // O Basico ignora o calor por inteiro - conjuracao inclusive.
         if (body_temp > 0.0f && heat != HeatRegime::Ignorado) {
+            if (params.ligado) {
+                out.stamina_regen_penalty = Clamp01(HotStaminaRate(output.stage) * dano);
+            }
             const float depth = Ramp(body_temp, params.conjuracao_calor_inicio, params.conjuracao_calor_pleno);
             // Nunca negativo: o calor ATRASA a carga, e um offset negativo
             // morreria calado contra o piso da engine.
@@ -247,6 +274,62 @@ namespace Longwinter::Apply
 
         out.debt_band = ClassifyDebt(output.exposure_debt, params);
         return out;
+    }
+
+    ThermalRecovery RestoreThermalRecovery(bool frostbite, float cold_elapsed, float heat_left)
+    {
+        const float cold = RecoverySpan(cold_elapsed);
+        return { frostbite && cold < kThermalRecoverySeconds ? cold : 0.0f, RecoverySpan(heat_left) };
+    }
+
+    void AdvanceThermalRecovery(ThermalRecovery& recovery, ThermalOutput& output, const RecoverySample& sample)
+    {
+        if (!output.frostbite_marker) {
+            recovery.cold_elapsed = 0.0f;
+        }
+        // The body must already have been comfortable at the start of the tick.
+        using Engine::Thermal::kStageBorders;
+        const float cold_border = kStageBorders[3];
+        const float freezing_border = kStageBorders[2];
+        const bool too_cold = sample.environment <= cold_border &&
+            (sample.local_air <= cold_border || sample.environment <= freezing_border);
+        if (!(std::isfinite(sample.seconds) && sample.seconds > 0.0f)
+            || !Comfortable(sample.previous_stage) || !Comfortable(output.stage)
+            || !std::isfinite(sample.environment) || !std::isfinite(sample.local_air)
+            || too_cold || sample.local_air >= kStageBorders[5]) {
+            return;
+        }
+        // Ordinary fire warmth is valid for cold recovery. The default
+        // environmental cap for fire warmth is +36.
+        const float warm = ThermalParams{}.teto_fogo;
+        if (output.frostbite_marker && sample.environment <= warm) {
+            recovery.cold_elapsed += sample.seconds;
+            if (recovery.cold_elapsed >= kThermalRecoverySeconds) {
+                recovery.cold_elapsed = 0.0f;
+                output.frostbite_marker = false;
+            }
+        }
+        if (sample.resting_in_heat_regime && sample.environment < kStageBorders[4] && sample.local_air < kStageBorders[4]) {
+            recovery.heat_left = std::max(0.0f, recovery.heat_left - sample.seconds);
+        }
+    }
+
+    bool RecordHeatFaint(ThermalRecovery& recovery, Stage stage, const Consequences& fall)
+    {
+        if (stage != Stage::Desmaio || !fall.faint || fall.kill || fall.heat_regime == HeatRegime::Ignorado) {
+            return false;
+        }
+        recovery.heat_left = kThermalRecoverySeconds;
+        return true;
+    }
+
+    float HeatstrokePenalty(const ThermalRecovery& recovery, const Consequences& consequences, Difficulty difficulty)
+    {
+        if (consequences.combat_suspended || consequences.heat_regime == HeatRegime::Ignorado) {
+            return 0.0f;
+        }
+        const float scale = Engine::Thermal::GetDifficultyMultipliers(difficulty).dano;
+        return Clamp01(0.20f * scale) * (RecoverySpan(recovery.heat_left) / kThermalRecoverySeconds);
     }
 
     float RecoveryFactor(float debt, const ConsequenceParams& params)
