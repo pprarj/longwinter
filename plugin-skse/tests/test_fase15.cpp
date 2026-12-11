@@ -14,11 +14,198 @@
 #include "Engine/Thermal/ThermalModel.h"
 #include "Mapper/Assemble.h"
 #include "Mapper/Food.h"
+#include "Mapper/FoodCardPolicy.h"
 #include "Mapper/Ini.h"
+#include "Mapper/Magic.h"
+#include "Mapper/SettingsCatalog.h"
 
 #include <cstdio>
 #include <limits>
 #include <string>
+
+LW_TEST(FoodCard_UsesTheSameImpulseAndColdRoomAsConsumption)
+{
+    namespace M = Longwinter::Mapper;
+    namespace E = Longwinter::Engine::Thermal;
+    M::MapperParams params;
+    M::FoodCardContext context{
+        .difficulty = E::Difficulty::Realista, .body = -26.0f, .cold_room = 19.0f,
+        .clocks = {.now = 100.0f, .food = 0.0f, .drink = 0.0f, .alcohol = 0.0f}
+    };
+    LW_CHECK(M::FoodCardLine(M::HotKind::Food, context, params) ==
+        "Longwinter: +4 body warmth now; cold relief +10 for 2 game h.");
+    context.cold_room = 2.0f;
+    context.trail_cook = 0.25f;
+    LW_CHECK(M::FoodCardLine(M::HotKind::Food, context, params) ==
+        "Longwinter: +5 body warmth now (Trail Cook); cold relief +2 here, up to +10 for 2 game h.");
+    context.body = 63.0f;
+    context.cold_room = 0.0f;
+    LW_CHECK(M::FoodCardLine(M::HotKind::Food, context, params) ==
+        "Longwinter: +1 body warmth now (Trail Cook); cold relief +0 here, up to +10 for 2 game h.");
+    context.body = 77.0f;
+    LW_CHECK(M::FoodCardLine(M::HotKind::Food, context, params).contains("0 body warmth now"));
+
+    M::Harvest harvest{};
+    harvest.cell.interior = true;
+    harvest.cell.cell_id = 1;
+    M::ActorThermalState state{};
+    M::CellTemperatureState preview_cells{}, consumption_cells{};
+    const auto preview = M::Assemble(harvest, state, preview_cells, 0.0f, params, {}, true);
+    const auto plain = M::Assemble(harvest, state, consumption_cells, 0.0f, params, {});
+    LW_CHECK_NEAR(preview.input.hot_food_bonus, 0.0f, 1e-6);
+    LW_CHECK_NEAR(E::EffectiveEnvironment(preview.input, {}), E::EffectiveEnvironment(plain.input, {}), 1e-6);
+    harvest.hot_food_active = true;
+    const auto used = M::Assemble(harvest, state, consumption_cells, 0.0f, params, {});
+    LW_CHECK_NEAR(used.input.hot_food_bonus, M::LimitHotHeat(params.comida_calor, 0.0f, preview.food_cold_room).food, 1e-6);
+}
+
+LW_TEST(FoodCard_DrinkAndAlcoholShowTheirEffectiveClocksAndPriority)
+{
+    namespace M = Longwinter::Mapper;
+    using Longwinter::Engine::Thermal::Difficulty;
+    M::MapperParams params;
+    M::FoodCardContext context{
+        .difficulty = Difficulty::Intermediario, .body = -25.0f, .cold_room = 22.0f, .trail_cook = 0.25f,
+        .clocks = {.now = 100.0f, .food = 0.0f, .drink = 0.0f, .alcohol = 0.0f}
+    };
+    LW_CHECK(M::FoodCardLine(M::HotKind::Drink, context, params) ==
+        "Longwinter: +3 body warmth now; cold relief +5 for 1 game h.");
+    LW_CHECK(M::FoodCardLine(M::HotKind::Alcohol, context, params) ==
+        "Longwinter: +2 body warmth now; alcohol cold relief +2 for 0.5 game h.");
+    context.warm_sip = 8.0f;
+    context.clocks.drink = 100.75f;
+    context.clocks.food = 101.0f;
+    context.cold_room = 15.0f;
+    params.bebida_calor = 7.0f;
+    params.bebida_horas = 1.5f;
+    params.bebida_teto_horas = 2.0f;
+    LW_CHECK(M::FoodCardLine(M::HotKind::Drink, context, params) ==
+        "Longwinter: +3 body warmth now; cold relief +5 here, up to +15 for 2 game h (Warm Sip).");
+    LW_CHECK(M::FoodCardLine(M::HotKind::Alcohol, context, params) ==
+        "Longwinter: +2 body warmth now; alcohol cold relief +0 here, up to +2 for 0.5 game h.");
+    params.comida_impulso_ligado = false;
+    const auto lasting_only = M::FoodCardLine(M::HotKind::Drink, context, params);
+    LW_CHECK(!lasting_only.contains("body warmth now"));
+    context.clocks.drink.reset();
+    LW_CHECK(M::FoodCardLine(M::HotKind::Drink, context, params).empty());
+}
+
+LW_TEST(FoodCard_OnlyEligibleItemsAndOnlyWhenEnabled)
+{
+    namespace M = Longwinter::Mapper;
+    using Longwinter::Engine::Thermal::Difficulty;
+    M::MapperParams params;
+    M::FoodCardContext context{.difficulty = Difficulty::Basico, .body = -30.0f};
+    LW_CHECK(M::FoodCardLine(M::HotKind::Food, context, params).empty());
+    params.comida_no_basico = true;
+    LW_CHECK(!M::FoodCardLine(M::HotKind::Food, context, params).empty());
+    LW_CHECK(M::FoodCardLine(M::HotKind::None, context, params).empty());
+    LW_CHECK(M::FoodCardLine(M::HotKind::Refreshing, context, params).empty());
+    Longwinter::Engine::Thermal::ThermalParams thermal;
+    Longwinter::Apply::ConsequenceParams consequences;
+    M::DebugFlags debug;
+    Longwinter::Apply::VisualParams visual;
+    M::ApplyIni(M::Ini::Parse("[Comida]\nbCartaoCalor = 0\n"), params, thermal, consequences, debug, visual);
+    LW_CHECK(!params.comida_cartao);
+    LW_CHECK(M::FoodCardLine(M::HotKind::Food, context, params).empty());
+    LW_CHECK(M::FindSetting("Comida", "bCartaoCalor") != nullptr);
+}
+
+LW_TEST(FoodCard_IdentityRejectsWrongMalformedAndAmbiguousCards)
+{
+    namespace C = Longwinter::Mapper::FoodCard;
+    LW_CHECK(!C::FormId(std::numeric_limits<double>::quiet_NaN()));
+    LW_CHECK(!C::FormId(42.75));
+    LW_CHECK(!C::FormId(0.0));
+    LW_CHECK(!C::FormId(4294967296.0));
+    LW_CHECK(C::FormId(-16777215.0) == 0xFF000001u);
+    LW_CHECK(C::FormId(4261414913.0) == 0xFE000801u);
+    LW_CHECK(C::Matches(42, true, 42, "Stew", "", false));
+    LW_CHECK(!C::Matches(42, true, 43, "Stew", "Stew", true));
+    LW_CHECK(!C::Matches(42, true, {}, "Stew", "Stew", true));
+    LW_CHECK(!C::Matches(42, true, 42, "Stew", "Wine", true));
+    LW_CHECK(C::Matches(42, false, {}, "Stew", "Stew", true));
+    LW_CHECK(!C::Matches(42, false, {}, "Stew", "Stew", false));
+    LW_CHECK(!C::Matches(42, false, {}, "", "", true));
+}
+
+LW_TEST(FoodCard_TextSurvivesRecyclingSwitchingAndReopening)
+{
+    namespace C = Longwinter::Mapper::FoodCard;
+    constexpr std::string_view native = "<font>Restore health.</font><br>Regenerate stamina.<br>";
+    constexpr std::string_view food = "Longwinter: 4 body warmth now.";
+    constexpr std::string_view drink = "Longwinter: 3 body warmth now.";
+    const auto first = C::ReplaceLine(native, food);
+    LW_CHECK(first == std::string(native) + "<br>" + std::string(food));
+    LW_CHECK(!C::ReplaceLine(*first, food));
+    const auto switched = C::ReplaceLine(*first, drink);
+    LW_CHECK(switched == std::string(native) + "<br>" + std::string(drink));
+    LW_CHECK(C::ReplaceLine(*switched, {}) == native);
+    LW_CHECK(!C::ReplaceLine(native, {}));
+    LW_CHECK(C::ReplaceLine(native, food) == first);
+    LW_CHECK(C::ReplaceLine(food, {}) == "");
+    LW_CHECK(C::ReplaceLine("Health.<br>Longwinter: 4 body warmth now.<br>Stamina.", {}) == "Health.<br>Stamina.");
+    LW_CHECK(!C::ReplaceLine("Adds Longwinter: text.<br>Longwinter: native label.", {}));
+}
+
+LW_TEST(FoodImpulse_WarmsInColdAndHeat)
+{
+    namespace E = Longwinter::Engine::Thermal;
+    namespace M = Longwinter::Mapper;
+    M::MapperParams m;
+    LW_CHECK_NEAR(M::AfterFoodImpulse(-71.0f, M::HotKind::Food, false, E::Difficulty::Realista, m), -67.0f, 1e-6);
+    LW_CHECK_NEAR(M::AfterFoodImpulse(40.0f, M::HotKind::Drink, true, E::Difficulty::Intermediario, m), 43.0f, 1e-6);
+    LW_CHECK_NEAR(M::AfterFoodImpulse(40.0f, M::HotKind::Alcohol, true, E::Difficulty::Intermediario, m), 42.0f, 1e-6);
+}
+
+LW_TEST(FoodImpulse_RepetitionStopsAtTheCapAndCannotReachExhaustion)
+{
+    namespace E = Longwinter::Engine::Thermal;
+    namespace M = Longwinter::Mapper;
+    M::MapperParams m;
+    float body = 60.0f;
+    for (int i = 0; i < 15; ++i) {
+        body = M::AfterFoodImpulse(body, M::HotKind::Alcohol, true, E::Difficulty::Realista, m);
+    }
+    LW_CHECK_NEAR(body, 64.0f, 1e-6);
+    m.comida_impulso_teto = 100.0f;
+    m.comida_impulso_quente = 200.0f;
+    body = M::AfterFoodImpulse(-98.0f, M::HotKind::Food, true, E::Difficulty::Realista, m);
+    LW_CHECK(E::ClassifyStage(body) == E::Stage::Superaquecido);
+    LW_CHECK_NEAR(M::AfterFoodImpulse(85.0f, M::HotKind::Food, true, E::Difficulty::Realista, m), 85.0f, 1e-6);
+}
+
+LW_TEST(FoodImpulse_RefreshingItemsRequireHeatAndDoNotOvercool)
+{
+    namespace E = Longwinter::Engine::Thermal;
+    namespace M = Longwinter::Mapper;
+    const M::MapperParams m;
+    const float body = 49.0f;
+    const float refreshed = M::AfterFoodImpulse(body, M::HotKind::Refreshing, true, E::Difficulty::Realista, m);
+    const auto chilled = M::ColdDrink(body, 0.0f, m);
+    LW_CHECK_NEAR(refreshed, 47.0f, 1e-6);
+    LW_CHECK_NEAR(chilled.body_temp, 29.0f, 1e-6);
+    LW_CHECK(chilled.body_temp < refreshed);
+    LW_CHECK_NEAR(M::AfterFoodImpulse(26.0f, M::HotKind::Refreshing, true, E::Difficulty::Realista, m), 25.0f, 1e-6);
+    LW_CHECK_NEAR(M::AfterFoodImpulse(24.0f, M::HotKind::Refreshing, true, E::Difficulty::Realista, m), 24.0f, 1e-6);
+    LW_CHECK_NEAR(M::AfterFoodImpulse(49.0f, M::HotKind::Refreshing, false, E::Difficulty::Realista, m), 49.0f, 1e-6);
+    LW_CHECK_NEAR(M::AfterFoodImpulse(49.0f, M::HotKind::None, true, E::Difficulty::Realista, m), 49.0f, 1e-6);
+}
+
+LW_TEST(FoodImpulse_FollowsTheFeatureAndBasicDifficultySwitches)
+{
+    namespace E = Longwinter::Engine::Thermal;
+    namespace M = Longwinter::Mapper;
+    M::MapperParams m;
+    LW_CHECK_NEAR(M::AfterFoodImpulse(-30.0f, M::HotKind::Food, false, E::Difficulty::Basico, m), -30.0f, 1e-6);
+    m.comida_no_basico = true;
+    LW_CHECK_NEAR(M::AfterFoodImpulse(-30.0f, M::HotKind::Food, false, E::Difficulty::Basico, m), -26.0f, 1e-6);
+    m.comida_impulso_ligado = false;
+    LW_CHECK_NEAR(M::AfterFoodImpulse(-30.0f, M::HotKind::Food, false, E::Difficulty::Basico, m), -30.0f, 1e-6);
+    m.comida_impulso_ligado = true;
+    m.comida_ligado = false;
+    LW_CHECK_NEAR(M::AfterFoodImpulse(49.0f, M::HotKind::Refreshing, true, E::Difficulty::Realista, m), 49.0f, 1e-6);
+}
 
 namespace
 {
@@ -314,6 +501,53 @@ LW_TEST(Fase15_Ini_Keys)
     const auto refused = M::ApplyIni(bad, kept, thermal, consequences, debug, visual);
     LW_CHECK_EQ(refused.rejected, 1);
     LW_CHECK_EQ(kept.comida_lista, M::MapperParams{}.comida_lista);
+}
+
+LW_TEST(FoodImpulse_PreferencesAreOptionalAndRefreshingListsAreValidated)
+{
+    M::MapperParams mapper;
+    E::ThermalParams thermal;
+    A::ConsequenceParams consequences;
+    M::DebugFlags debug;
+    A::VisualParams visual;
+    const auto ini = M::Ini::Parse("[Comida]\nbImpulsoLigado = 0\nfImpulsoAlcool = 1.5\nsRefrescantes = Skyrim.esm|064B2E\n");
+    const auto result = M::ApplyIni(ini, mapper, thermal, consequences, debug, visual);
+    LW_CHECK_EQ(result.rejected, 0);
+    LW_CHECK(!mapper.comida_impulso_ligado);
+    LW_CHECK_NEAR(mapper.comida_impulso_alcool, 1.5f, 1e-6);
+    LW_CHECK_EQ(mapper.comida_refrescante_lista, "Skyrim.esm|064B2E");
+    LW_CHECK_EQ(mapper.comida_lista, M::MapperParams{}.comida_lista);
+
+    const auto invalid = M::Ini::Parse("[Comida]\nsRefrescantes = Skyrim.esm|064B2E, broken\n");
+    const auto rejected = M::ApplyIni(invalid, mapper, thermal, consequences, debug, visual);
+    LW_CHECK_EQ(rejected.rejected, 1);
+    LW_CHECK_EQ(mapper.comida_refrescante_lista, "Skyrim.esm|064B2E");
+}
+
+LW_TEST(FoodImpulse_ExposureStillCoolsOnTheNextTick)
+{
+    M::MapperParams mapper;
+    mapper.nivel = 2;
+    E::ThermalParams thermal;
+    M::ActorThermalState state;
+    const float before_meal = -71.0f;
+    state.body_temp = M::AfterFoodImpulse(before_meal, M::HotKind::Food, false, E::Difficulty::Realista, mapper);
+    LW_CHECK(E::ClassifyStage(before_meal) != E::ClassifyStage(state.body_temp));
+    LW_CHECK(E::ClassifyStage(state.body_temp) == E::Stage::Congelando);
+    M::CellTemperatureState cells;
+    auto harvest = Cold();
+    harvest.cell.region_snow_share = 1.0f;
+    const auto storm = M::Assemble(harvest, state, cells, 3.0f, mapper, thermal);
+    const auto in_air = E::Tick(storm.input, thermal);
+    LW_CHECK(in_air.body_temp < state.body_temp);
+
+    harvest.is_swimming = true;
+    harvest.activity.swimming = true;
+    harvest.water_depth = 90.0f;
+    harvest.has_water_flag = true;
+    const auto submerged = M::Assemble(harvest, state, cells, 3.0f, mapper, thermal);
+    const auto in_water = E::Tick(submerged.input, thermal);
+    LW_CHECK(in_water.body_temp < in_air.body_temp);
 }
 LW_TEST(Fase15_Upgrade_ReleasedSaveStartsWithEmptyClocks)
 {

@@ -15,6 +15,7 @@
 #include "TestFramework.h"
 
 #include "Mapper/ExternalMagic.h"
+#include "Mapper/Magic.h"
 
 #include <sstream>
 
@@ -24,7 +25,6 @@
 #include "Engine/Thermal/StageTable.h"
 #include "Engine/Thermal/ThermalModel.h"
 #include "Mapper/Assemble.h"
-#include "Mapper/Magic.h"
 
 #include <array>
 #include <cmath>
@@ -135,6 +135,26 @@ namespace
     {
         return GetDifficultyMultipliers(level).severidade_ambiente;
     }
+}
+
+LW_TEST(Mapper_Magic_DraughtReservesAtTheEventAndUsesAnIndependentMinute)
+{
+    using namespace std::chrono_literals;
+    namespace M = Longwinter::Mapper;
+    M::DraughtCooldown cooldown;
+    const auto start = M::DraughtCooldown::Clock::time_point{};
+    M::MapperParams params;
+    LW_CHECK(cooldown.TryAccept(start));
+    LW_CHECK(!cooldown.TryAccept(start));
+    LW_CHECK(!cooldown.TryAccept(start + 15ms));
+    const auto soothe = M::SootheGated(-30.0f, 0.0f, M::MagicTier::Novato, 100.0f, params);
+    LW_CHECK(soothe.applied > 0.0f);
+    LW_CHECK(!cooldown.TryAccept(start + 59999ms));
+    LW_CHECK(cooldown.TryAccept(start + 60s));
+    LW_CHECK(M::SootheGated(-30.0f, 0.0f, M::MagicTier::Novato, 0.0f, params).held);
+    LW_CHECK(!cooldown.TryAccept(start + 60s));
+    cooldown = {};
+    LW_CHECK(cooldown.TryAccept(start + 61s));
 }
 
 LW_TEST(Mapper_Magic_TierDegrees)

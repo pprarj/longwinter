@@ -936,11 +936,9 @@ namespace Longwinter::Runtime::Visual
         spdlog::info("VISUAL fade imod={:08X} ok={:d} skip=-", IdOf(imod), ok);
     }
 
-    void QueueDrink()
+    void PlayDrinkOnGameThread()
     {
-        if (const auto* tasks = SKSE::GetTaskInterface()) {
-            tasks->AddTask([]() { PlayDrink(); });
-        }
+        PlayDrink();
     }
 
     void Reset(const char* reason)

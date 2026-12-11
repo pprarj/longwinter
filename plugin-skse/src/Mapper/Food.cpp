@@ -1,6 +1,8 @@
 #include "Mapper/Food.h"
+#include "Mapper/FoodCardPolicy.h"
 
 #include "Engine/Thermal/DifficultyTable.h"
+#include "Engine/Thermal/StageTable.h"
 #include "Engine/Thermal/ThermalModel.h"
 #include "Mapper/Camp.h"
 
@@ -24,6 +26,16 @@ namespace Longwinter::Mapper
             return std::max(0.0f, Finite(value));
         }
 
+        float ImpulseMagnitude(HotKind kind, const MapperParams& params, float trail_cook)
+        {
+            switch (kind) {
+            case HotKind::Food: return Positive(params.comida_impulso_quente * (1.0f + std::clamp(Finite(trail_cook), 0.0f, 1.0f)));
+            case HotKind::Drink: return Positive(params.comida_impulso_bebida);
+            case HotKind::Alcohol: return Positive(params.comida_impulso_alcool);
+            default: return 0.0f;
+            }
+        }
+
         std::string_view Trim(std::string_view text)
         {
             while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
@@ -43,6 +55,7 @@ namespace Longwinter::Mapper
         case HotKind::Food: return "food";
         case HotKind::Drink: return "drink";
         case HotKind::Alcohol: return "alcohol";
+        case HotKind::Refreshing: return "refreshing";
         }
         return "?";
     }
@@ -90,6 +103,35 @@ namespace Longwinter::Mapper
         return params.comida_ligado && (level != Difficulty::Basico || params.comida_no_basico);
     }
 
+    HotProfile ProfileFor(HotKind kind, const MapperParams& params, float warm_sip)
+    {
+        switch (kind) {
+        case HotKind::Food: return {Positive(params.comida_calor), params.comida_horas, params.comida_teto_horas};
+        case HotKind::Drink: return {Positive(params.bebida_calor) + Positive(warm_sip), params.bebida_horas, params.bebida_teto_horas};
+        case HotKind::Alcohol: return {kAlcoholWarmth, kAlcoholHours, kAlcoholHours};
+        default: return {};
+        }
+    }
+
+    float AfterFoodImpulse(float body, HotKind kind, bool hot_environment, Difficulty level,
+        const MapperParams& params, float trail_cook)
+    {
+        if (!std::isfinite(body) || !params.comida_impulso_ligado || !HotCounts(level, params)) {
+            return body;
+        }
+        if (kind == HotKind::Refreshing) {
+            const float floor = Positive(params.comida_impulso_piso);
+            return hot_environment && body > floor
+                ? std::max(floor, body - Positive(params.comida_impulso_resfriar)) : body;
+        }
+        const float amount = ImpulseMagnitude(kind, params, trail_cook);
+        const float before_exhaustion = std::nextafter(kStageBorders[6], 0.0f);
+        const float cap = std::min(Positive(params.comida_impulso_teto), before_exhaustion);
+        // Clamp the gain rather than the current body. Someone already above
+        // the cap should not cool as a side effect of consuming a hot item.
+        return body < cap ? std::min(cap, body + amount) : body;
+    }
+
     HotTaken CapHotHeat(float food, float drink, ThermalInput probe, const CellClimate& place, const ThermalParams& thermal)
     {
         probe.hot_food_bonus = 0.0f;
@@ -103,11 +145,63 @@ namespace Longwinter::Mapper
             const float severity = GetDifficultyMultipliers(probe.difficulty).severidade_ambiente;
             per_degree = (std::isfinite(severity) && severity > 0.0f) ? severity : 1.0f;
         }
+        return LimitHotHeat(food, drink, -env / per_degree);
+    }
+
+    HotTaken LimitHotHeat(float food, float drink, float room)
+    {
         HotTaken out;
-        out.room = std::isfinite(env) ? std::max(0.0f, -env) / per_degree : 0.0f;
+        out.room = Positive(room);
         out.food = std::min(Positive(food), out.room);
         out.drink = std::min(Positive(drink), out.room - out.food);
         return out;
+    }
+
+    std::string FoodCardLine(HotKind kind, const FoodCardContext& context, const MapperParams& params)
+    {
+        if (!params.comida_cartao || !HotCounts(context.difficulty, params) || !std::isfinite(context.body) ||
+            kind == HotKind::None || kind == HotKind::Refreshing) {
+            return {};
+        }
+        const bool food = kind == HotKind::Food;
+        const bool drink = kind == HotKind::Drink;
+        const auto& clocks = context.clocks;
+        const auto& until = food ? clocks.food : drink ? clocks.drink : clocks.alcohol;
+        const auto profile = ProfileFor(kind, params, context.warm_sip);
+        const float hours = until ? HotHoursLeft(RenewHotUntil(*until, clocks.now, profile.hours, profile.cap), clocks.now) : 0.0f;
+        const bool lasting = hours > 0.0f && profile.warmth > 0.0f;
+        const bool immediate = params.comida_impulso_ligado && ImpulseMagnitude(kind, params, context.trail_cook) > 0.0f;
+        if (!lasting && !immediate) {
+            return {};
+        }
+        std::string line(FoodCard::kPrefix);
+        if (immediate) {
+            const float after = AfterFoodImpulse(context.body, kind, false, context.difficulty, params, context.trail_cook);
+            line += std::format("{:+.3g} body warmth now", after - context.body);
+            if (food && Positive(context.trail_cook) > 0.0f) {
+                line += " (Trail Cook)";
+            }
+        }
+        if (lasting) {
+            const float existing_food = HotHoursLeft(clocks.food.value_or(0.0f), clocks.now) > 0.0f
+                ? ProfileFor(HotKind::Food, params).warmth : 0.0f;
+            const bool drink_running = HotHoursLeft(clocks.drink.value_or(0.0f), clocks.now) > 0.0f;
+            const auto capped = LimitHotHeat(food ? profile.warmth : existing_food, food ? 0.0f : profile.warmth, context.cold_room);
+            const float here = food ? capped.food : !drink && drink_running ? 0.0f : capped.drink;
+            if (immediate) {
+                line += "; ";
+            }
+            line += kind == HotKind::Alcohol ? "alcohol cold relief " : "cold relief ";
+            if (here < profile.warmth) {
+                line += std::format("{:+.3g} here, up to ", here);
+            }
+            line += std::format("{:+.3g} for {:.3g} game h", profile.warmth, hours);
+            if (drink && Positive(context.warm_sip) > 0.0f) {
+                line += " (Warm Sip)";
+            }
+        }
+        line += '.';
+        return line;
     }
 
     std::string WarmInsideText(float food_hours_left, float drink_hours_left, std::optional<float> warming_now, bool counts,

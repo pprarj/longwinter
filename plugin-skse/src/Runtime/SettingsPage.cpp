@@ -6,8 +6,10 @@
 #include "Mapper/KeyNames.h"
 #include "Mapper/SettingsCatalog.h"
 #include "Runtime/Contract.h"
+#include "Runtime/ClothingPage.h"
 #include "Runtime/Intro.h"
 #include "Runtime/Settings.h"
+#include "Runtime/SliderArrows.h"
 #include "Runtime/Thermometer.h"
 #include "Version.h"
 
@@ -20,8 +22,6 @@
 #include <array>
 #include <atomic>
 #include <chrono>
-#include <cmath>
-#include <cstdio>
 #include <string>
 #include <utility>
 #include <vector>
@@ -36,11 +36,10 @@ namespace Longwinter::Runtime::SettingsPage
         // so each page gets its own instantiation.
         constexpr std::size_t kMaxPages = 24;
 
-        // D180: the SMF holds every page, Status included, and the MCM
-        // takes itself off SkyUI's list when this is set.
+        // Registration state for the legacy Papyrus settings bridge.
         std::atomic<bool> g_active{ false };
 
-        // D180: the page the MCM opened on, now in the SMF too.
+        // Summary page for the player's current conditions.
         constexpr std::string_view kStatusPage = "Survival Status";
 
         // What the widget holds while the player drags or types: the file is
@@ -83,10 +82,12 @@ namespace Longwinter::Runtime::SettingsPage
             }
         }
 
-        float Round(const Mapper::SettingEntry& entry, float value)
+        void RememberDrag(Pending& pending, const Mapper::SliderEdit& edit, float value)
         {
-            const float scale = std::pow(10.0f, static_cast<float>(entry.decimals));
-            return std::floor(value * scale + 0.5f) / scale;
+            pending.editing = edit.KeepDrag(pending.editing);
+            if (pending.editing) {
+                pending.number = value;
+            }
         }
 
         void Save(const Mapper::SettingEntry& entry, const std::string& value)
@@ -99,6 +100,48 @@ namespace Longwinter::Runtime::SettingsPage
         std::atomic<int> g_captured_key = kCaptureWaiting;
         std::optional<std::size_t> g_capture_entry;
         std::chrono::steady_clock::time_point g_capture_started;
+
+        void DrawReset()
+        {
+            static const char* result = nullptr;
+            constexpr const char* title = "Restore Longwinter defaults?";
+            if (ImGuiMCP::Button("Reset to Defaults")) {
+                // Opening the confirmation moves focus away from the old controls.
+                for (auto& pending : PendingValues()) {
+                    pending = {};
+                }
+                g_capture_entry.reset();
+                Shortcut::capture_until.store(0);
+                result = nullptr;
+                ImGuiMCP::OpenPopup(title);
+            }
+            if (ImGuiMCP::BeginPopupModal(title, nullptr, ImGuiMCP::ImGuiWindowFlags_AlwaysAutoResize)) {
+                ImGuiMCP::TextUnformatted("Restore the menu settings, including shortcuts and HUD placement?");
+                ImGuiMCP::TextUnformatted("Your per-item clothing adjustments will be kept.");
+                if (ImGuiMCP::Button("Restore Defaults")) {
+                    switch (Settings::ResetToDefaults()) {
+                    case Settings::ResetResult::Applied:
+                        result = "Default settings restored.";
+                        break;
+                    case Settings::ResetResult::AlreadyDefault:
+                        result = "Settings are already at their defaults.";
+                        break;
+                    case Settings::ResetResult::Failed:
+                        result = "Could not restore defaults. Check that Longwinter.user.ini is writable and try again.";
+                        break;
+                    }
+                    ImGuiMCP::CloseCurrentPopup();
+                }
+                ImGuiMCP::SameLine();
+                if (ImGuiMCP::Button("Cancel")) {
+                    ImGuiMCP::CloseCurrentPopup();
+                }
+                ImGuiMCP::EndPopup();
+            }
+            if (result) {
+                ImGuiMCP::TextWrapped("%s", result);
+            }
+        }
 
         bool __stdcall CaptureKey(RE::InputEvent* event)
         {
@@ -134,6 +177,7 @@ namespace Longwinter::Runtime::SettingsPage
             const std::string label(entry.label);
             const std::string section(entry.section);
             const std::string key(entry.key);
+            bool slider_hovered = false;
             ImGuiMCP::PushID(static_cast<int>(index));
 
             switch (entry.kind) {
@@ -204,36 +248,29 @@ namespace Longwinter::Runtime::SettingsPage
                 }
             case SettingKind::Int:
                 {
-                    int value = pending.editing ? static_cast<int>(pending.number)
-                                                : Settings::IntOr(section, key, static_cast<int>(Number(entry.def)));
-                    if (ImGuiMCP::SliderInt(label.c_str(), &value, static_cast<int>(entry.min),
-                            static_cast<int>(entry.max))) {
-                        pending.editing = true;
-                        pending.number = static_cast<float>(value);
-                    }
-                    if (ImGuiMCP::IsItemDeactivatedAfterEdit()) {
+                    const int saved = Settings::IntOr(section, key, static_cast<int>(Number(entry.def)));
+                    int value = pending.editing ? static_cast<int>(pending.number) : saved;
+                    const auto edit = SliderArrows::Int(label.c_str(), value, static_cast<int>(entry.min), static_cast<int>(entry.max));
+                    if (edit.Commit(pending.editing) && value != saved) {
                         Save(entry, Mapper::FormatIniInt(value));
                     }
-                    if (!ImGuiMCP::IsItemActive()) {
-                        pending.editing = false;
-                    }
+                    RememberDrag(pending, edit, static_cast<float>(value));
+                    slider_hovered = edit.hovered;
                     break;
                 }
             case SettingKind::Float:
                 {
-                    float value = pending.editing ? pending.number : Settings::FloatOr(section, key, Number(entry.def));
-                    char format[8];
-                    std::snprintf(format, sizeof(format), "%%.%df", entry.decimals);
-                    if (ImGuiMCP::SliderFloat(label.c_str(), &value, entry.min, entry.max, format)) {
-                        pending.editing = true;
-                        pending.number = value;
+                    const float saved = Settings::FloatOr(section, key, Number(entry.def));
+                    float value = pending.editing ? pending.number : saved;
+                    const auto edit = SliderArrows::Float(label.c_str(), value, entry.min, entry.max, entry.decimals);
+                    if (edit.Commit(pending.editing)) {
+                        const float final = edit.stepped ? value : Mapper::RoundSlider(value, entry.decimals);
+                        if (final != saved) {
+                            Save(entry, Mapper::FormatIniFloat(final));
+                        }
                     }
-                    if (ImGuiMCP::IsItemDeactivatedAfterEdit()) {
-                        Save(entry, Mapper::FormatIniFloat(Round(entry, value)));
-                    }
-                    if (!ImGuiMCP::IsItemActive()) {
-                        pending.editing = false;
-                    }
+                    RememberDrag(pending, edit, value);
+                    slider_hovered = edit.hovered;
                     break;
                 }
             case SettingKind::Text:
@@ -249,7 +286,7 @@ namespace Longwinter::Runtime::SettingsPage
                     if (ImGuiMCP::IsItemActive()) {
                         pending.editing = true;
                     }
-                    if (ImGuiMCP::IsItemDeactivatedAfterEdit()) {
+                    if (pending.editing && ImGuiMCP::IsItemDeactivatedAfterEdit()) {
                         // Refused (empty, ; or #): the next frame shows the file again.
                         Save(entry, pending.text);
                     }
@@ -259,7 +296,7 @@ namespace Longwinter::Runtime::SettingsPage
                     break;
                 }
             }
-            if (ImGuiMCP::IsItemHovered()) {
+            if (slider_hovered || ImGuiMCP::IsItemHovered()) {
                 // D171: a player entry says what it changes in the game; an
                 // advanced one keeps the ini line.
                 if (!entry.help.empty()) {
@@ -284,6 +321,9 @@ namespace Longwinter::Runtime::SettingsPage
                 ImGuiMCP::TextWrapped("%s", intro.c_str());
             }
             ImGuiMCP::TextWrapped("%s", "Changes are saved to Longwinter.user.ini and apply on the next update.");
+            if (pages[page_index] == "General Options") {
+                DrawReset();
+            }
             ImGuiMCP::Separator();
             const auto catalog = Mapper::SettingsCatalog();
             for (std::size_t i = 0; i < catalog.size(); ++i) {
@@ -322,6 +362,7 @@ namespace Longwinter::Runtime::SettingsPage
             const auto snapshot = Thermometer::Snapshot();
             ImGuiMCP::Text("In a shelter: %s", Apply::ShelterStatus(snapshot.input.shelter, reading.sheltered));
             ImGuiMCP::Text("Difficulty level: %s", DifficultyText().c_str());
+            ImGuiMCP::TextWrapped("%s", "Open Clothing to review and adjust the items you are wearing.");
             // D255: the reading the power shows, and what each worn piece does.
             if (snapshot.valid) {
                 ImGuiMCP::Separator();
@@ -376,13 +417,13 @@ namespace Longwinter::Runtime::SettingsPage
     void Register()
     {
         if (!SKSEMenuFramework::IsInstalled()) {
-            spdlog::info("SettingsPage: SKSE Menu Framework not installed - settings stay in the MCM and "
-                         "Longwinter.user.ini.");
+            spdlog::info("SettingsPage: SKSE Menu Framework not installed. Settings are available in Longwinter.user.ini.");
             return;
         }
         const auto pages = Mapper::SettingsPages();
         SKSEMenuFramework::SetSection("Longwinter");
         SKSEMenuFramework::AddSectionItem(std::string(kStatusPage), RenderStatus);
+        SKSEMenuFramework::AddSectionItem("Clothing", ClothingPage::Render);
         std::size_t added = 0;
         for (std::size_t i = 0; i < pages.size() && i < kRenderers.size(); ++i) {
             SKSEMenuFramework::AddSectionItem(std::string(pages[i]), kRenderers[i]);
@@ -393,7 +434,7 @@ namespace Longwinter::Runtime::SettingsPage
         }
         SKSEMenuFramework::AddInputEvent(&CaptureKey);
         g_active = added > 0;
-        spdlog::info("SettingsPage: Status and {} pages registered in SKSE Menu Framework {}; the MCM steps aside.",
+        spdlog::info("SettingsPage: Status, Clothing and {} settings pages registered in SKSE Menu Framework {}.",
             added, SKSEMenuFramework::GetMenuFrameworkVersion());
     }
 

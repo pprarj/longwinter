@@ -56,6 +56,18 @@ namespace Longwinter::Runtime::Settings
                 LoadLocked(s);
             }
         }
+
+        // Publish a successful edit under the same lock as the readers.
+        void ApplyStoredLocked(Snapshot& s, const std::string& text)
+        {
+            s.parsed = Mapper::Ini::Parse(text);
+            LoadLocked(s);
+            Config::Get().RequestReload();
+            // The HUD also needs the update while a menu holds the thermal tick.
+            Apply::ThermometerParams placement;
+            Mapper::ApplyWidgetPlacement(s.parsed, placement);
+            Hud::SetPlacement(placement);
+        }
     }
 
     std::optional<std::string> Text(std::string_view a_section, std::string_view a_key)
@@ -118,20 +130,38 @@ namespace Longwinter::Runtime::Settings
                 files.Path(PreferenceSource::Personal).string(), section, key, error.message());
             return false;
         }
-        s.parsed = Mapper::Ini::Parse(text);
-        LoadLocked(s);
-        Config::Get().RequestReload();
+        ApplyStoredLocked(s, text);
         static constexpr const char* kKinds[] = { "replaced", "uncommented", "inserted", "section added", "refused" };
         spdlog::info("Settings: [{}] {} = {} ({}).", section, key, value, kKinds[static_cast<int>(kind)]);
-        // D235: the widget places reach the HUD now. A menu that holds the
-        // clock holds the tick, and the tick was the only way there; every
-        // write pushes, so edits between two closings are never lost.
-        {
-            Apply::ThermometerParams placement;
-            Mapper::ApplyWidgetPlacement(s.parsed, placement);
-            Hud::SetPlacement(placement);
-        }
         return true;
+    }
+
+    ResetResult ResetToDefaults()
+    {
+        auto& s = S();
+        std::scoped_lock guard(s.lock);
+        if (!LoadLocked(s)) {
+            spdlog::warn("Settings: reset refused because the preferences could not be read.");
+            return ResetResult::Failed;
+        }
+        const auto text = Mapper::WithSettingDefaults(*s.file.bytes);
+        if (!text) {
+            spdlog::warn("Settings: reset refused because a default could not be written to the INI.");
+            return ResetResult::Failed;
+        }
+        if (*text == *s.file.bytes) {
+            return ResetResult::AlreadyDefault;
+        }
+        if (const auto error = PreferenceFiles::Get().Store(s.file, *text)) {
+            if (error == std::errc::resource_unavailable_try_again) {
+                LoadLocked(s);
+            }
+            spdlog::warn("Settings: reset to defaults failed ({}).", error.message());
+            return ResetResult::Failed;
+        }
+        ApplyStoredLocked(s, *text);
+        spdlog::info("Settings: restored catalog defaults.");
+        return ResetResult::Applied;
     }
 
     bool Reload()
@@ -226,7 +256,7 @@ namespace Longwinter::Runtime::Settings
             return WriteFromPapyrus(a_section, a_key, Mapper::FormatIniBool(a_value));
         }
 
-        // --- The menus' key list (D149), read by LW_MCM ---
+        // Catalog queries retained for callers of the legacy Papyrus bridge.
 
         const Mapper::SettingEntry* Entry(std::int32_t a_index)
         {
@@ -339,7 +369,7 @@ namespace Longwinter::Runtime::Settings
             return Fixed("{" + std::to_string(e ? e->decimals : 0) + "}");
         }
 
-        // D180: the MCM leaves SkyUI's list while the SMF holds the pages.
+        // Preserve the legacy native registration query for existing saves.
         bool MenuFrameworkActive(RE::StaticFunctionTag*)
         {
             return SettingsPage::Active();
@@ -355,7 +385,7 @@ namespace Longwinter::Runtime::Settings
         // the main thread (Intro::GiveGuide queues it).
         void GiveGuide(RE::StaticFunctionTag*)
         {
-            Intro::GiveGuide("mcm");
+            Intro::GiveGuide("papyrus");
         }
 
         // Conserto rodada 10 C (D343): the first run's refusal and its reset.
@@ -366,12 +396,12 @@ namespace Longwinter::Runtime::Settings
 
         void SetIntroRefused(RE::StaticFunctionTag*, bool a_refused)
         {
-            Intro::SetRefused(a_refused, "mcm");
+            Intro::SetRefused(a_refused, "papyrus");
         }
 
         void ResetIntroSeen(RE::StaticFunctionTag*)
         {
-            Intro::ResetSeen("mcm");
+            Intro::ResetSeen("papyrus");
         }
 
         bool RegisterFunctions(RE::BSScript::IVirtualMachine* a_vm)

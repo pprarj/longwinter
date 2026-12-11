@@ -31,9 +31,8 @@ namespace Longwinter::Runtime::Visual
     // The heat knocked the player down (Runtime/Consequences).
     void OnFaint();
 
-    // The cold drink reached the player. Safe from any thread: the idle is
-    // requested from the main thread, through the task queue.
-    void QueueDrink();
+    // The accepted Chilled Draught reached the player. Called by the game-thread task.
+    void PlayDrinkOnGameThread();
 
     // kPostLoadGame / kNewGame: take the tint off, forget the lock and the
     // shake cadence.

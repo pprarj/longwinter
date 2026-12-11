@@ -35,7 +35,8 @@ namespace Longwinter::Mapper
         None,
         Food,
         Drink,
-        Alcohol
+        Alcohol,
+        Refreshing
     };
 
     const char* ToString(HotKind kind); // for the log
@@ -74,6 +75,38 @@ namespace Longwinter::Mapper
     // the Basic level unless [Comida] bNoBasico (D282).
     bool HotCounts(Engine::Thermal::Difficulty level, const MapperParams& params);
 
+    struct HotProfile
+    {
+        float warmth = 0.0f;
+        float hours = 0.0f;
+        float cap = 0.0f;
+    };
+    HotProfile ProfileFor(HotKind kind, const MapperParams& params, float warm_sip = 0.0f);
+
+    struct HotClocks
+    {
+        float now = 0.0f;
+        std::optional<float> food;
+        std::optional<float> drink;
+        std::optional<float> alcohol;
+    };
+
+    struct FoodCardContext
+    {
+        Engine::Thermal::Difficulty difficulty{};
+        float body = 0.0f;
+        float cold_room = 0.0f;
+        float warm_sip = 0.0f;
+        float trail_cook = 0.0f;
+        HotClocks clocks;
+    };
+    std::string FoodCardLine(HotKind kind, const FoodCardContext& context, const MapperParams& params);
+
+    // A single consumption changes the carried temperature within its own cap.
+    // The caller applies this once before the normal thermal simulation resumes.
+    float AfterFoodImpulse(float body, HotKind kind, bool hot_environment,
+        Engine::Thermal::Difficulty level, const MapperParams& params, float trail_cook = 0.0f);
+
     // The heat the core receives this tick (D280): food first, then drink,
     // each never past what the cold leaves missing (`room`, in degrees of
     // the bonus) once the magic already filled is counted. `input` is the
@@ -85,6 +118,7 @@ namespace Longwinter::Mapper
         float drink = 0.0f;
         float room = 0.0f;
     };
+    HotTaken LimitHotHeat(float food, float drink, float room);
     HotTaken CapHotHeat(float food, float drink, Engine::Thermal::ThermalInput probe, const CellClimate& place,
         const Engine::Thermal::ThermalParams& thermal);
 

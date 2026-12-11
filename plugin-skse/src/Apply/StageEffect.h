@@ -32,6 +32,7 @@ namespace Longwinter::Apply
     // Frostbite: the maximum health held while the penalty lasts, in any
     // stage (D064, D083). The stage text no longer repeats it.
     std::string FrostbiteEffectText(const Consequences& consequences);
+    std::string HeatstrokeEffectText(const ThermalRecovery& recovery, const Consequences& consequences);
 
     // D257: the text of one frostbitten part at `grade` (empty at 0): the
     // grade, what it takes now, and how it heals.

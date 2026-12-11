@@ -42,7 +42,7 @@ namespace Longwinter::Apply
             case Axis::Magicka:
                 return Compose(c.magicka_regen_penalty, c.frostbite.regen);
             case Axis::Stamina:
-                return Compose(c.stamina_regen_penalty, c.frostbite.regen);
+                return Compose(Compose(c.stamina_regen_penalty, c.heatstroke_stamina_penalty), c.frostbite.regen);
             case Axis::HealRate:
                 return Compose(c.health_regen_penalty, c.frostbite.regen);
             case Axis::Speed:

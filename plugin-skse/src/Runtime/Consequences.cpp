@@ -127,6 +127,9 @@ namespace Longwinter::Runtime::Consequences
             RE::TESGlobal* cast_offset = nullptr;
             RE::TESGlobal* debt = nullptr;
             RE::TESGlobal* frostbite = nullptr;
+            RE::TESGlobal* cold_elapsed = nullptr;
+            RE::TESGlobal* heat_left = nullptr;
+            Apply::ThermalRecovery recovery;
             RE::TESGlobal* refresh_global = nullptr;
             // D183: the thermal state in the save. Its own readiness: an old
             // plugin without these records keeps the consequences working.
@@ -465,6 +468,11 @@ namespace Longwinter::Runtime::Consequences
         s.cast_offset = global(LW_GLOB_CASTTIME_OFFSET);
         s.debt = global(LW_GLOB_STATE_DEBT);
         s.frostbite = global(LW_GLOB_STATE_FROSTBITE);
+        s.cold_elapsed = global(LW_GLOB_TERMINAL_COLD_ELAPSED);
+        s.heat_left = global(LW_GLOB_HEATSTROKE_LEFT);
+        if (!s.cold_elapsed || !s.heat_left) {
+            spdlog::warn("Consequences: thermal injury recovery globals unavailable.");
+        }
         s.refresh_global = global(LW_GLOB_LEDGER_SPEED_REFRESH);
         bool all = s.cast_mult && s.cast_offset && s.debt && s.frostbite && s.refresh_global;
         for (std::size_t i = 0; i < kAxisCount; ++i) {
@@ -503,6 +511,11 @@ namespace Longwinter::Runtime::Consequences
         auto& s = S();
         Restored out;
         s.consequence = {};
+        s.recovery = {};
+        if (new_game) {
+            SetGlobal(s.cold_elapsed, 0.0f);
+            SetGlobal(s.heat_left, 0.0f);
+        }
         s.damage_warning = {};
         s.pending_cure = static_cast<int>(Apply::FrostbiteCure::Nenhuma);
         // D183: the thermal state first - it does not depend on the ledgers.
@@ -620,6 +633,10 @@ namespace Longwinter::Runtime::Consequences
         out.exposure_debt = std::isfinite(debt) && debt > 0.0f ? debt : 0.0f;
         out.frostbite_marker = s.frostbite->value != 0.0f;
         spdlog::info("PERSIST restore debt={:.3f} frostbite={:d}", out.exposure_debt, out.frostbite_marker);
+        s.recovery = Apply::RestoreThermalRecovery(out.frostbite_marker, s.cold_elapsed ? s.cold_elapsed->value : 0.0f,
+            s.heat_left ? s.heat_left->value : 0.0f);
+        spdlog::info("INJURY restore cold={:d} cold_elapsed={:.2f} heat_left={:.2f}",
+            out.frostbite_marker, s.recovery.cold_elapsed, s.recovery.heat_left);
         RegisterCastTime();
         return out;
     }
@@ -657,6 +674,7 @@ namespace Longwinter::Runtime::Consequences
         }
         // D257: the three cures of D083 heal every frostbitten part too.
         if (cure != Apply::FrostbiteCure::Nenhuma) {
+            S().recovery.cold_elapsed = 0.0f;
             for (const auto& e : Apply::CureFrostbite(S().frost, cure)) {
                 LogFrost(e, ToString(cure));
             }
@@ -667,9 +685,10 @@ namespace Longwinter::Runtime::Consequences
 
     std::string Apply(RE::PlayerCharacter* player,
         const Engine::Thermal::ThermalInput& input,
-        const Engine::Thermal::ThermalOutput& output,
+        Engine::Thermal::ThermalOutput& output,
         float delta_seconds,
-        const std::array<bool, 4>& covered)
+        const std::array<bool, 4>& covered,
+        Apply::RecoverySample recovery)
     {
         auto& s = S();
         if (!s.ready || !player) {
@@ -680,10 +699,6 @@ namespace Longwinter::Runtime::Consequences
             return " cq_ready=0";
         }
         const auto& params = Config::Get().Consequences();
-
-        // Always persisted: the core's own history, on or off.
-        SetGlobal(s.debt, output.exposure_debt);
-        SetGlobal(s.frostbite, output.frostbite_marker ? 1.0f : 0.0f);
 
         const float max_health = player->GetActorValueMax(RE::ActorValue::kHealth);
         const float health = owner->GetActorValue(RE::ActorValue::kHealth);
@@ -697,6 +712,29 @@ namespace Longwinter::Runtime::Consequences
         in.rescue_before_death = params.resgate_ligado && params.resgate_desmaio_antes_da_morte;
         in.in_combat = player->IsInCombat();
         in.in_water = input.is_swimming;
+        const bool rescuing = Rescue::Active();
+        const bool injuries_ready = s.cold_elapsed && s.heat_left;
+        const bool can_recover = params.ligado && injuries_ready && input.actor_form == Engine::Thermal::ActorForm::None &&
+            !rescuing && !player->IsInRagdollState() && !player->IsDead();
+        if (!can_recover) {
+            recovery.seconds = 0.0f;
+        }
+        recovery.resting_in_heat_regime = recovery.resting_in_heat_regime && !in.in_combat &&
+            Apply::EffectiveHeatRegime(input.difficulty, params) != Engine::Thermal::HeatRegime::Ignorado;
+        const bool had_cold = output.frostbite_marker;
+        const bool had_heat = s.recovery.heat_left > 0.0f;
+        Apply::AdvanceThermalRecovery(s.recovery, output, recovery);
+        in.cold_recovery_seconds = s.recovery.cold_elapsed;
+        if (had_cold && !output.frostbite_marker) {
+            spdlog::info("INJURY cold recovered");
+        }
+        if (had_heat && s.recovery.heat_left <= 0.0f) {
+            spdlog::info("INJURY heatstroke recovered");
+        }
+        // The tick carries this final marker forward as well.
+        SetGlobal(s.debt, output.exposure_debt);
+        SetGlobal(s.frostbite, output.frostbite_marker ? 1.0f : 0.0f);
+        SetGlobal(s.cold_elapsed, s.recovery.cold_elapsed);
         // D257: a vampire never takes frostbite; a transformation freezes the
         // draw and the healing, and keeps the penalties.
         const bool vampire = input.actor_form == Engine::Thermal::ActorForm::VampiroComum
@@ -716,7 +754,7 @@ namespace Longwinter::Runtime::Consequences
             }
         }
         in.frostbite_grades = s.frost.grade;
-        const Apply::Consequences c = Apply::Evaluate(output, in, params, s.consequence);
+        Apply::Consequences c = Apply::Evaluate(output, in, params, s.consequence);
         // D205: one line when the fight starts holding the penalties back, one
         // when it lets them go.
         if (c.combat_suspended != s.combat_suspended) {
@@ -754,6 +792,9 @@ namespace Longwinter::Runtime::Consequences
                         killed = true;
                     }
                 }
+                if (injuries_ready && !killed && !rescuing && Apply::RecordHeatFaint(s.recovery, output.stage, c)) {
+                    spdlog::info("INJURY heatstroke acquired heat_left={:.0f}", s.recovery.heat_left);
+                }
                 // D257: a cold faint draws frostbite once more.
                 if (!killed && output.stage == Engine::Thermal::Stage::Morte) {
                     const float roll = Roll();
@@ -773,6 +814,8 @@ namespace Longwinter::Runtime::Consequences
                 owner->DamageActorValue(RE::ActorValue::kHealth, damage_points);
             }
         }
+        SetGlobal(s.heat_left, s.recovery.heat_left);
+        c.heatstroke_stamina_penalty = Apply::HeatstrokePenalty(s.recovery, c, input.difficulty);
         // D341: the cold starts to wound - say so, by the hints' form.
         {
             const auto& intro = Config::Get().Visual().inicio;
@@ -793,7 +836,10 @@ namespace Longwinter::Runtime::Consequences
             reading.base = axis == Axis::Health ? owner->GetPermanentActorValue(av) : owner->GetBaseActorValue(av);
             reading.current = owner->GetActorValue(av);
             reading.ours = s.ledgers[i].Applied();
-            const float delta = s.ledgers[i].Step(Apply::AxisTarget(axis, c, reading, params), Apply::AxisMinStep(axis, reading, params));
+            const bool linear_recovery = axis == Axis::Health ||
+                (axis == Axis::Stamina && (had_heat || s.recovery.heat_left > 0.0f));
+            const float step = linear_recovery ? 0.0f : Apply::AxisMinStep(axis, reading, params);
+            const float delta = s.ledgers[i].Step(Apply::AxisTarget(axis, c, reading, params), step);
             Mod(owner, av, delta);
             speed_moved = speed_moved || (axis == Axis::Speed && delta != 0.0f);
         }
@@ -852,6 +898,7 @@ namespace Longwinter::Runtime::Consequences
                 Apply::FrostbitePartText(Apply::BodyPart::Maos, s.frost.grade[2], params, input.difficulty),
                 Apply::FrostbitePartText(Apply::BodyPart::Pes, s.frost.grade[3], params, input.difficulty),
                 Apply::ColdDamageEffectText(output.stage, params, input.difficulty),
+                Apply::HeatstrokeEffectText(s.recovery, c),
             });
         } else {
             StageEffect::Clear(player);
@@ -864,7 +911,9 @@ namespace Longwinter::Runtime::Consequences
             " lg_health={:.3f} lg_magicka={:.3f} lg_stamina={:.3f} lg_speed={:.3f} lg_wpn_r={:.4f} lg_wpn_l={:.4f} lg_bow={:.4f}"
             " lg_heal_rate={:.3f} lg_refresh={:.3f}"
             " av_hp={:.2f} av_hp_max={:.2f} av_hp_perm={:.2f} av_magrate_mult={:.2f} av_speed={:.2f} av_speed_base={:.2f}"
-            " av_wpn_r={:.4f} av_wpn_l={:.4f} av_bow={:.4f} glob_cast_off={:.3f} glob_cast_mult={:.3f}",
+            " av_wpn_r={:.4f} av_wpn_l={:.4f} av_bow={:.4f} glob_cast_off={:.3f} glob_cast_mult={:.3f}"
+            " injury_env={:.2f} injury_air={:.2f} injury_dt={:.3f} injury_rest={:d} cold_elapsed={:.2f}"
+            " heat_left={:.2f} heatstroke_stamina={:.3f} cq_stamina_pen={:.3f}",
             c.combat_suspended, ToString(c.heat_regime), damage_points, c.kill, c.faint, c.frostbite_health_penalty, c.magicka_regen_penalty,
             c.cast_time_offset, c.volume.movimento, c.volume.velocidade_ataque_corpo_a_corpo, c.volume.tempo_de_puxar_arco,
             ToString(c.debt_band), Apply::RecoveryFactor(output.exposure_debt, params), in.transformed, s.consequence.wake_hold,
@@ -876,6 +925,8 @@ namespace Longwinter::Runtime::Consequences
             readings[0].base, owner->GetActorValue(RE::ActorValue::kMagickaRateMult), owner->GetActorValue(RE::ActorValue::kSpeedMult),
             readings[static_cast<std::size_t>(Axis::Speed)].base, owner->GetActorValue(RE::ActorValue::kWeaponSpeedMult),
             owner->GetActorValue(RE::ActorValue::kLeftWeaponSpeedMultiply), owner->GetActorValue(RE::ActorValue::kBowSpeedBonus),
-            s.cast_offset->value, s.cast_mult->value);
+            s.cast_offset->value, s.cast_mult->value, recovery.environment, recovery.local_air, recovery.seconds,
+            recovery.resting_in_heat_regime, s.recovery.cold_elapsed, s.recovery.heat_left, c.heatstroke_stamina_penalty,
+            c.stamina_regen_penalty);
     }
 }

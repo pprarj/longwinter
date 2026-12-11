@@ -58,29 +58,41 @@ namespace Longwinter::Runtime
             return bytes;
         }
 
-        std::error_code WriteAndClose(HANDLE file, std::string_view bytes)
+        std::error_code WriteContents(HANDLE file, std::string_view bytes)
         {
-            std::error_code error;
             while (!bytes.empty()) {
                 const auto count = static_cast<DWORD>(std::min<std::size_t>(bytes.size(), 65536));
                 DWORD written = 0;
                 if (!WriteFile(file, bytes.data(), count, &written, nullptr)) {
-                    error = LastFileError();
-                    break;
+                    return LastFileError();
                 }
                 if (written == 0) {
-                    error = std::make_error_code(std::errc::io_error);
-                    break;
+                    return std::make_error_code(std::errc::io_error);
                 }
                 bytes.remove_prefix(written);
             }
-            if (!error && !FlushFileBuffers(file)) {
-                error = LastFileError();
+            if (!SetEndOfFile(file) || !FlushFileBuffers(file)) {
+                return LastFileError();
             }
-            if (!CloseHandle(file) && !error) {
-                error = LastFileError();
+            return {};
+        }
+
+        bool MatchesContents(HANDLE file, std::string_view bytes)
+        {
+            std::array<char, 4096> buffer;
+            for (;;) {
+                DWORD read = 0;
+                if (!ReadFile(file, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr)) {
+                    return false;
+                }
+                if (!read) {
+                    return bytes.empty();
+                }
+                if (!bytes.starts_with(std::string_view(buffer.data(), read))) {
+                    return false;
+                }
+                bytes.remove_prefix(read);
             }
-            return error;
         }
 
         std::error_code PublishNew(const std::filesystem::path& target, std::string_view bytes)
@@ -92,7 +104,10 @@ namespace Longwinter::Runtime
             if (file == INVALID_HANDLE_VALUE) {
                 return LastFileError();
             }
-            auto error = WriteAndClose(file, bytes);
+            auto error = WriteContents(file, bytes);
+            if (!CloseHandle(file) && !error) {
+                error = LastFileError();
+            }
             // A complete file becomes visible in one move. Windows refuses
             // this move if a personal file appeared after our initial read.
             if (!error && !MoveFileExW(temporary.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH)) {
@@ -174,12 +189,35 @@ namespace Longwinter::Runtime
             return std::make_error_code(std::errc::resource_unavailable_try_again);
         }
         if (base.stamp.source != PreferenceSource::Personal) {
+            if (base.stamp.source == PreferenceSource::Legacy && ReadBytes(_legacy) != base.bytes) {
+                return std::make_error_code(std::errc::resource_unavailable_try_again);
+            }
             return PublishNew(_personal, text);
         }
         // Preserve the existing path's owner under MO2. A rename here would
         // send an edit to Overwrite even if a dedicated mod owns this file.
-        HANDLE file = CreateFileW(_personal.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr,
-            TRUNCATE_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        return file == INVALID_HANDLE_VALUE ? LastFileError() : WriteAndClose(file, text);
+        // Hold exclusive access through the write and any rollback.
+        HANDLE file = CreateFileW(_personal.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE) {
+            return LastFileError();
+        }
+        std::error_code error;
+        if (!MatchesContents(file, *base.bytes)) {
+            error = std::make_error_code(std::errc::resource_unavailable_try_again);
+        } else if (!SetFilePointerEx(file, LARGE_INTEGER{}, nullptr, FILE_BEGIN)) {
+            error = LastFileError();
+        } else {
+            error = WriteContents(file, text);
+            // An I/O failure can leave a partial in-place edit. Restore the
+            // previous bytes when the destination is still writable.
+            if (error && SetFilePointerEx(file, LARGE_INTEGER{}, nullptr, FILE_BEGIN)) {
+                WriteContents(file, *base.bytes);
+            }
+        }
+        if (!CloseHandle(file) && !error) {
+            error = LastFileError();
+        }
+        return error;
     }
 }

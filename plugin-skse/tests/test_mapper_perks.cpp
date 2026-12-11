@@ -8,7 +8,9 @@
 
 #include "Engine/Thermal/ThermalModel.h"
 #include "Mapper/Assemble.h"
+#include "Mapper/Food.h"
 #include "Mapper/Magic.h"
+#include "Mapper/Rest.h"
 
 using namespace Longwinter::Mapper;
 using namespace Longwinter::Engine::Thermal;
@@ -68,6 +70,108 @@ LW_TEST(Mapper_Perks_Control_TheHarvestsAreColdAndHot)
     const ThermalParams t;
     LW_CHECK(Env(Run(Cold(), m, t), t) < 0.0f);
     LW_CHECK(Env(Run(Hot(), m, t), t) > 0.0f);
+}
+
+LW_TEST(Perks_RainwiseAffectsRainOnCoveredTorsoOnly)
+{
+    MapperParams m;
+    ThermalParams t;
+    Harvest h = Cold();
+    h.cell.weather_rain = true;
+    h.cell.weather_snow = false;
+    ClothingPiece coat;
+    coat.armor_class = ArmorClass::Clothing;
+    coat.slot_mask = Slot::kBody;
+    h.clothing.push_back(coat);
+    const auto before = Run(h, m, t);
+    h.perk.rainwise = m.perk_rainwise;
+    const auto after = Run(h, m, t);
+    LW_CHECK(before.wet.wetting > 0.0f);
+    LW_CHECK_NEAR(after.wet.wetting, before.wet.wetting * 0.85f, 1e-6);
+    LW_CHECK_NEAR(after.wet.rainwise_stopped, before.wet.wetting * 0.15f, 1e-6);
+    LW_CHECK_EQ(before.input.clothing_insulation, after.input.clothing_insulation);
+    LW_CHECK_EQ(before.input.clothing_sealing, after.input.clothing_sealing);
+    h.clothing.clear();
+    LW_CHECK_EQ(Run(h, m, t).wet.rainwise_stopped, 0.0f);
+    coat.outer_cloak = true;
+    coat.slot_mask = Slot::kCloakSlot;
+    h.clothing.push_back(coat);
+    LW_CHECK(Run(h, m, t).wet.rainwise_stopped > 0.0f);
+    h.cell.weather_rain = false;
+    h.cell.weather_snow = true;
+    LW_CHECK_EQ(Run(h, m, t).wet.rainwise_stopped, 0.0f);
+    h.activity.swimming = true;
+    LW_CHECK_EQ(Run(h, m, t).wet.wetness, 1.0f);
+    LW_CHECK_EQ(Run(h, m, t).wet.rainwise_stopped, 0.0f);
+    h.activity.swimming = false;
+    h.water_depth = 0.50f * kUnitsPerMeter;
+    const auto wading = Run(h, m, t);
+    h.perk.rainwise = 0.0f;
+    LW_CHECK_NEAR(wading.wet.water_wetting, Run(h, m, t).wet.water_wetting, 1e-6);
+}
+
+LW_TEST(Perks_DryGearLeavesAirMagicAndHeatAlone)
+{
+    const MapperParams m;
+    WetnessEnvironment env;
+    env.heat_received = 60.0f;
+    env.magic_heat = 12.0f;
+    env.own_fire_heat = 30.0f;
+    const auto before = StepWetnessDetailed(0.8f, 0.3f, env, 3.0f, m);
+    env.dry_gear = m.perk_dry_gear;
+    const auto after = StepWetnessDetailed(0.8f, 0.3f, env, 3.0f, m);
+    const auto expected = before.dry_heat * (30.0f / 72.0f) * 0.25f;
+    LW_CHECK_NEAR(after.dry_gear_added, expected, 1e-6);
+    LW_CHECK_NEAR(after.drying - before.drying, expected, 1e-6);
+    LW_CHECK_EQ(after.dry_air, before.dry_air);
+    LW_CHECK_EQ(after.evaporation, before.evaporation);
+    env.own_fire_heat = 0.0f;
+    LW_CHECK_EQ(StepWetnessDetailed(0.8f, 0.3f, env, 3.0f, m).drying, before.drying);
+    env.own_fire_heat = 30.0f;
+    env.exposed_rain = true;
+    LW_CHECK_EQ(StepWetnessDetailed(0.8f, 0.3f, env, 3.0f, m).dry_gear_added, 0.0f);
+
+    Harvest harvest = Hot();
+    const ThermalParams thermal;
+    const auto heat_before = Run(harvest, m, thermal);
+    harvest.perk.dry_gear = m.perk_dry_gear;
+    LW_CHECK_EQ(Run(harvest, m, thermal).wet.dry_gear_added, 0.0f);
+    harvest.heat[0].own_lit_fire = true;
+    const auto own_fire = Run(harvest, m, thermal);
+    LW_CHECK(own_fire.wet.dry_gear_added > 0.0f);
+    LW_CHECK_EQ(SumHeatSources(heat_before.input.heat_sources, thermal), SumHeatSources(own_fire.input.heat_sources, thermal));
+}
+
+LW_TEST(Perks_TrailCookBoostsOnlyTheFoodImpulseAndHonorsItsCeiling)
+{
+    MapperParams m;
+    m.comida_impulso_quente = 8.0f;
+    m.comida_impulso_teto = 20.0f;
+    constexpr auto level = Difficulty::Intermediario;
+    LW_CHECK_EQ(AfterFoodImpulse(0.0f, HotKind::Food, false, level, m), 8.0f);
+    LW_CHECK_EQ(AfterFoodImpulse(0.0f, HotKind::Food, false, level, m, m.perk_trail_cook), 10.0f);
+    LW_CHECK_EQ(AfterFoodImpulse(17.0f, HotKind::Food, false, level, m, m.perk_trail_cook), 20.0f);
+    LW_CHECK_EQ(AfterFoodImpulse(24.0f, HotKind::Food, false, level, m, m.perk_trail_cook), 24.0f);
+    for (const auto kind : { HotKind::None, HotKind::Drink, HotKind::Alcohol, HotKind::Refreshing }) {
+        LW_CHECK_EQ(AfterFoodImpulse(16.0f, kind, true, level, m, m.perk_trail_cook),
+            AfterFoodImpulse(16.0f, kind, true, level, m));
+    }
+    m.comida_impulso_ligado = false;
+    LW_CHECK_EQ(AfterFoodImpulse(0.0f, HotKind::Food, false, level, m, m.perk_trail_cook), 0.0f);
+}
+
+LW_TEST(Perks_SeasonedRestScalesAnExistingCapAndLeavesDecayAlone)
+{
+    const MapperParams m;
+    const auto base = RestCapSeconds(10.0f, m, 20.0f);
+    const auto advanced = RestCapSeconds(10.0f, m, 20.0f, m.perk_seasoned_rest);
+    LW_CHECK(base > 0.0f);
+    LW_CHECK_NEAR(advanced, base * 1.2f, 1e-4);
+    LW_CHECK_NEAR(RestCapSeconds(10.0f, m, 20.0f, 2.0f), advanced, 1e-6);
+    LW_CHECK_EQ(RestCapSeconds(0.0f, m, 20.0f, m.perk_seasoned_rest), 0.0f);
+    const auto after_sleep = RestOnSleep(0.0f, true, advanced);
+    LW_CHECK_EQ(after_sleep, advanced);
+    LW_CHECK_EQ(StepRest(after_sleep, false, 0.0f, 1.0f, m), after_sleep - 1.0f);
 }
 
 // Tenacidade ao Frio: insulation on the cold side, none on the warm side

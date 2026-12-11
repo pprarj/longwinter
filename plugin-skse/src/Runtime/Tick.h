@@ -11,6 +11,9 @@
 
 #include "Mapper/Assemble.h"
 #include "Mapper/CellClimate.h"
+#include "Mapper/Food.h"
+
+#include <cstdint>
 
 namespace Longwinter::Runtime
 {
@@ -29,6 +32,9 @@ namespace Longwinter::Runtime
         // Called on every player update, before the armed check: the load
         // fallback (conserto 1.7.104) watches the frames from here.
         void SetFrameWatcher(void (*a_watcher)(float frame_delta));
+
+        void QueueFoodImpulse(Mapper::HotKind kind, std::uint32_t item);
+        void RefreshFoodCard(std::uint64_t world);
 
         // O estado termico de agora, para o montar medir os candidatos a
         // tenda pelo modelo (D037). Copias: quem le nao muda o tique.

@@ -640,6 +640,10 @@ namespace Longwinter::Mapper
         float perk_camping_hearth = 4.0f;    // +isolamento (Camping Fogueira Duradoura)
         float perk_camping_rest = 0.06f;     // +vedacao (Camping Descanso Revigorante)
         float perk_camping_conjure = 12.0f;  // +magic_bonus (Camping Abrigo Conjurado)
+        float perk_rainwise = 0.15f;
+        float perk_trail_cook = 0.25f;
+        float perk_dry_gear = 0.25f;
+        float perk_seasoned_rest = 0.20f;
 
         // O interruptor do modulo CSF, depois dos floats para nao quebrar
         // o layout trivial do header (o teste de .ini compara MapperParams por
@@ -691,12 +695,21 @@ namespace Longwinter::Mapper
         float bebida_horas = 1.0f;
         float bebida_teto_horas = 1.0f;
         bool comida_ligado = true;      // [Comida] bLigado
+        bool comida_cartao = true;     // [Comida] bCartaoCalor
         bool comida_no_basico = false;  // [Comida] bNoBasico: heat has no influence at Basic (D282)
         // What counts as hot, Plugin|FormID separated by commas (D281): the
         // vanilla soups and stews, and our brew.
         std::string comida_lista = "Skyrim.esm|0EBA01, Skyrim.esm|0F4314, Skyrim.esm|0F4315, Skyrim.esm|0F431B, Skyrim.esm|0F431C, Skyrim.esm|0F431D, Skyrim.esm|0F431E, Skyrim.esm|0F4320, Skyrim.esm|0EBA02, HearthFires.esm|00353D, HearthFires.esm|00353E, Dragonborn.esm|03CD5B";
         std::string bebida_lista = "Longwinter_Core.esp|000929";
         std::string alcool_lista;
+        bool comida_impulso_ligado = true;
+        float comida_impulso_quente = 4.0f;
+        float comida_impulso_bebida = 3.0f;
+        float comida_impulso_alcool = 2.0f;
+        float comida_impulso_resfriar = 2.0f;
+        float comida_impulso_teto = 64.0f;
+        float comida_impulso_piso = 25.0f;
+        std::string comida_refrescante_lista = "HearthFires.esm|003534, HearthFires.esm|00353B";
         bool operator==(const MapperParams&) const = default;
     };
 

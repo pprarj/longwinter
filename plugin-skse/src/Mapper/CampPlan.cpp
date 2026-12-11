@@ -1090,6 +1090,54 @@ namespace Longwinter::Mapper
         }
     }
 
+    std::optional<WardrobePlacement> PlanWardrobe(const LaidPiece& shell, const Shelter& shelter)
+    {
+        const bool medium = shelter.grade == ShelterGrade::Avancada;
+        const bool large = shelter.grade == ShelterGrade::Especial;
+        if ((!medium && !large) || !std::isfinite(shell.scale) || shell.scale <= 0.0f) {
+            return std::nullopt;
+        }
+
+        const bool spirit = shelter.model == TentModel::Conjurado;
+        if (!spirit && shelter.material == ShelterMaterial::Simples) {
+            return std::nullopt;
+        }
+        const bool nordic = shelter.model == TentModel::Atual;
+        const auto style = spirit ? WardrobeStyle::Spirit :
+            shelter.material == ShelterMaterial::Forrada ? WardrobeStyle::Fur : WardrobeStyle::Waxed;
+        // The approved rack sits on the rear support of the Nordic canvas
+        // and the lateral support of the other tents. Inset stays in world units.
+        float peg_x = 102.0f;
+        float peg_y = 153.0f;
+        if (spirit) {
+            peg_x = medium ? 71.1f : 178.3f;
+            peg_y = medium ? 90.0f : 155.9f;
+        } else if (!nordic) {
+            peg_x = medium ? 230.5f : 400.0f;
+            peg_y = medium ? -171.0f : 315.0f;
+        }
+        constexpr float inset = 12.6f;
+        const float x = peg_x * shell.scale - (nordic ? 0.0f : inset);
+        const float y = peg_y * shell.scale - (nordic ? inset : 0.0f);
+        const float up = spirit && medium ? 82.0f * shell.scale : 82.0f;
+        const float pitch = shell.tilt.x;
+        const float roll = shell.tilt.y;
+        const float yaw = shell.angle_z;
+
+        // Match the rack transform used in the approved placement fixture.
+        const float py = y * std::cos(pitch) + up * std::sin(pitch);
+        const float pz = -y * std::sin(pitch) + up * std::cos(pitch);
+        const float px = x * std::cos(roll) - pz * std::sin(roll);
+        const float dz = x * std::sin(roll) + pz * std::cos(roll);
+        const auto position = std::array{
+            shell.x + shell.ref_dx + px * std::cos(yaw) + py * std::sin(yaw),
+            shell.y + shell.ref_dy + py * std::cos(yaw) - px * std::sin(yaw),
+            shell.support_z.value_or(0.0f) + dz
+        };
+        const float heading = yaw + (nordic ? std::numbers::pi_v<float> : -std::numbers::pi_v<float> / 2.0f);
+        return WardrobePlacement{ style, position, shell.tilt, heading };
+    }
+
     LaidPiece BedMarkerPose(const LaidPiece& bed, BedArt art, bool player_sleep)
     {
         auto offset = BedMarkerOffsetOf(art);

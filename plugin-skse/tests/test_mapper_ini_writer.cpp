@@ -10,6 +10,7 @@
 
 #include "Mapper/Ini.h"
 #include "Mapper/IniWriter.h"
+#include "Mapper/SettingsCatalog.h"
 
 #include <cstddef>
 #include <fstream>
@@ -19,6 +20,41 @@
 
 using namespace Longwinter::Mapper;
 using Longwinter::Engine::Thermal::ThermalParams;
+
+LW_TEST(IniWriter_ResetEveryCatalogEntryAndPreserveTheRest)
+{
+    std::string edited = "\xEF\xBB\xBF[Uncatalogued]\r\nKeep=42 ; preserve\r\n";
+    for (const auto& entry : SettingsCatalog()) {
+        edited += "[" + std::string(entry.section) + "]\r\n" + std::string(entry.key) + "= override ; preserve\r\n";
+    }
+    const auto reset = WithSettingDefaults(edited);
+    LW_CHECK(reset.has_value());
+    const auto ini = Ini::Parse(reset.value());
+    LW_CHECK_EQ(ini.Get("Uncatalogued", "Keep").value(), "42");
+    for (const auto& entry : SettingsCatalog()) {
+        const auto value = ini.Get(entry.section, entry.key);
+        if (entry.def.empty()) {
+            LW_CHECK(!value);
+        } else {
+            LW_CHECK_EQ(value.value(), entry.def);
+        }
+    }
+    std::size_t comments = 0;
+    for (std::size_t i = 0; (i = reset->find("; preserve\r\n", i)) != std::string::npos; ++i) {
+        ++comments;
+    }
+    LW_CHECK_EQ(comments, SettingsCatalog().size() + 1);
+    LW_CHECK_EQ(WithSettingDefaults(*reset).value(), *reset);
+}
+
+LW_TEST(IniWriter_ResetKeepsEquivalentSpellingsAndCommentedDefaults)
+{
+    const std::string defaults =
+        "[Thermometer]\r\nfBarX = 0.5\r\n[Geral]\r\niDificuldade = 1.0\r\n"
+        "[NPCs]\r\nbLigado = OFF\r\n[Comida]\r\n;sBebidasAlcoolicas = optional\r\n";
+    LW_CHECK_EQ(WithSettingDefaults(defaults).value(), defaults);
+    LW_CHECK(WithSettingDefaults("").value().empty());
+}
 
 namespace
 {

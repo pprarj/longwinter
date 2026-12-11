@@ -16,6 +16,7 @@
 #include "Runtime/HeatIdle.h"
 #include "Runtime/Consequences.h"
 #include "Runtime/Contract.h"
+#include "Runtime/FoodCard.h"
 #include "Runtime/HotMeal.h"
 #include "Runtime/Hud.h"
 #include "Runtime/Intro.h"
@@ -31,9 +32,11 @@
 #include "Runtime/WalkingStick.h"
 #include <SKSEMenuFramework.h>
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <optional>
 
 #define NOMINMAX
 #include <Windows.h>
@@ -46,12 +49,15 @@ namespace Longwinter::Runtime::Tick
         {
             bool armed = false;
             float accumulated = 0.0f;
+            float recovery_frames = 0.0f;
+            bool rested_last_tick = false;
             float walking_stick_elapsed = 0.20f;
             std::uint64_t ticks = 0;
             RE::FormID last_cell = 0;
             Mapper::ActorThermalState player;
             Mapper::CellTemperatureState cells;
             Engine::Thermal::Stage last_stage = Engine::Thermal::Stage::Morno;
+            std::optional<Engine::Thermal::Stage> stage_before_food;
             // D160: the wetness level last told to the player; set silently
             // on the first tick after a load.
             Mapper::WetnessLevel wet_announced = Mapper::WetnessLevel::Seco;
@@ -73,6 +79,18 @@ namespace Longwinter::Runtime::Tick
         }
 
         void TryRegisterInputSink();
+        std::atomic<std::uint64_t> g_food_epoch{0};
+
+        void PublishFoodCard(std::uint64_t world, const Mapper::Assembled& assembled, const Mapper::Harvest& harvest,
+            const Mapper::MapperParams& mapper)
+        {
+            if (!FoodCard::WantsPreview(mapper) || assembled.input.actor_form != Engine::Thermal::ActorForm::None) {
+                FoodCard::Clear(world);
+                return;
+            }
+            FoodCard::Publish(world, {assembled.input.difficulty, S().player.body_temp, assembled.food_cold_room,
+                harvest.perk.warm_sip, harvest.perk.trail_cook, HotMeal::CardClocks()}, mapper);
+        }
 
         // O menu de ferraria (forja, curtume, alquimia, encantamento) nao pausa
         // o jogo pelo header da CommonLib; o despejo diz se o tique rodou com
@@ -136,8 +154,9 @@ namespace Longwinter::Runtime::Tick
             }
         }
 
-        void RunTick(RE::PlayerCharacter* player, float delta_seconds)
+        void RunTick(RE::PlayerCharacter* player, float delta_seconds, float injury_seconds)
         {
+            const auto card_world = FoodCard::World();
             auto& state = S();
             auto& config = Config::Get();
             config.ReloadIfChanged();
@@ -172,7 +191,9 @@ namespace Longwinter::Runtime::Tick
             // D158: the body and the wetness a rescue woke the player with,
             // before anything reads the carried state.
             Rescue::TakeWake(state.player);
-            const Engine::Thermal::Stage stage_before_relief = Engine::Thermal::ClassifyStage(state.player.body_temp);
+            const Engine::Thermal::Stage stage_before_relief =
+                state.stage_before_food.value_or(Engine::Thermal::ClassifyStage(state.player.body_temp));
+            state.stage_before_food.reset();
             g_relief_since += (std::max)(0.0f, delta_seconds);
             g_fire_since += (std::max)(0.0f, delta_seconds);
             const bool in_water = harvest.activity.swimming || (std::isfinite(harvest.water_depth) && harvest.water_depth > 0.0f);
@@ -214,7 +235,8 @@ namespace Longwinter::Runtime::Tick
             // Every actor this tick reads the cells through one window: a cell
             // moves once, however many actors stand in it.
             state.cells.BeginTick();
-            const Mapper::Assembled assembled = Mapper::Assemble(harvest, state.player, state.cells, delta_seconds, mapper, thermal);
+            const Mapper::Assembled assembled = Mapper::Assemble(harvest, state.player, state.cells, delta_seconds, mapper, thermal,
+                FoodCard::WantsPreview(mapper));
             const bool in_field = assembled.shelter.model == Mapper::TentModel::Conjurado;
             if (const char* notice = state.conjured_crossing.Update(Camp::ActiveConjuredField(), in_field)) {
                 const bool shown = Config::Get().Visual().mensagem_ligada;
@@ -240,7 +262,17 @@ namespace Longwinter::Runtime::Tick
             if (assembled.input.actor_form == Engine::Thermal::ActorForm::None) {
                 Engine::Thermal::ReconcileStageAcrossRelief(output, stage_before_relief);
             }
+            const bool resting = !in_water && !harvest.activity.running && !harvest.activity.sprinting &&
+                !harvest.activity.in_combat && !player->IsMoving() && !player->IsInMidair() &&
+                !player->IsOnMount() && !Rescue::Active();
+            const Apply::RecoverySample recovery{
+                stage_before_relief, Engine::Thermal::EffectiveEnvironment(assembled.input, tick_params),
+                assembled.thermometer_ambient, (std::min)(injury_seconds, assembled.input.delta_seconds),
+                resting && state.rested_last_tick
+            };
+            state.rested_last_tick = resting;
             state.player = Mapper::Advance(assembled, output);
+            PublishFoodCard(card_world, assembled, harvest, mapper);
             // Fase 15 (D283): Warm Inside in Active Effects while hot food or
             // drink runs, under the stage effect switch ([Visual] bEfeitoEstagio).
             HotMeal::RefreshDisplay(player, hot, assembled.input.hot_food_bonus + assembled.input.hot_drink_bonus,
@@ -269,7 +301,9 @@ namespace Longwinter::Runtime::Tick
             Contract::BeginTick();
             Contract::Stage(player->GetFormID(), Mapper::ContractReadingOf(output.body_temp, output.stage, assembled.shelter.grade));
             const std::string consequences =
-                Consequences::Apply(player, assembled.input, output, delta_seconds, Mapper::CoveredZones(harvest.clothing));
+                Consequences::Apply(player, assembled.input, output, delta_seconds, Mapper::CoveredZones(harvest.clothing), recovery);
+            // The application can finish the cure after Advance copied the core's marker.
+            state.player.frostbite_marker = output.frostbite_marker;
 
             const auto end = std::chrono::steady_clock::now();
             const double cost_us = std::chrono::duration<double, std::micro>(end - begin).count();
@@ -324,12 +358,10 @@ namespace Longwinter::Runtime::Tick
                 reading.survival_perk_points = Skill::AvailablePoints(Mapper::SkillTree::Survival);
                 reading.camping_perk_points = Skill::AvailablePoints(Mapper::SkillTree::Camping);
                 if (reading.survival_perk_points && reading.camping_perk_points) {
-                    auto required = Mapper::kStandardPerkLevels;
-                    for (int& level : required) {
-                        level = Mapper::PerkRequiredLevel(level, mapper);
-                    }
-                    if (required != Mapper::kStandardPerkLevels) {
-                        reading.adjusted_perk_levels = required;
+                    constexpr int highest = Mapper::kStandardPerkRequirements.back().level;
+                    const int cap = Mapper::PerkRequiredLevel(highest, mapper);
+                    if (cap < highest) {
+                        reading.perk_level_cap = cap;
                     }
                 }
                 std::vector<Thermometer::PieceInfo> pieces;
@@ -563,12 +595,19 @@ namespace Longwinter::Runtime::Tick
             Visual::OnFrame(player);
 
             state.accumulated += frame_delta;
+            // Count frames of ordinary play only. A blocked frame or an
+            // open wait/sleep menu supplies no injury recovery time.
+            if (frame_delta <= 1.0f && !Rescue::Active() && (!ui || !ui->IsMenuOpen(RE::SleepWaitMenu::MENU_NAME))) {
+                state.recovery_frames += frame_delta;
+            }
             const float tick_length = Config::Get().Mapper().tique_segundos;
             if (state.accumulated < (tick_length > 0.0f ? tick_length : 3.0f)) {
                 return;
             }
             const float elapsed = state.accumulated;
             state.accumulated = 0.0f;
+            const float recovery_frames = state.recovery_frames;
+            state.recovery_frames = 0.0f;
 
             // D214: a menu over the world can hold the calendar without
             // pausing the game. While the game's time does not move, the
@@ -577,6 +616,7 @@ namespace Longwinter::Runtime::Tick
             const float hours_now = calendar ? calendar->GetHoursPassed() : std::numeric_limits<float>::quiet_NaN();
             const float timescale = calendar ? calendar->GetTimescale() : std::numeric_limits<float>::quiet_NaN();
             const Mapper::ClockReading clock = Mapper::GateByClock(elapsed, state.last_hours, hours_now, timescale);
+            const float injury_seconds = Mapper::ThermalRecoveryTime(elapsed, recovery_frames, state.last_hours, hours_now, timescale);
             state.last_hours = hours_now;
             if (clock.held != state.clock_held) {
                 if (clock.held) {
@@ -588,10 +628,11 @@ namespace Longwinter::Runtime::Tick
                 state.held_ticks = 0;
             }
             if (clock.held) {
+                state.rested_last_tick = false;
                 ++state.held_ticks;
                 return;
             }
-            RunTick(player, clock.model_seconds);
+            RunTick(player, clock.model_seconds, injury_seconds);
         }
 
         struct PlayerUpdateHook
@@ -659,8 +700,10 @@ namespace Longwinter::Runtime::Tick
 
     void Reset(const char* reason, bool new_game)
     {
+        ++g_food_epoch;
         auto& state = S();
         state.player = {};
+        state.stage_before_food.reset();
         state.wet_announce_ready = false;
         state.conjured_crossing = {};
         // D183: everything the body carries comes back from the save - the
@@ -678,6 +721,8 @@ namespace Longwinter::Runtime::Tick
         state.last_stage = Engine::Thermal::ClassifyStage(restored.body_temp);
         state.cells.Clear();
         state.accumulated = 0.0f;
+        state.recovery_frames = 0.0f;
+        state.rested_last_tick = false;
         state.walking_stick_elapsed = 0.20f;
         WalkingStick::Reset();
         state.ticks = 0;
@@ -701,13 +746,17 @@ namespace Longwinter::Runtime::Tick
         Intro::Reset(reason);
         Config::Get().ReloadIfChanged();
         HotMeal::Reset();
+        FoodCard::Reset();
         state.armed = true;
         spdlog::info("Tick: state reset ({}), armed.", reason);
     }
 
     void Disarm()
     {
+        FoodCard::Reset();
+        ++g_food_epoch;
         S().armed = false;
+        S().stage_before_food.reset();
         Visual::StopWarmingHands(RE::PlayerCharacter::GetSingleton(), "load");
         Visual::StopHeatIdle("load");
     }
@@ -715,6 +764,79 @@ namespace Longwinter::Runtime::Tick
     void SetFrameWatcher(void (*a_watcher)(float frame_delta))
     {
         g_frameWatcher = a_watcher;
+    }
+
+    void QueueFoodImpulse(Mapper::HotKind kind, std::uint32_t item)
+    {
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            return;
+        }
+        tasks->AddTask([kind, item, epoch = g_food_epoch.load()] {
+            using namespace Engine::Thermal;
+            auto& state = S();
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (epoch != g_food_epoch.load() || !state.armed || !player || !player->GetParentCell() ||
+                player->IsDead() || !std::isfinite(state.player.body_temp)) {
+                return;
+            }
+            auto& config = Config::Get();
+            config.ReloadIfChanged();
+            const auto& mapper = config.Mapper();
+            const auto& thermal = config.Thermal();
+            const auto harvest = Reader::Get().Harvest(player, mapper);
+            auto cells = state.cells;
+            const auto input = Mapper::Assemble(harvest, state.player, cells, 0.0f, mapper, thermal).input;
+            if (input.actor_form != ActorForm::None) {
+                return;
+            }
+            const float body_before = state.player.body_temp;
+            const float environment = EffectiveEnvironment(input, thermal);
+            const float trail_cook = kind == Mapper::HotKind::Food ? harvest.perk.trail_cook : 0.0f;
+            const float body_after = Mapper::AfterFoodImpulse(body_before, kind,
+                environment >= kStageBorders[4], input.difficulty, mapper, trail_cook);
+            const auto stage_before = ClassifyStage(body_before);
+            const auto stage_after = ClassifyStage(body_after);
+            spdlog::info("FOOD impulse item={:08X} kind={} body_before={:.2f} body_after={:.2f} environment={:.2f}"
+                         " stage_before={} stage_after={} swimming={:d} trail_cook={:.2f}",
+                item, Mapper::ToString(kind), body_before, body_after, environment,
+                Mapper::ToString(stage_before), Mapper::ToString(stage_after), harvest.is_swimming, trail_cook);
+            if (body_after == body_before) {
+                return;
+            }
+            if (!state.stage_before_food) {
+                state.stage_before_food = stage_before;
+            }
+            state.player.body_temp = body_after;
+            Consequences::PersistThermal(body_after, state.player.wetness, state.player.rain_seconds, state.player.water_share);
+            const auto& visual = config.Visual();
+            if (visual.barra_ligada) {
+                Hud::Update(body_after, state.player.wetness, mapper.nivel_umido, mapper.nivel_molhado, mapper.nivel_encharcado);
+            }
+            if (visual.termometro.corpo_widget_ligado) {
+                const auto body = Apply::BodyWidget(body_after, stage_after);
+                Hud::UpdateBodyWidget(true, body.text, body.side, visual.termometro);
+            }
+        });
+    }
+
+    void RefreshFoodCard(std::uint64_t world)
+    {
+        auto& config = Config::Get();
+        config.ReloadIfChanged();
+        const auto& mapper = config.Mapper();
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto& state = S();
+        if (!FoodCard::WantsPreview(mapper) || !state.armed || !player || !player->GetParentCell() || player->IsDead()) {
+            FoodCard::Clear(world);
+            return;
+        }
+        // Re-evaluate the environment on copies without advancing the clock
+        // or applying effects while the inventory has the game paused.
+        const auto harvest = Reader::Get().Harvest(player, mapper);
+        auto cells = state.cells;
+        const auto assembled = Mapper::Assemble(harvest, state.player, cells, 0.0f, mapper, config.Thermal(), true);
+        PublishFoodCard(world, assembled, harvest, mapper);
     }
 
     Mapper::ActorThermalState PlayerState()

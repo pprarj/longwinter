@@ -7,6 +7,9 @@
 #include "TestFramework.h"
 
 #include "Apply/Consequences.h"
+#include "Apply/ActorAxes.h"
+#include "Apply/ModifierLedger.h"
+#include "Apply/StageEffect.h"
 #include "Engine/Thermal/DifficultyTable.h"
 #include "Engine/Thermal/StageTable.h"
 #include "Engine/Thermal/ThermalModel.h"
@@ -14,11 +17,255 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 #include <type_traits>
 
 using namespace Longwinter::Apply;
 using namespace Longwinter::Engine::Thermal;
+
+LW_TEST(J4_ColdRecoveryUsesBothBodyAndPlaceAndCarriesTheClearedMarker)
+{
+    ThermalInput input;
+    input.prev_frostbite_marker = true;
+    ThermalParams thermal;
+    ThermalRecovery recovery = RestoreThermalRecovery(true, 0.0f, 0.0f);
+    input.ambient_temp = 84.69f; // archived desert air
+    const float desert = EffectiveEnvironment(input, thermal);
+    auto output = Tick(input, thermal);
+    LW_CHECK(output.stage == Stage::Morno); // a transient comfortable body
+    AdvanceThermalRecovery(recovery, output, { Stage::Morno, desert, input.ambient_temp, 3.0f, true });
+    AdvanceThermalRecovery(recovery, output, { Stage::Morno, 15.0f, input.ambient_temp, 3.0f, true });
+    LW_CHECK_EQ(recovery.cold_elapsed, 0.0f);
+    LW_CHECK(output.frostbite_marker);
+
+    input.ambient_temp = 14.0f;
+    const float shelter = EffectiveEnvironment(input, thermal);
+    const RecoverySample rest{ Stage::Morno, shelter, input.ambient_temp, 3.0f, true };
+    AdvanceThermalRecovery(recovery, output, { Stage::Quente, shelter, input.ambient_temp, 3.0f, true });
+    AdvanceThermalRecovery(recovery, output, { Stage::Morno, -25.0f, -25.0f, 3.0f, true });
+    AdvanceThermalRecovery(recovery, output, { Stage::Morno, 36.1f, 36.0f, 3.0f, true });
+    LW_CHECK_EQ(recovery.cold_elapsed, 0.0f);
+    AdvanceThermalRecovery(recovery, output, { Stage::Morno, 36.0f, 36.0f, 3.0f, true });
+    LW_CHECK_EQ(recovery.cold_elapsed, 3.0f);
+    for (int i = 1; i < 40; ++i) {
+        output = Tick(input, thermal);
+        AdvanceThermalRecovery(recovery, output, rest);
+        input.prev_frostbite_marker = output.frostbite_marker;
+        input.prev_body_temp = output.body_temp;
+        if (i == 19) {
+            LW_CHECK_EQ(recovery.cold_elapsed, 60.0f);
+            ConsequenceInput info;
+            info.cold_recovery_seconds = recovery.cold_elapsed;
+            ConsequenceState state;
+            LW_CHECK_NEAR(Evaluate(output, info, {}, state).frostbite_health_penalty, 0.075f, 1e-6f);
+        }
+        if (i == 38) {
+            LW_CHECK_EQ(recovery.cold_elapsed, 117.0f);
+            LW_CHECK(output.frostbite_marker);
+        }
+    }
+    LW_CHECK_EQ(recovery.cold_elapsed, 0.0f);
+    LW_CHECK(!output.frostbite_marker);
+    LW_CHECK(!Tick(input, thermal).frostbite_marker);
+}
+
+LW_TEST(J4_RecoveryRestoresLegacyAndPartialSavesAndRetainsAllFastCures)
+{
+    const auto legacy = RestoreThermalRecovery(true, 0.0f, 0.0f);
+    LW_CHECK_EQ(legacy.cold_elapsed, 0.0f);
+    LW_CHECK_EQ(legacy.heat_left, 0.0f);
+    auto recovery = RestoreThermalRecovery(true, 45.0f, 90.0f);
+    LW_CHECK_EQ(recovery.cold_elapsed, 45.0f);
+    LW_CHECK_EQ(recovery.heat_left, 90.0f);
+    const auto other_save = RestoreThermalRecovery(false, recovery.cold_elapsed, 0.0f);
+    LW_CHECK_EQ(other_save.cold_elapsed, 0.0f);
+    LW_CHECK_EQ(other_save.heat_left, 0.0f);
+    const auto malformed = RestoreThermalRecovery(true, 120.0f, std::numeric_limits<float>::infinity());
+    LW_CHECK_EQ(malformed.cold_elapsed, 0.0f);
+    LW_CHECK_EQ(malformed.heat_left, 0.0f);
+    for (const auto cure : { FrostbiteCure::Cama, FrostbiteCure::Templo, FrostbiteCure::Pocao }) {
+        ThermalOutput output;
+        recovery = RestoreThermalRecovery(true, 45.0f, 90.0f);
+        output.frostbite_marker = NextFrostbiteMarker(true, cure);
+        AdvanceThermalRecovery(recovery, output, {});
+        LW_CHECK(!output.frostbite_marker);
+        LW_CHECK_EQ(recovery.cold_elapsed, 0.0f);
+        LW_CHECK_EQ(recovery.heat_left, 90.0f);
+    }
+}
+
+LW_TEST(J5_FalkreathReplayClearsBothInjuriesAtTheirRecoveryThresholds)
+{
+    // Round 3, cell 00009C81, lines 2050–3948. The previous stage of the
+    // first eligible tick was Morno. The first 55 outputs are Morno.
+    constexpr std::array dt{
+        3.010f, 3.011f, 3.009f, 3.013f, 3.001f, 3.011f, 3.012f, 3.010f,
+        3.011f, 3.013f, 3.000f, 3.013f, 3.004f, 3.003f, 3.004f, 3.013f,
+        3.010f, 3.000f, 3.010f, 3.015f, 3.002f, 3.008f, 3.009f, 3.012f,
+        3.000f, 3.010f, 3.010f, 3.005f, 3.005f, 3.007f, 3.015f, 3.007f,
+        3.006f, 3.005f, 3.003f, 3.011f, 3.004f, 3.003f, 3.009f, 3.003f,
+        3.014f, 3.013f, 3.004f, 3.006f, 3.010f, 3.008f, 3.001f, 3.010f,
+        3.006f, 3.001f, 3.002f, 3.011f, 3.015f, 3.001f, 3.003f, 3.001f,
+        3.013f, 3.015f, 3.001f, 3.001f, 3.011f, 3.007f, 3.015f, 3.008f,
+        3.005f, 3.004f, 3.004f, 3.006f, 3.013f, 3.015f, 3.015f, 3.008f,
+        3.012f, 3.005f, 3.008f, 3.002f, 3.006f, 3.013f, 3.009f, 3.007f,
+        3.008f, 3.010f, 3.009f, 3.007f, 3.004f, 3.012f, 3.000f, 3.010f,
+        3.015f, 3.012f, 3.011f, 3.012f, 3.005f, 3.009f, 3.000f, 3.000f
+    };
+    auto recovery = RestoreThermalRecovery(true, 6.01f, 120.0f);
+    ThermalOutput output{ .stage = Stage::Morno, .exposure_debt = 45.572f, .frostbite_marker = true };
+    double elapsed = 0.0;
+    double cold_finished = 0.0;
+    double heat_finished = 0.0;
+    for (std::size_t i = 0; i < dt.size(); ++i) {
+        const auto previous = output.stage;
+        output.stage = i < 55 ? Stage::Morno : Stage::Fresco;
+        const bool cold_before = output.frostbite_marker;
+        const bool heat_before = recovery.heat_left > 0.0f;
+        elapsed += dt[i];
+        AdvanceThermalRecovery(recovery, output, { previous, -27.78f, -16.52f, dt[i], true });
+        if (i == 0) {
+            LW_CHECK_NEAR(recovery.cold_elapsed, 9.020f, 1e-5f);
+            LW_CHECK_NEAR(recovery.heat_left, 116.990f, 1e-5f);
+        }
+        if (cold_before && !output.frostbite_marker) {
+            cold_finished = elapsed;
+            LW_CHECK_EQ(i + 1, 38u);
+        }
+        if (heat_before && recovery.heat_left == 0.0f) {
+            heat_finished = elapsed;
+            LW_CHECK_EQ(i + 1, 40u);
+        }
+    }
+    LW_CHECK_NEAR(elapsed, 288.740, 1e-4);
+    LW_CHECK_NEAR(cold_finished, 114.295, 1e-4);
+    LW_CHECK_NEAR(heat_finished, 120.307, 1e-4);
+    LW_CHECK(!output.frostbite_marker);
+    LW_CHECK_EQ(recovery.cold_elapsed, 0.0f);
+    LW_CHECK_EQ(recovery.heat_left, 0.0f);
+    LW_CHECK_EQ(output.exposure_debt, 45.572f);
+    std::printf("FALKREATH replay ticks=%zu elapsed=%.3f cold_finished=%.3f heat_finished=%.3f\n",
+        dt.size(), elapsed, cold_finished, heat_finished);
+}
+
+LW_TEST(J5_RecoveryDistinguishesColdAirDeepExposureAndMovement)
+{
+    struct Control
+    {
+        float effective;
+        float local_air;
+        bool resting;
+        bool cold_recovers;
+        bool heat_recovers;
+    };
+    constexpr std::array controls{
+        Control{ -27.78f, -16.52f, false, true, false }, // movement in Falkreath
+        Control{ -25.0f, -24.99f, true, true, true },
+        Control{ -25.0f, -25.0f, true, false, false },
+        Control{ -27.78f, -25.01f, true, false, false },
+        Control{ -49.99f, -16.52f, true, true, true },
+        Control{ -50.0f, -16.52f, true, false, false },
+        Control{ -50.01f, -16.52f, true, false, false },
+        Control{ -24.99f, -50.0f, true, true, true }, // effective fire/shelter warmth
+        Control{ 36.0f, -50.0f, true, true, false }, // existing warm ceiling for cold
+        Control{ 36.01f, -16.52f, true, false, false },
+        Control{ 116.28f, 84.69f, true, false, false }, // archived desert
+        Control{ -10.0f, 50.0f, true, false, false } // cool effective sample in scorching air
+    };
+    for (const auto& control : controls) {
+        auto recovery = RestoreThermalRecovery(true, 6.01f, 120.0f);
+        ThermalOutput output{ .stage = Stage::Fresco, .frostbite_marker = true };
+        AdvanceThermalRecovery(recovery, output, { Stage::Morno, control.effective, control.local_air, 3.0f, control.resting });
+        LW_CHECK_EQ(recovery.cold_elapsed > 6.01f, control.cold_recovers);
+        LW_CHECK_EQ(recovery.heat_left < 120.0f, control.heat_recovers);
+    }
+}
+
+LW_TEST(J4_HotStageStaminaRespectsDifficultyAndCombatSettings)
+{
+    constexpr std::array temps{ 25.0f, 49.99f, 50.0f, 70.0f, 90.0f, 100.0f };
+    constexpr std::array rates{ 0.0f, 0.0f, 0.15f, 0.35f, 0.50f, 0.50f };
+    ConsequenceParams params;
+    for (std::size_t i = 0; i < temps.size(); ++i) {
+        const ThermalOutput output{ .body_temp = temps[i], .stage = ClassifyStage(temps[i]) };
+        for (const auto level : { Difficulty::Basico, Difficulty::Intermediario, Difficulty::Realista }) {
+            ConsequenceState state;
+            ConsequenceInput input{ .difficulty = level };
+            const auto normal = Evaluate(output, input, params, state);
+            const float scale = level == Difficulty::Basico ? 0.0f : GetDifficultyMultipliers(level).dano;
+            LW_CHECK_NEAR(normal.stamina_regen_penalty, rates[i] * scale, 1e-6f);
+            LW_CHECK_EQ(normal.health_damage, 0.0f);
+            input.in_combat = true;
+            LW_CHECK_EQ(Evaluate(output, input, params, state).stamina_regen_penalty, 0.0f);
+            params.combate_suspende = false;
+            LW_CHECK_NEAR(Evaluate(output, input, params, state).stamina_regen_penalty, rates[i] * scale, 1e-6f);
+            params.combate_suspende = true;
+            params.ligado = false;
+            input.in_combat = false;
+            LW_CHECK_EQ(Evaluate(output, input, params, state).stamina_regen_penalty, 0.0f);
+            params.ligado = true;
+        }
+    }
+}
+
+LW_TEST(J4_HeatstrokeRequiresAFallAndRecoversOnlyAtRest)
+{
+    ThermalRecovery recovery;
+    ConsequenceState state;
+    ConsequenceInput input;
+    ConsequenceParams params;
+    const ThermalOutput hot{ .body_temp = 90.0f, .stage = Stage::Desmaio };
+    LW_CHECK(!RecordHeatFaint(recovery, Stage::Exaustao, {}));
+    input.difficulty = Difficulty::Basico;
+    LW_CHECK(!RecordHeatFaint(recovery, hot.stage, Evaluate(hot, input, params, state)));
+    input.difficulty = Difficulty::Realista;
+    params.calor_letal_ligado = true;
+    LW_CHECK(!RecordHeatFaint(recovery, hot.stage, Evaluate(hot, input, params, state)));
+    params.calor_letal_ligado = false;
+    input.difficulty = Difficulty::Intermediario;
+    input.in_combat = true;
+    LW_CHECK(!RecordHeatFaint(recovery, hot.stage, Evaluate(hot, input, params, state)));
+    input.in_combat = false;
+    auto faint = Evaluate(hot, input, params, state);
+    LW_CHECK(faint.faint);
+    LW_CHECK(RecordHeatFaint(recovery, hot.stage, faint));
+    LW_CHECK(!RecordHeatFaint(recovery, Stage::Morte, faint));
+    LW_CHECK(!RecordHeatFaint(recovery, hot.stage, Evaluate(hot, input, params, state))); // cooldown
+    LW_CHECK_EQ(recovery.heat_left, 120.0f);
+    faint.heatstroke_stamina_penalty = HeatstrokePenalty(recovery, faint, input.difficulty);
+    LW_CHECK_NEAR(faint.heatstroke_stamina_penalty, 0.20f, 1e-6f);
+    LW_CHECK_NEAR(HeatstrokePenalty(recovery, faint, Difficulty::Realista), 0.30f, 1e-6f);
+    LW_CHECK_NEAR(AxisTarget(Axis::Stamina, faint, { 100.0f, 130.0f, 0.0f }, params), -60.0f, 1e-4f);
+    faint.frostbite.regen = 0.25f;
+    LW_CHECK_NEAR(AxisTarget(Axis::Stamina, faint, { 100.0f, 130.0f, 0.0f }, params), -70.0f, 1e-4f);
+    ModifierLedger stamina;
+    float other_and_ours = 30.0f;
+    other_and_ours += stamina.Step(AxisTarget(Axis::Stamina, faint, { 100.0f, 130.0f, 0.0f }, params));
+    other_and_ours += stamina.Zero();
+    LW_CHECK_NEAR(other_and_ours, 30.0f, 1e-5f);
+    faint.combat_suspended = true;
+    LW_CHECK_EQ(HeatstrokePenalty(recovery, faint, input.difficulty), 0.0f);
+    LW_CHECK(HeatstrokeEffectText(recovery, faint).find("suspended in combat") != std::string::npos);
+
+    ThermalOutput comfortable{ .stage = Stage::Morno };
+    AdvanceThermalRecovery(recovery, comfortable, { Stage::Morno, 10.0f, 10.0f, 3.0f, false });
+    AdvanceThermalRecovery(recovery, comfortable, { Stage::Morno, 24.0f, 25.0f, 3.0f, true });
+    AdvanceThermalRecovery(recovery, comfortable, { Stage::Morno, 25.0f, 24.0f, 3.0f, true });
+    LW_CHECK_EQ(recovery.heat_left, 120.0f);
+    const RecoverySample rest{ Stage::Morno, 14.0f, 14.0f, 3.0f, true };
+    for (int i = 0; i < 40; ++i) {
+        AdvanceThermalRecovery(recovery, comfortable, rest);
+        if (i == 19) {
+            faint.combat_suspended = false;
+            faint.heatstroke_stamina_penalty = HeatstrokePenalty(recovery, faint, input.difficulty);
+            LW_CHECK_NEAR(faint.heatstroke_stamina_penalty, 0.10f, 1e-6f);
+            LW_CHECK(HeatstrokeEffectText(recovery, faint).find("10% slower") != std::string::npos);
+        }
+    }
+    LW_CHECK_EQ(recovery.heat_left, 0.0f);
+    LW_CHECK(HeatstrokeEffectText(recovery, faint).empty());
+}
 
 namespace
 {

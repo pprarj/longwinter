@@ -96,10 +96,10 @@ LW_TEST(Reading_ShowsAvailablePerkPointsIncludingZero)
     const auto lines = Lines(input);
     LW_CHECK_EQ(lines.size(), A::kReadingLines + 1);
     LW_CHECK_EQ(lines.back(), "Available perk points — 0 Survival and 2 Camping.");
-    input.adjusted_perk_levels = std::array{ 25, 40, 40 };
+    input.perk_level_cap = 40;
     const auto adjusted = Lines(input);
     LW_CHECK_EQ(adjusted.size(), A::kReadingLines + 2);
-    LW_CHECK_EQ(adjusted.back(), "Your settings change the perk levels in both trees to 25, 40 and 40.");
+    LW_CHECK_EQ(adjusted.back(), "Your settings cap perk level requirements at 40 in both trees.");
 }
 
 // D251: the power is on by default now; the key is not set; the reading

@@ -154,12 +154,13 @@ namespace Longwinter::Mapper
         return 0.0f;
     }
 
-    Engine::Thermal::ThermalHeatSources BuildHeatSources(const std::vector<NearbyHeat>& nearby, const MapperParams& params)
+    Engine::Thermal::ThermalHeatSources BuildHeatSources(const std::vector<NearbyHeat>& nearby,
+        const MapperParams& params, bool own_lit_only)
     {
         Engine::Thermal::ThermalHeatSources out;
         out.reserve(nearby.size());
         for (const auto& source : nearby) {
-            if (!std::isfinite(source.distance_units)) {
+            if ((own_lit_only && !source.own_lit_fire) || !std::isfinite(source.distance_units)) {
                 continue;
             }
             const float meters = std::max(0.0f, source.distance_units) / kUnitsPerMeter;

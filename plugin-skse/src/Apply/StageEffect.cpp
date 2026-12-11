@@ -118,12 +118,29 @@ namespace Longwinter::Apply
     std::string FrostbiteEffectText(const Consequences& c)
     {
         std::string text;
-        const int frost = Percent(c.frostbite_health_penalty);
-        if (frost <= 0) {
+        if (!(c.frostbite_health_penalty > 0.0f)) {
             return text;
         }
-        Add(text, std::format("Your maximum health is {}% lower.", frost));
-        Add(text, "Getting warm does not heal it: sleep in a bed, pray at a shrine or drink a cure disease potion.");
+        const int frost = Percent(c.frostbite_health_penalty);
+        Add(text, frost > 0 ? std::format("Your maximum health is {}% lower.", frost) : "Your maximum health is slightly lower.");
+        Add(text, "Stay comfortably warm in a mild place to recover. To heal at once, sleep in a bed, pray at a shrine or drink a cure disease potion.");
+        return text;
+    }
+
+    std::string HeatstrokeEffectText(const ThermalRecovery& recovery, const Consequences& c)
+    {
+        std::string text;
+        if (!(recovery.heat_left > 0.0f) || c.heat_regime == Engine::Thermal::HeatRegime::Ignorado) {
+            return text;
+        }
+        if (c.combat_suspended) {
+            Add(text, "The stamina penalty is suspended in combat.");
+        } else if (const int stamina = Percent(c.heatstroke_stamina_penalty); stamina > 0) {
+            Add(text, std::format("Stamina recovers {}% slower.", stamina));
+        } else {
+            Add(text, "Stamina recovers slightly slower.");
+        }
+        Add(text, "Rest in a cool place and stay comfortable to recover.");
         return text;
     }
 

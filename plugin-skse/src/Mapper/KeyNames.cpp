@@ -27,8 +27,7 @@ namespace Longwinter::Mapper
 
     namespace
     {
-        // DirectInput scan codes (dinput.h DIK_*), the numbers the ini and
-        // SkyUI's key map write.
+        // DirectInput scan codes (dinput.h DIK_*) stored in the ini.
         constexpr std::array kKeys = {
             KeyName{ 1, "Escape" },
             KeyName{ 2, "1" },

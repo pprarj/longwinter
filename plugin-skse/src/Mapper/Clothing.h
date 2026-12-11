@@ -36,6 +36,9 @@ namespace Longwinter::Mapper
     bool IsCloakAccessory(std::uint32_t slots);
     bool IsOuterCloak(const ClothingPiece& piece, std::string_view editor_id = {},
         std::string_view male_world_model = {}, std::string_view female_world_model = {});
+    bool UsesCloakLayer(const ClothingPiece& piece);
+    MaterialValues ClothingPreset(ClothingMaterial material);
+    std::vector<std::size_t> SelectWornClothing(const std::vector<ClothingPiece>& worn);
 
     // O conjunto vestido inteiro.
     ClothingTotals MapClothing(const std::vector<ClothingPiece>& pieces, const MapperParams& params);
@@ -43,12 +46,15 @@ namespace Longwinter::Mapper
     // Fase 13 (D255): one piece as the Status page lists it - the values the
     // set above resolves it to (material, then class, then neutral), and
     // whether it covers a zone at all (a ring does not, and adds nothing).
+    enum class ClothingSource { Inferred, SharedMaterial, Personal };
     struct PieceReading
     {
         MaterialValues values;
         bool covers = false;
+        ClothingSource source = ClothingSource::Inferred;
     };
     PieceReading ReadPiece(const ClothingPiece& piece, const MapperParams& params);
+    bool CanHangClothing(const ClothingPiece& piece, const MapperParams& params);
 
     // D257: which of head, body, hands and feet some piece covers (any piece
     // in the zone's slots), in that order - the bare parts frostbite reaches.

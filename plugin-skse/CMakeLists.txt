@@ -32,7 +32,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(
     Longwinter
-    VERSION 1.1.0
+    VERSION 1.2.0
     LANGUAGES CXX
 )
 
@@ -105,6 +105,7 @@ target_link_libraries(LongwinterApply PUBLIC LongwinterEngine)
 # ---------------------------------------------------------------------------
 add_library(LongwinterMapper STATIC
     src/Mapper/Clothing.cpp
+    src/Mapper/ClothingOverrides.cpp
     src/Mapper/CellClimate.cpp
     src/Mapper/Body.cpp
     src/Mapper/HeatSeed.cpp
@@ -159,6 +160,7 @@ add_executable(LongwinterTests
     tests/test_thermal_wetness.cpp
     tests/test_thermal_clothing_form.cpp
     tests/test_mapper_clothing.cpp
+    tests/test_clothing_overrides.cpp
     tests/test_mapper_cell.cpp
     tests/test_natural_heat.cpp
     tests/test_lined_slope.cpp
@@ -277,6 +279,7 @@ add_commonlibsse_plugin(
         src/PluginDeclaration.cpp
         src/Runtime/Camp.cpp
         src/Runtime/CampPersistence.cpp
+        src/Runtime/Wardrobe.cpp
         src/Runtime/BedRest.cpp
         src/Runtime/Config.cpp
         src/Runtime/PreferenceFiles.cpp
@@ -293,6 +296,7 @@ add_commonlibsse_plugin(
         src/Runtime/Rest.cpp
         src/Runtime/Settings.cpp
         src/Runtime/SettingsPage.cpp
+        src/Runtime/ClothingPage.cpp
         src/Runtime/CampWheel.cpp
         src/Runtime/StageEffect.cpp
         src/Runtime/Thermometer.cpp
@@ -301,6 +305,7 @@ add_commonlibsse_plugin(
         src/Runtime/Tick.cpp
         src/Runtime/WalkingStick.cpp
         src/Runtime/HotMeal.cpp
+        src/Runtime/FoodCard.cpp
         src/Runtime/Visual.cpp
         src/Runtime/HeatIdle.cpp
 )

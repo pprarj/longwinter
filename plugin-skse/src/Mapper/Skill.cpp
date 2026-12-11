@@ -151,6 +151,20 @@ namespace Longwinter::Mapper
         return out;
     }
 
+    bool RecoverLevel100Point(SkillLevel& skill, int owned, const MapperParams& params)
+    {
+        // The published tree capped owned + free at three. The standard
+        // schedule from level 15 crossed its fourth threshold at 100.
+        // Spending moves points into owned perks, so the sum stays four.
+        if (params.pericia_nivel_inicial != 15 || params.pericia_nivel_maximo != 100 ||
+            params.pericia_niveis_por_ponto != 25 || skill.level != 100 ||
+            skill.points < 0 || skill.points > 3 || owned != 3 - skill.points) {
+            return false;
+        }
+        ++skill.points;
+        return true;
+    }
+
     int GameDayOf(float game_hours)
     {
         if (!std::isfinite(game_hours) || game_hours < 0.0f) {

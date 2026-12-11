@@ -41,9 +41,7 @@ namespace Longwinter::Apply
 
         // --- Congelamento terminal (Q29) ---
 
-        // Enquanto o marcador estiver aceso, esta fracao da vida maxima fica
-        // fora de alcance - e aquecer nao devolve; so as tres curas. Um
-        // sexto: visivel na barra, sem virar sentenca.
+        // Fracao inicial de vida maxima presa pelo marcador, antes da cura.
         float congelamento_penalidade_vida = 0.15f;
 
         // --- Frio -> regeneracao de magicka + stamina (Q37 + Frostfall paridade) ---

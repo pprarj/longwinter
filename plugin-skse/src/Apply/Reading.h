@@ -153,7 +153,7 @@ namespace Longwinter::Apply
         float alcohol_hours = 0.0f;
         std::optional<int> survival_perk_points;
         std::optional<int> camping_perk_points;
-        std::optional<std::array<int, 3>> adjusted_perk_levels;
+        std::optional<int> perk_level_cap;
     };
 
     // Whether a wet body counts as freezing for the reading: wet at all and

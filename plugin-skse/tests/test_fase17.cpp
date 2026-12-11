@@ -10,6 +10,7 @@
 
 #include "Mapper/Ini.h"
 #include "Mapper/MapperParams.h"
+#include "Mapper/SettingsCatalog.h"
 #include "Mapper/Skill.h"
 
 #include <cmath>
@@ -81,13 +82,18 @@ LW_TEST(Fase17_ReadSkill_AFreshSaveStartsAtTheStart)
 LW_TEST(Fase17_PerkRequirementRespectsTheConfiguredSkillCap)
 {
     M::MapperParams params;
-    LW_CHECK_EQ(M::PerkRequiredLevel(25, params), 25);
-    LW_CHECK_EQ(M::PerkRequiredLevel(75, params), 75);
+    constexpr std::array expected{ 15, 20, 25, 30, 35, 40, 45, 60, 65 };
+    LW_CHECK_EQ(M::kStandardPerkRequirements.size(), expected.size());
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        LW_CHECK_EQ(M::kStandardPerkRequirements[i].level, expected[i]);
+        LW_CHECK_EQ(M::PerkRequiredLevel(expected[i], params), expected[i]);
+    }
     params.pericia_nivel_maximo = 40;
     LW_CHECK_EQ(M::PerkRequiredLevel(25, params), 25);
-    LW_CHECK_EQ(M::PerkRequiredLevel(50, params), 40);
+    LW_CHECK_EQ(M::PerkRequiredLevel(45, params), 40);
+    LW_CHECK_EQ(M::PerkRequiredLevel(65, params), 40);
     params.pericia_nivel_inicial = 45;
-    LW_CHECK_EQ(M::PerkRequiredLevel(50, params), 46);
+    LW_CHECK_EQ(M::PerkRequiredLevel(65, params), 46);
 }
 
 LW_TEST(Fase17_Advance_APointAtEachTwentyFive)
@@ -117,24 +123,68 @@ LW_TEST(Fase17_Advance_APointAtEachTwentyFive)
 LW_TEST(Fase17_Advance_NeverMorePointsThanPerksLeft)
 {
     const M::MapperParams m;
-    // All three perks bought: the threshold is crossed and held.
-    const M::SkillAdvance owned = M::AdvanceSkill(M::ReadSkill(74.0f, 0.0f, 0.0f, m), 1.0f, 3, m);
+    // All five perks bought: the threshold is crossed and held.
+    const M::SkillAdvance owned = M::AdvanceSkill(M::ReadSkill(74.0f, 0.0f, 0.0f, m), 1.0f, 5, m);
     LW_CHECK_EQ(owned.after.level, 75);
     LW_CHECK_EQ(owned.points_granted, 0);
     LW_CHECK_EQ(owned.points_held, 1);
-    // Two unspent and one bought: the tree is full.
-    const M::SkillAdvance full = M::AdvanceSkill(M::ReadSkill(74.0f, 0.0f, 2.0f, m), 1.0f, 1, m);
+    // Two unspent and three bought: the tree is full.
+    const M::SkillAdvance full = M::AdvanceSkill(M::ReadSkill(74.0f, 0.0f, 2.0f, m), 1.0f, 3, m);
     LW_CHECK_EQ(full.points_granted, 0);
     LW_CHECK_EQ(full.after.points, 2);
     // One bought, none unspent: the next threshold pays.
     const M::SkillAdvance room = M::AdvanceSkill(M::ReadSkill(49.0f, 0.0f, 0.0f, m), 1.0f, 1, m);
     LW_CHECK_EQ(room.points_granted, 1);
-    // 15 -> 100 in one go: 25, 50, 75 pay, 100 is held (three perks).
+    // 15 -> 100 in one go: the standard schedule pays four points.
     const M::SkillAdvance all = M::AdvanceSkill(M::ReadSkill(0.0f, 0.0f, 0.0f, m), 500.0f, 0, m);
     LW_CHECK_EQ(all.after.level, 100);
-    LW_CHECK_EQ(all.points_granted, 3);
-    LW_CHECK_EQ(all.points_held, 1);
+    LW_CHECK_EQ(all.points_granted, 4);
+    LW_CHECK_EQ(all.points_held, 0);
     LW_CHECK(all.at_max);
+}
+
+LW_TEST(Perks_Level100RecoversOnceFromTheStockSchedule)
+{
+    M::MapperParams m;
+    for (int owned = 0; owned <= 3; ++owned) {
+        auto old = M::ReadSkill(100, 0, static_cast<float>(3 - owned), m);
+        LW_CHECK(M::RecoverLevel100Point(old, owned, m));
+        LW_CHECK_EQ(old.points + owned, 4);
+        LW_CHECK(!M::RecoverLevel100Point(old, owned, m));
+        if (old.points > 0) {
+            --old.points;
+            LW_CHECK(!M::RecoverLevel100Point(old, owned + 1, m));
+        }
+    }
+    auto middle = M::ReadSkill(75, 0.25f, 3, m);
+    LW_CHECK(!M::RecoverLevel100Point(middle, 0, m));
+    LW_CHECK_EQ(middle.points, 3);
+    LW_CHECK_EQ(middle.ratio, 0.25f);
+    auto low = M::ReadSkill(100, 0, 2, m);
+    LW_CHECK(!M::RecoverLevel100Point(low, 0, m));
+    m.pericia_niveis_por_ponto = 20;
+    auto other = M::ReadSkill(100, 0, 3, m);
+    LW_CHECK(!M::RecoverLevel100Point(other, 0, m));
+    LW_CHECK_EQ(M::AdvanceSkill(M::ReadSkill(0, 0, 0, m), 100.0f, 0, m).points_granted, 5);
+}
+
+LW_TEST(Perks_BalanceSettingsReachTheModelAndSharedMenuCatalog)
+{
+    const auto ini = M::Ini::Parse("[CSF]\nfPerkRainwise=0.1\nfPerkTrailCook=0.3\nfPerkDryGear=0.4\nfPerkSeasonedRest=0.05\n");
+    M::MapperParams mapper;
+    E::ThermalParams thermal;
+    Longwinter::Apply::ConsequenceParams consequences;
+    M::DebugFlags debug;
+    Longwinter::Apply::VisualParams visual;
+    const auto parsed = M::ApplyIni(ini, mapper, thermal, consequences, debug, visual);
+    LW_CHECK_EQ(parsed.rejected, 0);
+    LW_CHECK_EQ(mapper.perk_rainwise, 0.1f);
+    LW_CHECK_EQ(mapper.perk_trail_cook, 0.3f);
+    LW_CHECK_EQ(mapper.perk_dry_gear, 0.4f);
+    LW_CHECK_EQ(mapper.perk_seasoned_rest, 0.05f);
+    for (const auto* key : {"fPerkRainwise", "fPerkTrailCook", "fPerkDryGear", "fPerkSeasonedRest"}) {
+        LW_CHECK(M::FindSetting("CSF", key) != nullptr);
+    }
 }
 
 LW_TEST(Fase17_Advance_TheTopKeepsTheExperienceOut)

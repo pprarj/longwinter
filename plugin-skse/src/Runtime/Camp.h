@@ -128,6 +128,7 @@ namespace Longwinter::Runtime::Camp
     const char* SpectralBedPrompt(RE::PlayerCharacter* player, const SpectralBedSight& sight);
     bool QueueSpectralBedActivation(RE::PlayerCharacter* player, const SpectralBedSight& sight);
     bool QueueBedRestMenu();
+    bool IsOwnPhysicalBed(RE::FormID marker);
 
     void UpdateConjured();
 

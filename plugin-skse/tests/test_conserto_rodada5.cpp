@@ -198,6 +198,20 @@ LW_TEST(Rodada5_Clock_HeldStopsTheModel)
     LW_CHECK(!M::GateByClock(3.0f, 1.0f, nan, 20.0f).held);
 }
 
+LW_TEST(J4_RecoveryClockRejectsLoadWaitAndCalendarJumps)
+{
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float start = 14.71f;
+    const float end = start + 3.0f * 20.0f / 3600.0f;
+    LW_CHECK_EQ(Longwinter::Mapper::ThermalRecoveryTime(3.0f, 3.0f, nan, end, 20.0f), 0.0f);
+    LW_CHECK_EQ(Longwinter::Mapper::ThermalRecoveryTime(3.0f, 3.0f, start, start, 20.0f), 0.0f);
+    LW_CHECK_EQ(Longwinter::Mapper::ThermalRecoveryTime(3.0f, 3.0f, start, start + 1.0f, 20.0f), 0.0f);
+    LW_CHECK_EQ(Longwinter::Mapper::ThermalRecoveryTime(3.0f, 3.0f, end, start, 20.0f), 0.0f);
+    LW_CHECK_EQ(Longwinter::Mapper::ThermalRecoveryTime(3.0f, 0.0f, start, end, 20.0f), 0.0f);
+    LW_CHECK_EQ(Longwinter::Mapper::ThermalRecoveryTime(3.0f, 2.0f, start, end, 20.0f), 2.0f);
+    LW_CHECK_EQ(Longwinter::Mapper::ThermalRecoveryTime(3.0f, 3.0f, start, end, 20.0f), 3.0f);
+}
+
 // Held, the core does not move the body (delta zero is a no-op).
 LW_TEST(Rodada5_Clock_ZeroSecondsDoNotMoveTheBody)
 {

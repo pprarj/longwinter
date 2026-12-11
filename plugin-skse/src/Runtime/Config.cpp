@@ -49,6 +49,7 @@ namespace Longwinter::Runtime
         _consequences = {};
         _debug = {};
         _visual = {};
+        _clothing.clear();
         Mapper::ClearMaterialOverrides();
 
         _stamp = read.stamp;
@@ -57,6 +58,7 @@ namespace Longwinter::Runtime
             spdlog::info("Config: no personal or legacy preferences found - running on built-in defaults.");
         } else {
             const auto ini = Mapper::Ini::Parse(*read.bytes);
+            _clothing = Mapper::ReadClothingOverrides(ini);
             const auto result = Mapper::ApplyIni(ini, _mapper, _thermal, _consequences, _debug, _visual);
             spdlog::info("Config: loaded {} - {} value(s) applied, {} rejected, {} malformed line(s). dump_tick={} scan_nearby={} log_cost={} every={} nivel={}",
                 files.Path(read.stamp.source).string(), result.applied, result.rejected, ini.MalformedLines(),

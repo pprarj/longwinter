@@ -3,6 +3,7 @@
 #include "Mapper/CampPluginIds.inc"
 #include "Mapper/Food.h"
 #include "Runtime/Config.h"
+#include "Runtime/Tick.h"
 
 #include <algorithm>
 #include <array>
@@ -10,11 +11,13 @@
 #include <limits>
 #include <string>
 #include <unordered_set>
+#include <mutex>
 
 namespace Longwinter::Runtime::HotMeal
 {
     namespace
     {
+        std::mutex g_lists_mutex;
         struct Forms
         {
             bool resolved = false;
@@ -34,9 +37,12 @@ namespace Longwinter::Runtime::HotMeal
             std::string food_text;
             std::string drink_text;
             std::string alcohol_text;
+            std::string refreshing_text;
             std::unordered_set<RE::FormID> food;
             std::unordered_set<RE::FormID> drink;
             std::unordered_set<RE::FormID> alcohol;
+            std::unordered_set<RE::FormID> refreshing;
+            std::shared_ptr<const CardKinds> card_items;
         };
 
         struct Seen
@@ -153,14 +159,17 @@ namespace Longwinter::Runtime::HotMeal
             const auto& mapper = Config::Get().Mapper();
             auto& l = L();
             if (!l.built || l.food_text != mapper.comida_lista || l.drink_text != mapper.bebida_lista ||
-                l.alcohol_text != mapper.alcool_lista) {
+                l.alcohol_text != mapper.alcool_lista || l.refreshing_text != mapper.comida_refrescante_lista) {
                 l.built = true;
+                l.card_items.reset();
                 l.food_text = mapper.comida_lista;
                 l.drink_text = mapper.bebida_lista;
                 l.alcohol_text = mapper.alcool_lista;
+                l.refreshing_text = mapper.comida_refrescante_lista;
                 BuildSet(l.food_text, l.food, "food");
                 BuildSet(l.drink_text, l.drink, "drink");
                 BuildSet(std::string(Mapper::kVanillaAlcohol) + "," + l.alcohol_text, l.alcohol, "alcohol");
+                BuildSet(l.refreshing_text, l.refreshing, "refreshing");
             }
             return l;
         }
@@ -183,9 +192,8 @@ namespace Longwinter::Runtime::HotMeal
             return found;
         }
 
-        Mapper::HotKind KindOf(const RE::AlchemyItem& item)
+        Mapper::HotKind KindOf(const RE::AlchemyItem& item, const Lists& l)
         {
-            const Lists& l = Current();
             const auto id = item.GetFormID();
             if (l.food.contains(id)) {
                 return Mapper::HotKind::Food;
@@ -196,7 +204,16 @@ namespace Longwinter::Runtime::HotMeal
             if (l.alcohol.contains(id) || AlcoholKeyword(item)) {
                 return Mapper::HotKind::Alcohol;
             }
+            if (l.refreshing.contains(id)) {
+                return Mapper::HotKind::Refreshing;
+            }
             return Mapper::HotKind::None;
+        }
+
+        Mapper::HotKind EquippedKind(const RE::AlchemyItem& item)
+        {
+            const std::scoped_lock lock(g_lists_mutex);
+            return KindOf(item, Current());
         }
 
         // The player consumed an ingestible of one of the lists.
@@ -219,7 +236,7 @@ namespace Longwinter::Runtime::HotMeal
                 if (!item) {
                     return RE::BSEventNotifyControl::kContinue;
                 }
-                const Mapper::HotKind kind = KindOf(*item);
+                const Mapper::HotKind kind = EquippedKind(*item);
                 if (kind == Mapper::HotKind::None) {
                     return RE::BSEventNotifyControl::kContinue;
                 }
@@ -229,20 +246,20 @@ namespace Longwinter::Runtime::HotMeal
                         Mapper::ToString(kind));
                     return RE::BSEventNotifyControl::kContinue;
                 }
+                if (mapper.comida_impulso_ligado &&
+                    Mapper::HotCounts(static_cast<Engine::Thermal::Difficulty>(mapper.nivel), mapper)) {
+                    Tick::QueueFoodImpulse(kind, a_event->baseObject);
+                }
+                if (kind == Mapper::HotKind::Refreshing) {
+                    return RE::BSEventNotifyControl::kContinue;
+                }
                 auto& f = Resolve();
                 auto* clock = f.drink_until;
-                float hours = mapper.bebida_horas;
-                float cap = mapper.bebida_teto_horas;
-                float warmth = mapper.bebida_calor;
+                const auto profile = Mapper::ProfileFor(kind, mapper);
                 if (kind == Mapper::HotKind::Food) {
                     clock = f.food_until;
-                    hours = mapper.comida_horas;
-                    cap = mapper.comida_teto_horas;
-                    warmth = mapper.comida_calor;
                 } else if (kind == Mapper::HotKind::Alcohol) {
                     clock = f.alcohol_until;
-                    hours = cap = Mapper::kAlcoholHours;
-                    warmth = Mapper::kAlcoholWarmth;
                 }
                 const float now = NowHours();
                 if (!clock || !std::isfinite(now)) {
@@ -250,12 +267,12 @@ namespace Longwinter::Runtime::HotMeal
                     return RE::BSEventNotifyControl::kContinue;
                 }
                 const float before = Mapper::HotHoursLeft(clock->value, now);
-                clock->value = Mapper::RenewHotUntil(clock->value, now, hours, cap);
+                clock->value = Mapper::RenewHotUntil(clock->value, now, profile.hours, profile.cap);
                 const float after = Mapper::HotHoursLeft(clock->value, now);
                 spdlog::info("FOOD eat item={:08X} name=\"{}\" kind={} effect=WarmInside warmth={:.1f} hours={:.2f} cap={:.2f}"
                              " left_before={:.2f} left_after={:.2f} now={:.3f} until={:.3f}",
-                    a_event->baseObject, item->GetName(), Mapper::ToString(kind), warmth,
-                    hours, cap, before, after, now, clock->value);
+                    a_event->baseObject, item->GetName(), Mapper::ToString(kind), profile.warmth,
+                    profile.hours, profile.cap, before, after, now, clock->value);
                 QueueDisplay();
                 return RE::BSEventNotifyControl::kContinue;
             }
@@ -269,6 +286,39 @@ namespace Longwinter::Runtime::HotMeal
             events->AddEventSink<RE::TESEquipEvent>(EquipSink::GetSingleton());
             spdlog::info("FOOD: TESEquipEvent sink registered.");
         }
+    }
+
+    std::shared_ptr<const CardKinds> CardItems()
+    {
+        const std::scoped_lock lock(g_lists_mutex);
+        Current();
+        auto& lists = L();
+        if (!lists.card_items) {
+            auto* data = RE::TESDataHandler::GetSingleton();
+            if (!data) {
+                return {};
+            }
+            auto kinds = std::make_shared<CardKinds>();
+            for (const auto* item : data->GetFormArray<RE::AlchemyItem>()) {
+                if (item) {
+                    const auto kind = KindOf(*item, lists);
+                    if (kind == Mapper::HotKind::Food || kind == Mapper::HotKind::Drink || kind == Mapper::HotKind::Alcohol) {
+                        kinds->emplace(item->GetFormID(), kind);
+                    }
+                }
+            }
+            lists.card_items = std::move(kinds);
+        }
+        return lists.card_items;
+    }
+
+    Mapper::HotClocks CardClocks()
+    {
+        const auto& forms = Resolve();
+        const auto until = [](const RE::TESGlobal* clock) -> std::optional<float> {
+            return clock ? std::optional{clock->value} : std::nullopt;
+        };
+        return {NowHours(), until(forms.food_until), until(forms.drink_until), until(forms.alcohol_until)};
     }
 
     Now Read()

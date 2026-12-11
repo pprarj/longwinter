@@ -52,6 +52,9 @@ namespace Longwinter::Mapper
         // D286: the share of the wetting Rainward stops [0,1] - rain, snow
         // and standing water; a swim still soaks at once.
         float ward = 0.0f;
+        float rainwise = 0.0f; // fraction of rain reaching covered clothing
+        float own_fire_heat = 0.0f;
+        float dry_gear = 0.0f; // extra drying fraction on the own fire's heat
     };
 
     // D184: the bands of standing water on the body.
@@ -109,6 +112,8 @@ namespace Longwinter::Mapper
         bool drying_held = false;
         // D286: wetness per second Rainward kept off (rain or snow).
         float ward_stopped = 0.0f;
+        float rainwise_stopped = 0.0f;
+        float dry_gear_added = 0.0f;
     };
 
     // D160 (M1, M3, M4): one step of the wetness [0,1]. Swimming soaks at

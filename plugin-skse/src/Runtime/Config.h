@@ -10,6 +10,7 @@
 #include "Apply/Visual.h"
 #include "Engine/Thermal/ThermalParams.h"
 #include "Mapper/Ini.h"
+#include "Mapper/ClothingOverrides.h"
 #include "Mapper/MapperParams.h"
 #include "Runtime/PreferenceFiles.h"
 
@@ -38,6 +39,7 @@ namespace Longwinter::Runtime
         const Apply::ConsequenceParams& Consequences() const { return _consequences; }
         const Mapper::DebugFlags& Debug() const { return _debug; }
         const Apply::VisualParams& Visual() const { return _visual; }
+        const Mapper::ClothingOverrides& Clothing() const { return _clothing; }
 
     private:
         Config() = default;
@@ -52,5 +54,6 @@ namespace Longwinter::Runtime
         Apply::ConsequenceParams _consequences;
         Mapper::DebugFlags _debug;
         Apply::VisualParams _visual;
+        Mapper::ClothingOverrides _clothing;
     };
 }

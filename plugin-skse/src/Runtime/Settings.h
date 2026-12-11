@@ -23,9 +23,8 @@
 // game is never overwritten by an older copy.
 
 //
-// D149 adds the menus' key list (Mapper/SettingsCatalog) as natives the MCM
-// walks, and the C++ side below, which the SKSE Menu Framework page uses -
-// both menus go through this one snapshot and this one writer.
+// The SKSE Menu Framework uses this snapshot and writer. The legacy
+// Papyrus bindings still expose the catalog and use the same storage.
 
 #include <cstdint>
 #include <optional>
@@ -46,6 +45,9 @@ namespace Longwinter::Runtime::Settings
     // Writes one key (see Write in the .cpp: in place, re-read first) and
     // asks the config to reload. False when refused or the file failed.
     bool Write(std::string_view a_section, std::string_view a_key, const std::string& a_value);
+
+    enum class ResetResult { Applied, AlreadyDefault, Failed };
+    ResetResult ResetToDefaults();
 
     // Re-reads the file and asks the config to reload (Papyrus Refresh).
     bool Reload();

@@ -3,6 +3,7 @@
 #include "Apply/StageEffect.h"
 #include "Mapper/CampPluginIds.inc"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -30,11 +31,11 @@ namespace Longwinter::Runtime::StageEffect
         // The condition abilities, by Condition index.
         constexpr std::array<std::uint32_t, kConditionCount> kConditionSpell = {
             LW_COND_SPELL_FROSTBITE, LW_COND_SPELL_WET, LW_COND_SPELL_DEBT, LW_COND_SPELL_FROST_HEAD, LW_COND_SPELL_FROST_BODY,
-            LW_COND_SPELL_FROST_HANDS, LW_COND_SPELL_FROST_FEET, LW_COND_SPELL_DAMAGE
+            LW_COND_SPELL_FROST_HANDS, LW_COND_SPELL_FROST_FEET, LW_COND_SPELL_DAMAGE, LW_COND_SPELL_HEATSTROKE
         };
         constexpr std::array<std::uint32_t, kConditionCount> kConditionEffect = {
             LW_COND_EFFECT_FROSTBITE, LW_COND_EFFECT_WET, LW_COND_EFFECT_DEBT, LW_COND_EFFECT_FROST_HEAD, LW_COND_EFFECT_FROST_BODY,
-            LW_COND_EFFECT_FROST_HANDS, LW_COND_EFFECT_FROST_FEET, LW_COND_EFFECT_DAMAGE
+            LW_COND_EFFECT_FROST_HANDS, LW_COND_EFFECT_FROST_FEET, LW_COND_EFFECT_DAMAGE, LW_COND_EFFECT_HEATSTROKE
         };
 
         struct Forms
@@ -105,7 +106,8 @@ namespace Longwinter::Runtime::StageEffect
                 cond_ok[i] = f.cond_spell[i] != nullptr;
             }
             const std::size_t cond_found = Apply::CountResolved(cond_ok);
-            f.conditions_usable = cond_found == kConditionCount;
+            constexpr auto before_heatstroke = static_cast<std::size_t>(Condition::Heatstroke);
+            f.conditions_usable = std::all_of(cond_ok.begin(), cond_ok.begin() + before_heatstroke, [](bool ok) { return ok; });
             spdlog::info("StageEffect: {} of {} condition abilities resolved in {}.", cond_found, kConditionCount,
                 LW_CORE_PLUGIN_NAME);
             if (!f.conditions_usable) {
@@ -254,7 +256,7 @@ namespace Longwinter::Runtime::StageEffect
         }
         std::array<bool, kConditionCount> on{};
         for (std::size_t i = 0; i < kConditionCount; ++i) {
-            on[i] = !texts[i].empty();
+            on[i] = f.cond_spell[i] && f.cond_effect[i] && !texts[i].empty();
             // Written before the ability goes on, as for the stage.
             if (on[i] && f.cond_effect[i] && f.cond_text[i] != texts[i]) {
                 f.cond_text[i] = texts[i];

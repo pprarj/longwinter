@@ -1,4 +1,5 @@
 #include "Runtime/Rest.h"
+#include "Runtime/Camp.h"
 
 #include <algorithm>
 #include <atomic>
@@ -19,6 +20,8 @@ namespace Longwinter::Runtime::Rest
             // So o SONO entrega o teto; a espera dispara o mesmo
             // TESSleepStopEvent. -1 = nenhum inicio visto, 0 = espera, 1 = sono.
             std::atomic<int> started_kind = -1;
+            std::atomic<RE::FormID> started_bed = 0;
+            std::atomic<RE::FormID> rested_bed = 0;
         };
 
         Forms& F()
@@ -132,6 +135,9 @@ namespace Longwinter::Runtime::Rest
             {
                 const SleepSignals signals = ReadSleepSignals();
                 const int kind = SleepKind(signals);
+                const auto* player = RE::PlayerCharacter::GetSingleton();
+                const auto bed = kind == 1 && player ? player->GetOccupiedFurniture().get() : RE::NiPointer<RE::TESObjectREFR>{};
+                F().started_bed = bed ? bed->GetFormID() : 0;
                 F().started_kind = kind;
                 if (signals.hours == 0 && kind == 1) {
                     spdlog::warn("REST hoursToSleep=0 at sleep start - engine may clear it after menu close");
@@ -161,8 +167,12 @@ namespace Longwinter::Runtime::Rest
                     // pode armar, nunca desarmar.
                     const SleepSignals signals = ReadSleepSignals();
                     const int started = F().started_kind.exchange(-1);
+                    const auto bed = F().started_bed.exchange(0);
                     const int kind = started >= 0 ? started : SleepKind(signals);
                     if (kind == 1) {
+                        if (started == 1 && bed && !a_event->interrupted) {
+                            F().rested_bed = bed;
+                        }
                         F().pending_sleep = true;
                     }
                     spdlog::info("REST sleep stop interrupted={:d}", a_event->interrupted);
@@ -199,6 +209,8 @@ namespace Longwinter::Runtime::Rest
     {
         F().pending_sleep = false;
         F().started_kind = -1;
+        F().started_bed = 0;
+        F().rested_bed = 0;
     }
 
     Result Update(RE::PlayerCharacter* player, const Mapper::Harvest& harvest, float dt, const Mapper::MapperParams& params)
@@ -224,6 +236,12 @@ namespace Longwinter::Runtime::Rest
             result.read = (std::max)(0.0f, effect->duration - effect->elapsedSeconds);
         }
         result.slept = forms.pending_sleep.exchange(false);
+        const auto rested_bed = result.slept ? forms.rested_bed.exchange(0) : 0;
+        const bool seasoned = result.slept && result.camp.physical_tent && harvest.perk.seasoned_rest > 0.0f &&
+            result.cap > 0.0f && Camp::IsOwnPhysicalBed(rested_bed);
+        if (seasoned) {
+            result.cap = Mapper::RestCapSeconds(result.camp.comfort, params, result.timescale, harvest.perk.seasoned_rest);
+        }
 
         float now = result.read;
         if (result.camp.in_camp) {
@@ -249,8 +267,8 @@ namespace Longwinter::Runtime::Rest
             }
         }
         if (result.slept) {
-            spdlog::info("REST sleep applied in_camp={:d} read={:.2f} now={:.2f} cap={:.2f}", result.camp.in_camp, result.read, now,
-                result.cap);
+            spdlog::info("REST sleep applied in_camp={:d} read={:.2f} now={:.2f} cap={:.2f} seasoned={:d} bed={:08X}",
+                result.camp.in_camp, result.read, now, result.cap, seasoned, rested_bed);
         }
         result.remaining = now;
         result.rested = Mapper::IsRested(now);

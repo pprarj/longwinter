@@ -15,8 +15,29 @@
 #include "Mapper/MapperParams.h"
 #include "Mapper/MapperTypes.h"
 
+#include <chrono>
+#include <optional>
+
 namespace Longwinter::Mapper
 {
+    class DraughtCooldown
+    {
+    public:
+        using Clock = std::chrono::steady_clock;
+
+        bool TryAccept(Clock::time_point now)
+        {
+            if (last && now - *last < std::chrono::seconds(60)) {
+                return false;
+            }
+            last = now;
+            return true;
+        }
+
+    private:
+        std::optional<Clock::time_point> last;
+    };
+
     // A tier of a spell line. None when the line is not active.
     enum class MagicTier
     {

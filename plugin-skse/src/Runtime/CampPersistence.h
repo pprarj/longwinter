@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace Longwinter::Runtime::CampPersistence
 {
@@ -15,6 +16,11 @@ namespace Longwinter::Runtime::CampPersistence
         std::uint32_t placed, holder, kit_local;
     };
 
+    struct WardrobeLink
+    {
+        std::uint32_t storage, tent, empty, hung;
+    };
+
     void Install();
     void Remember(BedLink link);
     void Remember(KitOrigin origin);
@@ -24,4 +30,8 @@ namespace Longwinter::Runtime::CampPersistence
     void Forget(std::uint32_t placed);
     void SetBedRestMarker(std::uint32_t marker);
     std::uint32_t BedRestMarker();
+    void Remember(WardrobeLink link);
+    std::optional<WardrobeLink> FindWardrobe(std::uint32_t reference);
+    std::vector<WardrobeLink> Wardrobes();
+    void ForgetWardrobe(std::uint32_t storage);
 }

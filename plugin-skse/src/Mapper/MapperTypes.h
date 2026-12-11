@@ -12,6 +12,8 @@
 // os campos de ThermalInput. Nada aqui aponta para objeto do jogo, e por
 // isso o mapeador roda na suite de banco, junto do nucleo.
 
+#include "Mapper/ClothingOverrides.h"
+
 #include <cstdint>
 #include <cstddef>
 #include <optional>
@@ -57,6 +59,8 @@ namespace Longwinter::Mapper
         // model never reads it.
         std::string name;
         bool outer_cloak = false;
+        std::optional<ClothingKey> key;
+        std::optional<ClothingOverride> personal;
     };
 
     // O que a celula e o ceu dizem, sem nenhuma curadoria por celula.

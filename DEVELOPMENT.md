@@ -58,21 +58,21 @@ shelter, settings catalog, ini reader and writer) **without** CommonLibSSE-NG an
 well under a second. A test that fails to compile for want of a game header is the
 intended behavior: what it tried to include does not belong in the core.
 
-**SKSE Menu Framework is optional.** `plugin-skse/extern/SKSEMenuFramework/` holds its
+**SKSE Menu Framework provides the in-game menus.** `plugin-skse/extern/SKSEMenuFramework/` holds its
 consumer header (see the `README.txt` there for origin and license). It resolves every
 call at run time, so building needs no library from it, and at run time the settings
-pages appear in its Mod Control Panel only when the framework is installed. The SkyUI MCM
-and `Longwinter.user.ini` work without it. The packaged
+pages appear in its Mod Control Panel only when the framework is installed. The DLL can
+still load without it, and settings in `Longwinter.user.ini` still apply. SkyUI enables
+the warmth tooltip in its Inventory. The packaged
 `Longwinter.example.ini` documents the keys. The runtime reads the personal
 file, or a preserved `Longwinter.ini` from a 1.0 installation until migrated.
 
 ## Papyrus dependencies
 
-`LW_MCM.psc` extends SkyUI's `SKI_ConfigBase`: add the SkyUI SDK's `Scripts\Source` to the
-`-i=` list above to compile it. `LongwinterCastTime.psc` calls Lodestone: add Lodestone's
-`Scripts\Source` too. `LW_Settings.psc` and `Longwinter.psc` declare native functions that
-the plugin registers; they compile without it, and fail at run time if the plugin is not
-loaded.
+`LongwinterCastTime.psc` calls Lodestone. Add Lodestone's `Scripts\Source` to the
+`-i=` list. `Longwinter.psc` is the public API. `LW_Settings.psc` retains native
+bindings for compatibility with existing saves. Both can compile without Lodestone
+and require the Longwinter DLL at runtime.
 
 ## What the original development tree does differently, and why you do not need it
 

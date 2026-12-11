@@ -21,13 +21,37 @@
           "id": "LW_PerkSurvivalTenacity",
           "perk": "Longwinter_CSF.esp|810",
           "x": 0.0,
-          "y": 0.0
+          "y": 0.0,
+          "links": [
+            "LW_PerkSurvivalRainwise"
+          ]
+        },
+        {
+          "id": "LW_PerkSurvivalWarmSip",
+          "perk": "Longwinter_CSF.esp|812",
+          "x": 1.0,
+          "y": 0.0,
+          "links": [
+            "LW_PerkSurvivalTrailCook"
+          ]
         },
         {
           "id": "LW_PerkSurvivalSealing",
           "perk": "Longwinter_CSF.esp|811",
+          "x": 2.0,
+          "y": 0.45
+        },
+        {
+          "id": "LW_PerkSurvivalRainwise",
+          "perk": "Longwinter_CSF.esp|825",
+          "x": 0.0,
+          "y": 0.85
+        },
+        {
+          "id": "LW_PerkSurvivalTrailCook",
+          "perk": "Longwinter_CSF.esp|826",
           "x": 1.0,
-          "y": 0.0
+          "y": 0.85
         }
       ]
     }
