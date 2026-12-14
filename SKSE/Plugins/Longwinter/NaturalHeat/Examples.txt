@@ -21,3 +21,10 @@
 # and fRaioBuscaMetros for range in [Calor]. Set fLava to zero to disable lava.
 # fEscalaCalorRegional in [Celula] scales profile values. Zero disables profiles.
 # Files are loaded at startup. The first valid line for a form wins.
+#
+# FIRE "Your Plugin.esp" LOCAL_HEX medium hands
+# FIRE uses the base object ID, the tier (small, medium, large or other)
+# and whether it supports the hand-warming interaction (hands or nohands).
+# Nearby fires use the normal heat and drying settings. Existing built-in
+# fire definitions take precedence. Use distinct bases for lit and unlit art.
+# Each file is optional. Forms from plugins that are not loaded are skipped.

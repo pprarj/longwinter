@@ -82,6 +82,307 @@ LW_TEST(Mapper_Heat_QuadraticFalloff)
     LW_CHECK_NEAR(at(HeatTier::Medium, 10.0f), 40.0 / 13.5, 1e-3);
 }
 
+namespace
+{
+    const ThermalParams kRainThermal{};
+    const MapperParams kRainMapper = [] {
+        MapperParams params;
+        params.nivel = 2;
+        return params;
+    }();
+
+    Harvest RainAtFire()
+    {
+        Harvest harvest;
+        harvest.is_player = true;
+        harvest.cell.weather_rain = true;
+        harvest.cell.weather_wind_speed = 41.18f / kRainMapper.vento_max;
+        harvest.heat.push_back({ HeatTier::Large, 2.81f * kUnitsPerMeter });
+        auto& clothes = harvest.clothing.emplace_back();
+        clothes.slot_mask = Slot::kHead | Slot::kBody | Slot::kHands | Slot::kFeet;
+        clothes.personal = ClothingOverride{ ClothingMaterial::Custom, ClothingCloak::Automatic, { 22.1f, 0.38f, 0.0f } };
+        return harvest;
+    }
+
+    Assembled RainTick(const Harvest& harvest, float water_share = 0.0f, float air = -22.76f, float body = -33.0f)
+    {
+        ActorThermalState state;
+        state.body_temp = body;
+        state.exposure_debt = 22.0f;
+        state.frostbite_marker = true;
+        state.wetness = 1.0f;
+        state.rain_seconds = kRainMapper.chuva_amena_minutos * 60.0f;
+        state.water_share = water_share;
+        CellTemperatureState cells;
+        // Pin the settled air read in the log before Assemble reads this cell.
+        cells.BeginTick();
+        cells.Update(harvest.cell.cell_id, air, 3.0f, kRainMapper);
+        return Assemble(harvest, state, cells, 3.0f, kRainMapper, kRainThermal);
+    }
+
+    ThermalOutput WithoutRainFire(ThermalInput input)
+    {
+        input.exposed_to_land_rain = false;
+        return Tick(input, kRainThermal);
+    }
+
+    ThermalInput WithoutRainRadiance(ThermalInput input)
+    {
+        for (auto& source : input.heat_sources) {
+            source.radiant_in_rain = false;
+        }
+        for (auto& source : input.external_fire_sources) {
+            source.radiant_in_rain = false;
+        }
+        return input;
+    }
+}
+
+LW_TEST(Mapper_Heat_RainAtGiantFire_ReplayAndWetness)
+{
+    auto harvest = RainAtFire();
+    const Assembled with = RainTick(harvest);
+    harvest.is_player = false;
+    const Assembled without = RainTick(harvest);
+    const auto stabilized = Tick(WithoutRainRadiance(with.input), kRainThermal);
+    const auto baseline = Tick(without.input, kRainThermal);
+
+    LW_CHECK(with.input.difficulty == Difficulty::Realista && with.input.exposed_to_land_rain);
+    LW_CHECK_NEAR(with.input.ambient_temp, -22.76f, 1e-4f);
+    LW_CHECK_NEAR(with.input.wind_raw, -41.18f, 1e-4f);
+    LW_CHECK_NEAR(with.input.clothing_insulation, 22.1f, 1e-4f);
+    LW_CHECK_NEAR(with.input.clothing_sealing, 0.38f, 1e-5f);
+    LW_CHECK(baseline.body_temp < -33.0f);
+    LW_CHECK_EQ(stabilized.body_temp, -33.0f);
+    LW_CHECK_EQ(stabilized.fire_rain_protection, 1.0f);
+    LW_CHECK(FormatTickDump(harvest, with, stabilized).find("fire_rain_protection=1.000") != std::string::npos);
+    LW_CHECK_EQ(stabilized.exposure_debt, 22.0f);
+    LW_CHECK(stabilized.frostbite_marker);
+
+    LW_CHECK_EQ(EnvironmentalFireHeat(with.input, kRainThermal), EnvironmentalFireHeat(without.input, kRainThermal));
+    LW_CHECK_EQ(EffectiveEnvironment(with.input, kRainThermal), EffectiveEnvironment(without.input, kRainThermal));
+    LW_CHECK_EQ(with.thermometer_ambient, without.thermometer_ambient);
+    LW_CHECK_EQ(with.input.wetness, without.input.wetness);
+    LW_CHECK_EQ(with.water_share, without.water_share);
+    LW_CHECK_EQ(with.rain_seconds, without.rain_seconds);
+    LW_CHECK(with.wet.wetting > 0.0f && with.wet.drying_held);
+    LW_CHECK_EQ(with.wet.wetting, without.wet.wetting);
+    LW_CHECK_EQ(with.wet.drying, without.wet.drying);
+    LW_CHECK_EQ(with.wet.evaporation, without.wet.evaporation);
+}
+
+LW_TEST(Mapper_Heat_RainProtectionFallsContinuouslyAndNeverStacks)
+{
+    auto harvest = RainAtFire();
+    const auto sample = [&](HeatTier tier, float meters) {
+        harvest.heat = { { tier, meters * kUnitsPerMeter } };
+        return WithoutRainRadiance(RainTick(harvest).input);
+    };
+    for (const auto& [tier, expected] : { std::pair{ HeatTier::Medium, 0.5f }, std::pair{ HeatTier::Small, 0.25f } }) {
+        const auto input = sample(tier, 1.46f);
+        const auto baseline = WithoutRainFire(input);
+        const auto protected_tick = Tick(input, kRainThermal);
+        LW_CHECK_EQ(protected_tick.fire_rain_protection, expected);
+        LW_CHECK(protected_tick.body_temp > baseline.body_temp && protected_tick.body_temp < input.prev_body_temp);
+    }
+    LW_CHECK_EQ(Tick(sample(HeatTier::Large, 3.0f), kRainThermal).fire_rain_protection, 1.0f);
+    float last = 1.0f;
+    for (const float distance : { 3.1f, 4.0f, 4.5f, 5.0f, 5.9f, 6.0f, 8.0f }) {
+        const auto input = sample(HeatTier::Large, distance);
+        const auto out = Tick(input, kRainThermal);
+        LW_CHECK(out.fire_rain_protection <= last);
+        if (distance < 6.0f) {
+            LW_CHECK(out.fire_rain_protection > 0.0f && out.fire_rain_protection < last);
+        } else {
+            LW_CHECK_EQ(out.fire_rain_protection, 0.0f);
+            LW_CHECK_EQ(out.body_temp, WithoutRainFire(input).body_temp);
+        }
+        last = out.fire_rain_protection;
+    }
+    LW_CHECK_NEAR(Tick(sample(HeatTier::Large, 4.5f), kRainThermal).fire_rain_protection, 0.5f, 1e-6f);
+    LW_CHECK(Tick(sample(HeatTier::Large, 3.01f), kRainThermal).fire_rain_protection > 0.999f);
+    LW_CHECK(Tick(sample(HeatTier::Large, 5.99f), kRainThermal).fire_rain_protection < 0.001f);
+
+    harvest.heat = { { HeatTier::Medium, 1.46f * kUnitsPerMeter }, { HeatTier::Medium, 1.46f * kUnitsPerMeter } };
+    harvest.external_fires = { { HeatTier::Small, 1.46f * kUnitsPerMeter }, { HeatTier::Medium, 1.46f * kUnitsPerMeter } };
+    auto crowded = RainTick(harvest).input;
+    // Keep the total heating low enough that this still takes the cooling path.
+    for (auto& source : crowded.heat_sources) {
+        source.output = 5.0f;
+    }
+    for (auto& source : crowded.external_fire_sources) {
+        source.output = 5.0f;
+    }
+    LW_CHECK_EQ(Tick(crowded, kRainThermal).fire_rain_protection, 0.5f);
+    harvest.external_fires = { { HeatTier::Large, 2.81f * kUnitsPerMeter } };
+    harvest.heat.clear();
+    LW_CHECK_EQ(Tick(WithoutRainRadiance(RainTick(harvest).input), kRainThermal).fire_rain_protection, 1.0f);
+}
+
+LW_TEST(Mapper_Heat_RainProtectionExcludesDrySnowCoveredAndWater)
+{
+    const auto unchanged = [](const Harvest& harvest, float water_share = 0.0f) {
+        const auto input = RainTick(harvest, water_share).input;
+        LW_CHECK(!input.exposed_to_land_rain);
+        LW_CHECK_EQ(Tick(input, kRainThermal).body_temp, WithoutRainFire(input).body_temp);
+    };
+    auto harvest = RainAtFire();
+    harvest.cell.weather_rain = false;
+    unchanged(harvest);
+    harvest.cell.weather_snow = true;
+    unchanged(harvest);
+    harvest = RainAtFire();
+    harvest.cell.interior = true;
+    unchanged(harvest);
+    harvest = RainAtFire();
+    harvest.shelters.push_back({ { ShelterGrade::Avancada, ShelterMaterial::Forrada }, 0.0f });
+    unchanged(harvest);
+    harvest = RainAtFire();
+    harvest.external_cold_tent.grade = ShelterGrade::Basica;
+    unchanged(harvest);
+    harvest = RainAtFire();
+    harvest.activity.swimming = true;
+    unchanged(harvest);
+    harvest = RainAtFire();
+    harvest.water_depth = kUnitsPerMeter;
+    unchanged(harvest);
+    harvest = RainAtFire();
+    harvest.near_water = true;
+    unchanged(harvest, 1.0f);
+    LW_CHECK(RainTick(harvest).input.exposed_to_land_rain); // dry shore during rain
+    harvest.perk.rainwise = 1.0f;
+    unchanged(harvest);
+}
+
+LW_TEST(Mapper_Heat_RainWithoutEligibleFireAndWhenAlreadyWarming)
+{
+    const auto unchanged = [](const ThermalInput& input) {
+        const auto out = Tick(input, kRainThermal);
+        LW_CHECK_EQ(out.fire_rain_protection, 0.0f);
+        LW_CHECK_EQ(out.body_temp, WithoutRainFire(input).body_temp);
+        return out.body_temp;
+    };
+    const auto harvest = RainAtFire();
+    auto input = RainTick(harvest).input;
+    input.heat_sources.clear();
+    LW_CHECK(unchanged(input) < input.prev_body_temp);
+    input.heat_sources = BuildHeatSources({ { HeatTier::Other, 0.0f } }, kRainMapper);
+    unchanged(input);
+    input.heat_sources = BuildHeatSources(harvest.heat, kRainMapper);
+    input.heat_sources[0].output = 0.0f;
+    unchanged(input);
+    input = RainTick(harvest).input;
+    input.ambient_temp = 16.82f;
+    LW_CHECK(unchanged(input) > input.prev_body_temp);
+    input = RainTick(harvest).input;
+    input.prev_body_temp = 68.0f;
+    LW_CHECK(unchanged(input) < input.prev_body_temp);
+}
+
+LW_TEST(Mapper_Heat_LargeFireWarmsInRainAtThreeMeters)
+{
+    auto harvest = RainAtFire();
+    harvest.perk.rainwise = kRainMapper.perk_rainwise;
+    for (const float distance : { 2.50f, 2.75f, 3.00f }) {
+        harvest.heat = { { HeatTier::Large, distance * kUnitsPerMeter } };
+        const auto assembled = RainTick(harvest, 0.0f, -24.6f, -35.86f);
+        const auto& input = assembled.input;
+        const auto old = Tick(WithoutRainRadiance(input), kRainThermal);
+        const auto current = Tick(input, kRainThermal);
+        const auto settled = ProjectSettled(input, current, kRainThermal);
+        LW_CHECK_EQ(old.body_temp, input.prev_body_temp);
+        LW_CHECK_EQ(old.fire_rain_protection, 1.0f);
+        LW_CHECK(current.fire_rain_warmth > 0.0f);
+        const float gain = current.body_temp - input.prev_body_temp;
+        LW_CHECK(gain > 0.10f && gain < 0.60f);
+        LW_CHECK(settled.body_temp > current.body_temp && settled.body_temp <= -25.0f);
+        LW_CHECK_EQ(current.fire_rain_protection, 0.0f);
+        LW_CHECK_EQ(current.exposure_debt, old.exposure_debt);
+        LW_CHECK_EQ(assembled.input.wetness, 1.0f);
+        LW_CHECK(assembled.wet.wetting > 0.0f && assembled.wet.drying == 0.0f);
+        LW_CHECK_NEAR(assembled.thermometer_ambient, -24.6f + EnvironmentalFireHeat(input, kRainThermal), 1e-5f);
+    }
+}
+
+LW_TEST(Mapper_Heat_LargeFireRadianceFadesAndUsesOnlyTheStrongest)
+{
+    auto harvest = RainAtFire();
+    harvest.cell.weather_wind_speed = 28.0f / kRainMapper.vento_max;
+    float last = 60.0f;
+    float before_boundary = 0.0f;
+    for (const float distance : { 2.50f, 2.75f, 3.0f, 4.0f, 5.0f, 5.99f, 6.0f }) {
+        harvest.heat = { { HeatTier::Large, distance * kUnitsPerMeter } };
+        const auto input = RainTick(harvest, 0.0f, -20.0f, -35.86f).input;
+        const auto out = Tick(input, kRainThermal);
+        LW_CHECK(out.fire_rain_warmth < last);
+        if (distance < 6.0f) {
+            LW_CHECK(out.fire_rain_warmth > 0.0f);
+        } else {
+            LW_CHECK_EQ(out.fire_rain_warmth, 0.0f);
+            LW_CHECK_EQ(out.body_temp, Tick(WithoutRainRadiance(input), kRainThermal).body_temp);
+            LW_CHECK_NEAR(out.body_temp, before_boundary, 0.02f);
+            LW_CHECK(last < 0.005f);
+        }
+        last = out.fire_rain_warmth;
+        before_boundary = out.body_temp;
+    }
+
+    auto input = RainTick(RainAtFire(), 0.0f, -24.6f, -35.86f).input;
+    input.external_fire_sources = { { 4.0f, 2.75f, 1.0f, true } };
+    const auto both = Tick(input, kRainThermal);
+    input.external_fire_sources[0].radiant_in_rain = false;
+    const auto highest = Tick(input, kRainThermal);
+    LW_CHECK(both.fire_rain_warmth > 0.0f);
+    LW_CHECK_EQ(both.fire_rain_warmth, highest.fire_rain_warmth);
+    LW_CHECK_EQ(both.body_temp, highest.body_temp);
+
+    input.external_fire_sources = std::move(input.heat_sources);
+    input.heat_sources.clear();
+    const auto external = Tick(input, kRainThermal);
+    LW_CHECK(external.fire_rain_warmth > 0.0f);
+    LW_CHECK(external.wet_cold_held); // Optional campsite fires do not release the existing wet hold.
+    LW_CHECK_EQ(external.body_temp, input.prev_body_temp);
+}
+
+LW_TEST(Mapper_Heat_LargeFireRadianceRespectsExtremeColdAndNaturalWarmth)
+{
+    auto harvest = RainAtFire();
+    const auto unchanged = [](const ThermalInput& input) {
+        const auto old = Tick(WithoutRainRadiance(input), kRainThermal);
+        const auto now = Tick(input, kRainThermal);
+        LW_CHECK_EQ(now.fire_rain_warmth, 0.0f);
+        LW_CHECK_EQ(now.body_temp, old.body_temp);
+        LW_CHECK_EQ(now.fire_rain_protection, old.fire_rain_protection);
+        return now;
+    };
+    harvest.heat[0].distance_units = 0.0f;
+    const auto center = RainTick(harvest, 0.0f, -24.6f, -35.86f).input;
+    LW_CHECK(unchanged(center).body_temp > center.prev_body_temp);
+
+    harvest.heat[0].distance_units = 4.0f * kUnitsPerMeter;
+    const auto extreme = RainTick(harvest, 0.0f, -60.0f, -35.86f).input;
+    const auto frozen = unchanged(extreme);
+    LW_CHECK_EQ(frozen.extreme_cold, 1.0f);
+    LW_CHECK(frozen.body_temp < extreme.prev_body_temp);
+
+    harvest.heat[0].distance_units = 3.0f * kUnitsPerMeter;
+    auto input = RainTick(harvest, 0.0f, -24.6f, -35.86f).input;
+    input.heat_sources[0].output = 0.0f;
+    LW_CHECK(unchanged(input).body_temp < input.prev_body_temp);
+    input.heat_sources[0].output = 1.0f;
+    LW_CHECK(Tick(input, kRainThermal).body_temp <= input.prev_body_temp);
+
+    harvest.heat[0].tier = HeatTier::Medium;
+    harvest.heat[0].distance_units = 1.68f * kUnitsPerMeter;
+    input = RainTick(harvest, 0.0f, -24.6f, -35.86f).input;
+    LW_CHECK(unchanged(input).body_temp < input.prev_body_temp);
+
+    harvest = RainAtFire();
+    harvest.cell.weather_rain = false;
+    input = RainTick(harvest, 0.0f, 16.82f, -35.86f).input;
+    LW_CHECK(unchanged(input).body_temp > input.prev_body_temp);
+}
+
 // The calibration criterion of the falloff: naked, beside a tavern hearth,
 // no race on no level reaches Superaquecido. The three sources are the ones
 // measured at a real tavern table - the Large hearth at 4.0 m and two

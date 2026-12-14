@@ -56,6 +56,8 @@ namespace Longwinter::Engine::Thermal
     {
         float output = 0.0f;   // magnitude na distancia zero, escala abstrata
         float distance = 0.0f; // distancia ao ator, unidade que a Fase 2 define
+        float rain_cooling_protection = 0.0f; // fraction at close range
+        bool radiant_in_rain = false; // large fire
     };
 
     using ThermalHeatSources = std::vector<ThermalHeatSource>;

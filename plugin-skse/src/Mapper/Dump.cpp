@@ -199,6 +199,8 @@ namespace Longwinter::Mapper
         std::format_to(out, " exposure_debt={:.3f} frostbite_marker={:d}", output.exposure_debt, output.frostbite_marker);
         // D262: the extreme-cold rule, its share and its brake on the cooling.
         std::format_to(out, " extreme_cold={:.3f} extreme_brake={:.3f}", output.extreme_cold, output.extreme_brake);
+        std::format_to(out, " fire_rain_protection={:.3f} fire_rain_warmth={:.2f}",
+            output.fire_rain_protection, output.fire_rain_warmth);
         std::format_to(out, " vp_movimento={:.3f} vp_ataque={:.3f} vp_arco={:.3f}",
             output.volume_penalty.movimento, output.volume_penalty.velocidade_ataque_corpo_a_corpo,
             output.volume_penalty.tempo_de_puxar_arco);

@@ -119,12 +119,7 @@ namespace Longwinter::Runtime
         };
         std::unordered_map<RE::FormID, ExternalFireType> _external_fires;
 
-        struct HeatType
-        {
-            Mapper::HeatTier tier;
-            bool warms_hands;
-        };
-        std::unordered_map<RE::FormID, HeatType> _seed;
+        std::unordered_map<RE::FormID, Mapper::FireSource> _seed;
         std::unordered_map<RE::FormID, RegionWeatherCacheEntry> _region_share_cache; // by exterior cell
         std::array<RE::TESRegion*, 2> _volcanic_regions{};
         RE::TESWaterForm* _volcanic_water = nullptr;
