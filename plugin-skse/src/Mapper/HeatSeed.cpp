@@ -154,6 +154,20 @@ namespace Longwinter::Mapper
         return 0.0f;
     }
 
+    namespace
+    {
+        float RainCoolingProtection(HeatTier tier)
+        {
+            switch (tier) {
+            case HeatTier::Large: return 1.0f;
+            case HeatTier::Medium: return 0.5f;
+            case HeatTier::Small: return 0.25f;
+            case HeatTier::Other: return 0.0f;
+            }
+            return 0.0f;
+        }
+    }
+
     Engine::Thermal::ThermalHeatSources BuildHeatSources(const std::vector<NearbyHeat>& nearby,
         const MapperParams& params, bool own_lit_only)
     {
@@ -167,7 +181,8 @@ namespace Longwinter::Mapper
             if (meters > params.raio_busca_metros) {
                 continue;
             }
-            out.push_back({ HeatTierOutput(source.tier, params), meters });
+            out.push_back({ HeatTierOutput(source.tier, params), meters,
+                RainCoolingProtection(source.tier), source.tier == HeatTier::Large });
         }
         return out;
     }

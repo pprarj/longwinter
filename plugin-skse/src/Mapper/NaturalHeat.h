@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Mapper/HeatSeed.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -13,7 +15,13 @@
 
 namespace Longwinter::Mapper
 {
-    enum class NaturalHeatForm { Region, Worldspace, Climate, Water, Static, Activator, MovableStatic };
+    enum class NaturalHeatForm { Region, Worldspace, Climate, Water, Static, Activator, MovableStatic, Fire };
+
+    struct FireSource
+    {
+        HeatTier tier;
+        bool warms_hands;
+    };
 
     struct RegionalWarmth
     {
@@ -55,10 +63,12 @@ namespace Longwinter::Mapper
         bool HasLavaWater() const { return !_water.empty(); }
         bool IsLavaObject(std::uint32_t form) const { return _objects.contains(form); }
         bool HasLavaObjects() const { return !_objects.empty(); }
+        const std::unordered_map<std::uint32_t, FireSource>& Fires() const { return _fires; }
 
     private:
         std::array<std::unordered_map<std::uint32_t, RegionalWarmth>, 3> _profiles;
         std::unordered_set<std::uint32_t> _water;
         std::unordered_set<std::uint32_t> _objects;
+        std::unordered_map<std::uint32_t, FireSource> _fires;
     };
 }

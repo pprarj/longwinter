@@ -1,0 +1,15 @@
+# Longwinter 1.2.1 or newer. See NaturalHeat/Examples.txt for syntax.
+# The ESM and ESP define separate giant campfire bases.
+FIRE "Embers XD.esm" 13010E large hands # GiantCampfire01BurningDirt02
+FIRE "Embers XD.esp" 06A956 small nohands # FXfireWithEmbersLight04
+FIRE "Embers XD.esp" 0982A3 medium hands # FXfireWithEmbersLogs02
+FIRE "Embers XD.esp" 0C5BB1 medium hands # FXfireWithEmbersLogs03
+FIRE "Embers XD.esp" 0E92FF medium hands # FXfireWithEmbersLogs04
+FIRE "Embers XD.esp" 102800 large hands # Campfire01LandBurningCaveBaseGround01
+FIRE "Embers XD.esp" 13010E large hands # GiantCampfire01BurningDirt02
+FIRE "Embers XD.esp" 135210 large hands # FXFirepit01
+FIRE "Embers XD.esp" 171E23 large hands # Campfire01LandBurningMineFloorDirt01
+FIRE "Embers XD.esp" 17C025 large hands # Campfire01LandBurningGrassSnow01
+FIRE "Embers XD.esp" 17C026 small nohands # FXfireWithEmbersLightSilent
+FIRE "Embers XD.esp" 19F73F small nohands # FXfireWithEmbersLight02
+FIRE "Embers XD.esp" 19F741 medium hands # FXfireWithEmbers01_brazier

@@ -338,6 +338,52 @@ LW_TEST(NaturalHeat_ExternalCatalog_ResolvedTypesAndPrecedence)
         count.total, count.resolved, count.total - count.resolved - count.rejected, count.rejected);
 }
 
+LW_TEST(NaturalHeat_FireCatalog_SeparateFromLavaAndFirstValidDefinitionWins)
+{
+    using F = M::NaturalHeatForm;
+    M::NaturalHeatCatalog catalog;
+    std::istringstream rows(
+        "FIRE \"Heat Test.esm\" 0C5BB1 medium hands # hearth\n"
+        "FIRE \"Heat Test.esm\" 040100 large nohands\n"
+        "FIRE \"Heat Test.esm\" 040101 small nohands\n"
+        "FIRE \"Missing.esp\" 13010E large hands\n"
+        "STAT \"Heat Test.esm\" 040102\n"
+        "FIRE \"Heat Test.esm\" 040103 hot hands\n"
+        "FIRE \"Heat Test.esm\" 040104 medium\n"
+        "FIRE \"Heat Test.esm\" 040105 medium hands extra\n"
+        "FIRE \"Heat Test.esm\" 040106 medium hands\n");
+    const auto resolve = [](F type, const std::string& plugin, std::uint32_t id)
+        -> M::NaturalHeatCatalog::Record {
+        if (plugin != "Heat Test.esm") {
+            return {};
+        }
+        if (id == 0x040106 || (type == F::Fire && id == 0x040102)) {
+            return { 0, true };
+        }
+        return { 0xA000000 | id, true };
+    };
+    const auto count = catalog.Read(rows, resolve);
+    LW_CHECK_EQ(count.total, 9);
+    LW_CHECK_EQ(count.resolved, 4);
+    LW_CHECK_EQ(count.rejected, 4);
+    std::istringstream duplicate("FIRE \"Heat Test.esm\" 0C5BB1 large nohands\n");
+    LW_CHECK_EQ(catalog.Read(duplicate, resolve).rejected, 1);
+
+    const auto& fires = catalog.Fires();
+    LW_CHECK_EQ(fires.size(), 3);
+    const auto& hearth = fires.at(0xA0C5BB1u);
+    LW_CHECK(hearth.tier == M::HeatTier::Medium && hearth.warms_hands);
+    LW_CHECK(fires.at(0xA040100u).tier == M::HeatTier::Large);
+    LW_CHECK(fires.at(0xA040101u).tier == M::HeatTier::Small && !fires.at(0xA040101u).warms_hands);
+    LW_CHECK(!catalog.IsLavaObject(0xA0C5BB1u) && catalog.IsLavaObject(0xA040102u));
+
+    M::MapperParams params;
+    const auto nearby = M::BuildHeatSources({ { hearth.tier, M::kUnitsPerMeter } }, params);
+    LW_CHECK_EQ(nearby.size(), 1);
+    LW_CHECK_NEAR(nearby[0].output, params.calor_medio, 0.01f);
+    LW_CHECK_NEAR(nearby[0].distance, 1.0f, 0.01f);
+}
+
 LW_TEST(NaturalHeat_ExternalProfiles_AlikrColdharbourDeadlands)
 {
     M::CellSnapshot desert;

@@ -450,6 +450,11 @@ namespace Longwinter::Runtime
             return;
         }
         ReadNaturalHeatCatalog(*handler, _natural_heat);
+        const auto& fires = _natural_heat.Fires();
+        const auto before = _seed.size();
+        _seed.insert(fires.begin(), fires.end());
+        spdlog::info("NATURAL_HEAT fire bases added={} already known={}",
+            _seed.size() - before, fires.size() - (_seed.size() - before));
         constexpr std::string_view master = "Skyrim.esm";
         _volcanic_regions = {handler->LookupForm<RE::TESRegion>(0x0C5854, master),
             handler->LookupForm<RE::TESRegion>(0x1046C7, master)};
@@ -845,7 +850,7 @@ namespace Longwinter::Runtime
         std::vector<std::pair<RE::NiPoint3, std::size_t>> fires;
         std::vector<Mapper::ExternalFire> burning;
         tes->ForEachReferenceInRange(actor, radius, [&](RE::TESObjectREFR* ref) {
-            if (!ref || ref->IsDisabled()) {
+            if (!ref || ref->IsDisabled() || ref->IsDeleted() || ref->IsMarkedForDeletion()) {
                 return RE::BSContainer::ForEachResult::kContinue;
             }
             const RE::TESBoundObject* base = ref->GetBaseObject();
@@ -1072,6 +1077,7 @@ namespace Longwinter::Runtime
     Mapper::Harvest Reader::HarvestWith(RE::Actor* actor, const Mapper::MapperParams& params)
     {
         Mapper::Harvest harvest;
+        harvest.is_player = actor == RE::PlayerCharacter::GetSingleton();
         ReadCell(actor, harvest.cell);
         if (!harvest.cell.interior) {
             CountFloatingIce(actor, params, harvest.cell);
@@ -1107,7 +1113,7 @@ namespace Longwinter::Runtime
             if (_perk_camping_conjure && actor->HasPerk(_perk_camping_conjure)) {
                 harvest.perk.conjure = params.perk_camping_conjure;
             }
-            if (actor == RE::PlayerCharacter::GetSingleton()) {
+            if (harvest.is_player) {
                 if (_perk_rainwise && actor->HasPerk(_perk_rainwise)) {
                     harvest.perk.rainwise = params.perk_rainwise;
                 }

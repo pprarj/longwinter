@@ -10,6 +10,25 @@
 
 namespace Longwinter::Mapper
 {
+    namespace
+    {
+        std::optional<FireSource> ReadFire(std::istream& row)
+        {
+            std::string tier;
+            std::string hands;
+            if (!(row >> tier >> hands) || (hands != "hands" && hands != "nohands")) {
+                return std::nullopt;
+            }
+            constexpr std::array tiers{ HeatTier::Small, HeatTier::Medium, HeatTier::Large, HeatTier::Other };
+            for (const auto value : tiers) {
+                if (tier == ToString(value)) {
+                    return FireSource{ value, hands == "hands" };
+                }
+            }
+            return std::nullopt;
+        }
+    }
+
     void ConsiderLava(std::optional<LavaSource>& nearest, std::uint32_t form, float distance, float radius)
     {
         if (form && std::isfinite(distance) && distance >= 0.0f && distance <= radius &&
@@ -21,7 +40,7 @@ namespace Longwinter::Mapper
 
     NaturalHeatCatalog::Counts NaturalHeatCatalog::Read(std::istream& file, const Resolve& resolve)
     {
-        constexpr std::array<std::string_view, 7> types{ "REGN", "WRLD", "CLMT", "WATR", "STAT", "ACTI", "MSTT" };
+        constexpr std::array<std::string_view, 8> types{ "REGN", "WRLD", "CLMT", "WATR", "STAT", "ACTI", "MSTT", "FIRE" };
         Counts counts;
         bool first = true;
         for (std::string text; std::getline(file, text);) {
@@ -43,18 +62,22 @@ namespace Longwinter::Mapper
                 continue;
             }
             const auto index = static_cast<std::size_t>(kind - types.begin());
+            const auto form_kind = static_cast<NaturalHeatForm>(index);
             const bool warm = index < _profiles.size();
+            const bool fire = form_kind == NaturalHeatForm::Fire;
             std::uint32_t id = 0;
             const auto parsed = std::from_chars(local.data(), local.data() + local.size(), id, 16);
             RegionalWarmth profile;
+            const auto fire_source = fire ? ReadFire(row) : std::nullopt;
             if (!id || parsed.ec != std::errc{} || parsed.ptr != local.data() + local.size() ||
+                (fire && !fire_source) ||
                 (warm && (!(row >> profile.daylight >> profile.night_drop) ||
                     !(profile.daylight >= 0.0f && profile.daylight <= 150.0f) ||
                     !(profile.night_drop >= 0.0f && profile.night_drop <= 150.0f))) || !(row >> std::ws).eof()) {
                 ++counts.rejected;
                 continue;
             }
-            const auto record = resolve(static_cast<NaturalHeatForm>(index), plugin, id);
+            const auto record = resolve(form_kind, plugin, id);
             if (!record.plugin_present) {
                 continue;
             }
@@ -63,9 +86,16 @@ namespace Longwinter::Mapper
                 continue;
             }
             profile.form = record.form;
-            const bool inserted = warm ? _profiles[index].try_emplace(record.form, profile).second :
-                index == static_cast<std::size_t>(NaturalHeatForm::Water) ? _water.insert(record.form).second :
-                _objects.insert(record.form).second;
+            bool inserted;
+            if (fire_source) {
+                inserted = _fires.try_emplace(record.form, *fire_source).second;
+            } else if (warm) {
+                inserted = _profiles[index].try_emplace(record.form, profile).second;
+            } else if (form_kind == NaturalHeatForm::Water) {
+                inserted = _water.insert(record.form).second;
+            } else {
+                inserted = _objects.insert(record.form).second;
+            }
             if (inserted) {
                 ++counts.resolved;
             } else {

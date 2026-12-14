@@ -1,0 +1,7 @@
+# Additional fires and forges from Dragonborn. See Examples.txt for syntax.
+FIRE "Dragonborn.esm" 018616 large hands # Campfire01LandBurning_SnowRocks
+FIRE "Dragonborn.esm" 018619 large hands # Campfire01LandBurning_LDirtSnowPath
+FIRE "Dragonborn.esm" 0289E8 large hands # Campfire01LandBurning_Ash
+FIRE "Dragonborn.esm" 02C0B0 large hands # Campfire01LandBurningDirtPath01
+FIRE "Dragonborn.esm" 02B074 large hands # DLC2CraftingBlackSmithSkaalForge
+FIRE "Dragonborn.esm" 03CF6E large hands # DLC2CraftingBlackSmithForge

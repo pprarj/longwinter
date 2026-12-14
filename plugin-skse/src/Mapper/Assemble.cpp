@@ -258,6 +258,8 @@ namespace Longwinter::Mapper
             out.wet = StepWetnessDetailed(state.wetness, in.clothing_sealing, env, dt, mapper);
         }
         in.wetness = out.wet.wetness;
+        in.exposed_to_land_rain = harvest.is_player && in.open_sky && env.exposed_rain && out.wet.wetting > 0.0f &&
+            !in_water && !water_contact && harvest.external_cold_tent.grade == ShelterGrade::None;
         out.water_share = StepWaterShare(state.water_share, state.wetness, out.wet, harvest.activity.swimming); // D337: the final pass
         if (in.open_sky && !in_water) {
             in.land_cooling_water_share = out.water_share;

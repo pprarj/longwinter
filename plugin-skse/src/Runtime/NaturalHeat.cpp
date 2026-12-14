@@ -10,6 +10,20 @@ namespace Longwinter::Runtime
 {
     namespace
     {
+        bool IsFireBase(RE::FormType type)
+        {
+            switch (type) {
+            case RE::FormType::Static:
+            case RE::FormType::MovableStatic:
+            case RE::FormType::Activator:
+            case RE::FormType::Light:
+            case RE::FormType::Furniture:
+                return true;
+            default:
+                return false;
+            }
+        }
+
         RE::TESWaterForm* WaterType(RE::TESObjectCELL& cell, RE::TESWorldSpace& world)
         {
             if (!cell.cellFlags.all(RE::TESObjectCELL::Flag::kHasWater)) {
@@ -55,7 +69,13 @@ namespace Longwinter::Runtime
                 return {};
             }
             auto* form = !light || local <= 0xFFF ? handler.LookupForm(local, plugin) : nullptr;
-            if (!form || form->IsDeleted() || form->GetFormType() != types[static_cast<std::size_t>(kind)]) {
+            if (!form || form->IsDeleted()) {
+                return { 0, true };
+            }
+            const auto form_type = form->GetFormType();
+            const bool valid_type = kind == Mapper::NaturalHeatForm::Fire ? IsFireBase(form_type) :
+                form_type == types[static_cast<std::size_t>(kind)];
+            if (!valid_type) {
                 return { 0, true };
             }
             return { form->GetFormID(), true };

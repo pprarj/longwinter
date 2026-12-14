@@ -37,6 +37,7 @@ namespace Longwinter::Mapper
     struct Harvest
     {
         CellSnapshot cell;
+        bool is_player = false;
         std::vector<ClothingPiece> clothing;
         std::vector<NearbyHeat> heat;
         std::optional<LavaSource> lava;

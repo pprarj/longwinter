@@ -15,6 +15,7 @@ namespace Longwinter::Engine::Thermal
         constexpr float kBodyTempMax = 100.0f;
         constexpr float kComfortBand = 25.0f;      // Fresco/Morno: "em conforto" (Q20)
         constexpr float kExposureThreshold = 50.0f; // Q20: acumula so acima disto
+        constexpr float kRainFireOuterRange = 6.0f;
 
         float SanitizeFinite(float value, float fallback)
         {
@@ -24,6 +25,50 @@ namespace Longwinter::Engine::Thermal
         float Clamp(float value, float lo, float hi)
         {
             return std::min(hi, std::max(lo, value));
+        }
+
+        float SmoothFalloff(float value, float start, float end)
+        {
+            const float t = Clamp((value - start) / (end - start), 0.0f, 1.0f);
+            return 1.0f - t * t * (3.0f - 2.0f * t);
+        }
+
+        bool HasFireOutput(const ThermalHeatSource& source)
+        {
+            return std::isfinite(source.output) && source.output > 0.0f && std::isfinite(source.distance);
+        }
+
+        float FireRainProtection(const ThermalHeatSources& sources)
+        {
+            constexpr float full_range_m = 3.0f;
+            float strongest = 0.0f;
+            for (const auto& source : sources) {
+                if (!HasFireOutput(source) || source.rain_cooling_protection <= 0.0f) {
+                    continue;
+                }
+                const float falloff = SmoothFalloff(source.distance, full_range_m, kRainFireOuterRange);
+                strongest = std::max(strongest, Clamp(source.rain_cooling_protection, 0.0f, 1.0f) * falloff);
+            }
+            return strongest;
+        }
+
+        float FireRainWarmth(const ThermalHeatSources& sources, const ThermalParams& params)
+        {
+            constexpr float falloff_start_m = 2.5f;
+            constexpr float max_output_share = 0.40f;
+            float strongest = 0.0f;
+            for (const auto& source : sources) {
+                if (!source.radiant_in_rain || !HasFireOutput(source) || source.distance >= kRainFireOuterRange) {
+                    continue;
+                }
+                // Restore some of the heat lost with distance, up to the
+                // source's own output at its center.
+                const float spare = source.output - HeatAtDistance(source, params);
+                const float boost = std::min(spare, source.output * max_output_share);
+                const float falloff = SmoothFalloff(source.distance, falloff_start_m, kRainFireOuterRange);
+                strongest = std::max(strongest, boost * falloff);
+            }
+            return strongest;
         }
 
         // The body after `ticks` nominal ticks moving from `from` toward `to`
@@ -239,19 +284,21 @@ namespace Longwinter::Engine::Thermal
         return std::min(fire, room);
     }
 
-    float EffectiveEnvironment(const ThermalInput& input, const ThermalParams& params)
+    static float EnvironmentWithFire(const ThermalInput& input, const ThermalParams& params,
+        float fire_heat, bool open_wind = false)
     {
         const DifficultyMultipliers mult = GetDifficultyMultipliers(input.difficulty);
         const float severity = SanitizeFinite(mult.severidade_ambiente, 1.0f);
-        const float sealing = Clamp(SanitizeFinite(input.clothing_sealing, 0.0f), 0.0f, 1.0f);
+        const float sealing = open_wind ? 0.0f : Clamp(SanitizeFinite(input.clothing_sealing, 0.0f), 0.0f, 1.0f);
         const float wet_weight = Clamp(SanitizeFinite(input.wet_weight, 1.0f), 0.0f, 1.0f);
         const float vento_efetivo = SanitizeFinite(input.wind_raw, 0.0f) * (1.0f - sealing);
         // D160 (M2): drying costs heat, beside the wind - in the target,
         // never in the accumulator (Q25).
-        const float custo_secar = EvaporativeCost(SanitizeFinite(input.evaporation, 0.0f), params) * wet_weight;
+        const float evaporation = open_wind ? 0.0f : SanitizeFinite(input.evaporation, 0.0f);
+        const float custo_secar = EvaporativeCost(evaporation, params) * wet_weight;
         const float world = (SanitizeFinite(input.ambient_temp, 0.0f) + vento_efetivo - custo_secar
                                 + GetRacialThermalBonus(input.race)) * severity;
-        const float fire = FireWarmth(EnvironmentalFireHeat(input, params), world, params);
+        const float fire = FireWarmth(fire_heat, world, params);
         const float taken = (SanitizeFinite(input.hot_food_bonus, 0.0f) + SanitizeFinite(input.hot_drink_bonus, 0.0f)
                                 + SanitizeFinite(input.magic_bonus, 0.0f)) * severity;
         const float exposed = world + fire + taken;
@@ -262,20 +309,18 @@ namespace Longwinter::Engine::Thermal
         return ApplyColdRelief(exposed, relief);
     }
 
-    float ExtremeColdPlace(const ThermalInput& input, const ThermalParams& params)
+    float EffectiveEnvironment(const ThermalInput& input, const ThermalParams& params)
     {
-        ThermalInput open = input;
-        open.clothing_sealing = 0.0f;
-        open.evaporation = 0.0f;
-        return EffectiveEnvironment(open, params);
+        return EnvironmentWithFire(input, params, EnvironmentalFireHeat(input, params));
     }
 
-    float ExtremeColdShare(const ThermalInput& input, const ThermalParams& params)
+    float ExtremeColdPlace(const ThermalInput& input, const ThermalParams& params)
     {
-        if (!input.open_sky) {
-            return 0.0f;
-        }
-        const float place = ExtremeColdPlace(input, params);
+        return EnvironmentWithFire(input, params, EnvironmentalFireHeat(input, params), true);
+    }
+
+    static float ExtremeColdShareAt(float place, const ThermalParams& params)
+    {
         const float inicio = SanitizeFinite(params.extremo_inicio, -58.0f);
         const float pleno = SanitizeFinite(params.extremo_pleno, inicio);
         if (!(place < inicio)) {
@@ -285,6 +330,11 @@ namespace Longwinter::Engine::Thermal
             return 1.0f;
         }
         return Clamp((inicio - place) / (inicio - pleno), 0.0f, 1.0f);
+    }
+
+    float ExtremeColdShare(const ThermalInput& input, const ThermalParams& params)
+    {
+        return input.open_sky ? ExtremeColdShareAt(ExtremeColdPlace(input, params), params) : 0.0f;
     }
 
     ThermalOutput Tick(const ThermalInput& raw_input, const ThermalParams& params)
@@ -339,28 +389,52 @@ namespace Longwinter::Engine::Thermal
         // Inside a shelter the non-fire heat is NOT scaled either; the Mapper
         // hands it over pre-divided (Camp.h), so this stays one formula.
         const float custo_secar = EvaporativeCost(input.evaporation, params) * input.wet_weight;
-        const float env = EffectiveEnvironment(input, params);
+        const float fire_heat = EnvironmentalFireHeat(input, params);
+        const float env = EnvironmentWithFire(input, params, fire_heat);
         output.evaporative_cost = custo_secar;
         output.skin_wind = input.wind_raw;
 
         // --- Passo 2: o alvo ---
         const float isolamento_efetivo = EffectiveInsulation(input, wet_body, params);
 
-        float t_alvo = ClothedTarget(env, isolamento_efetivo, params, wet_body) + input.activity;
-
-        // A umidade agrava o alvo frio (Q25) - nunca no acumulador.
-        if (t_alvo < 0.0f) {
-            t_alvo *= (1.0f + wet_body * params.agravo_molhado);
-        }
-
         // D262: extreme cold in the open - past what any clothing holds, the
         // target is pulled down to extremo_alvo and the clothing brakes the
         // cooling instead of setting where it stops.
-        const float extreme = ExtremeColdShare(input, params);
+        const auto body_target = [&](float environment, float extreme) {
+            float target = ClothedTarget(environment, isolamento_efetivo, params, wet_body) + input.activity;
+            if (target < 0.0f) {
+                target *= (1.0f + wet_body * params.agravo_molhado);
+            }
+            if (extreme > 0.0f) {
+                const float extreme_target = SanitizeFinite(params.extremo_alvo, -100.0f);
+                target += extreme * (std::min(target, extreme_target) - target);
+            }
+            return target;
+        };
+        const float extreme = input.open_sky
+            ? ExtremeColdShareAt(EnvironmentWithFire(input, params, fire_heat, true), params) : 0.0f;
+        float t_alvo = body_target(env, extreme);
+        const bool cold_in_rain = prev_stage <= Stage::ComFrio && input.open_sky &&
+            input.exposed_to_land_rain && !input.is_swimming;
+        constexpr float cold_edge = kStageBorders[3];
+        if (cold_in_rain && t_alvo < cold_edge && extreme < 1.0f) {
+            const float bonus = std::max(FireRainWarmth(input.heat_sources, params),
+                FireRainWarmth(input.external_fire_sources, params)) * SmoothFalloff(extreme, 0.75f, 1.0f);
+            if (bonus > 0.0f) {
+                const float warmer_fire = fire_heat + bonus;
+                const float warmer_env = EnvironmentWithFire(input, params, warmer_fire);
+                const float warmer_extreme = ExtremeColdShareAt(EnvironmentWithFire(input, params, warmer_fire, true), params);
+                // The extra warmth stops at the cold stage's edge, so there
+                // is no oscillation when the actor leaves its eligibility.
+                const float warmer_target = std::min(cold_edge, body_target(warmer_env, warmer_extreme));
+                if (warmer_target > t_alvo) {
+                    t_alvo = warmer_target;
+                    output.fire_rain_warmth = bonus;
+                }
+            }
+        }
         float extreme_brake = 1.0f;
         if (extreme > 0.0f) {
-            const float alvo = SanitizeFinite(params.extremo_alvo, -100.0f);
-            t_alvo += extreme * (std::min(t_alvo, alvo) - t_alvo);
             float share = 0.0f;
             if (env < 0.0f) {
                 const float teto = Clamp(SanitizeFinite(params.isolamento_teto, 0.88f), 0.0f, 1.0f);
@@ -412,8 +486,13 @@ namespace Longwinter::Engine::Thermal
         // (resistencia a mudar), entao a taxa efetiva e o INVERSO dele.
         const float fator_tempo = input.delta_seconds / params.tique_segundos;
 
+        if (esfriando && cold_in_rain) {
+            output.fire_rain_protection = std::max(FireRainProtection(input.heat_sources),
+                FireRainProtection(input.external_fire_sources));
+        }
+        const float cooling_rate = Clamp(taxa_esfriar_ef / mult.inercia, 0.0f, 1.0f);
         float body_temp = esfriando
-            ? Approach(input.prev_body_temp, t_alvo, taxa_esfriar_ef / mult.inercia, fator_tempo)
+            ? Approach(input.prev_body_temp, t_alvo, cooling_rate * (1.0f - output.fire_rain_protection), fator_tempo)
             : WarmAcrossComfortEdge(input.prev_body_temp, t_alvo, params.taxa_aquecer / mult.inercia,
                   params.taxa_calor / mult.inercia, fator_tempo);
 

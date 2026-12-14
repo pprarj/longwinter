@@ -55,6 +55,7 @@ namespace Longwinter::Engine::Thermal
         // Other mods' fires join the environmental heat calculation. Keep the
         // ordinary sources separate for drying, camp perks and other systems.
         ThermalHeatSources external_fire_sources;
+        bool exposed_to_land_rain = false;
         float hot_food_bonus = 0.0f;
         float hot_drink_bonus = 0.0f;
         float magic_bonus = 0.0f;

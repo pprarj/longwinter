@@ -44,5 +44,7 @@ namespace Longwinter::Engine::Thermal
         // the multiplier it put on the cooling rate (1 = none).
         float extreme_cold = 0.0f;
         float extreme_brake = 1.0f;
+        float fire_rain_protection = 0.0f; // fraction of the cold cooling rate removed
+        float fire_rain_warmth = 0.0f; // extra fire input used by the body target
     };
 }
